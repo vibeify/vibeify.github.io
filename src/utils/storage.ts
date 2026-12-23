@@ -8,8 +8,28 @@ import { createJSONStorage, type StateStorage } from 'zustand/middleware'
 const safeStorage: StateStorage = {
   getItem: (name) => {
     try {
-      return localStorage.getItem(name)
+      const raw = localStorage.getItem(name)
+      if (raw == null) return null
+      // Corrupt/tampered data recovery: persisted zustand payloads must be
+      // JSON objects with an object `state`. Anything else is dropped so
+      // the store rehydrates from clean defaults instead of crashing.
+      const parsed: unknown = JSON.parse(raw)
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        typeof (parsed as { state?: unknown }).state !== 'object' ||
+        (parsed as { state?: unknown }).state === null
+      ) {
+        localStorage.removeItem(name)
+        return null
+      }
+      return raw
     } catch {
+      try {
+        localStorage.removeItem(name)
+      } catch {
+        /* ignore */
+      }
       return null
     }
   },
