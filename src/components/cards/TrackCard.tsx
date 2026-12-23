@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Track } from '../../types'
 import { albumTitleOf, cleanTitle, creditLine, fmtTime, leadArtist } from '../../utils/format'
+import { shareTrack } from '../../utils/share'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
@@ -130,18 +131,7 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
             className={item}
             onClick={() => {
               setOpen(false)
-              const url = `${window.location.origin}${window.location.pathname}#/album/${encodeURIComponent(albumTitleOf(track))}`
-              const text = `${cleanTitle(track.title)} — ${creditLine(track)} on VIBEIFY`
-              if (navigator.share) {
-                navigator.share({ title: text, text, url }).catch(() => {})
-              } else if (navigator.clipboard?.writeText) {
-                navigator.clipboard
-                  .writeText(url)
-                  .then(() => ui.toast('Link copied'))
-                  .catch(() => ui.toast('Could not copy link'))
-              } else {
-                ui.toast('Sharing not supported here')
-              }
+              void shareTrack(track, ui.toast)
             }}
           >
             <Share2 size={16} /> Share
