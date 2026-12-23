@@ -11,11 +11,11 @@ import { useUi } from '../../store/ui'
 import { Logo } from '../common/Logo'
 import { FullPlayer, PlayerBar, QueueDrawer } from '../player/Player'
 import { AuthModal } from '../modals/AuthModal'
-import { CreatePlaylistModal, PlaylistPicker, Toasts } from '../modals/Modals'
+import { CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
 import { SettingsModal } from '../modals/SettingsModal'
 import { preloadRoute } from '../../app/routes'
 import { usePwa } from '../../services/pwa'
-import { isAdminEmail, startPresence, updatePresencePage } from '../../services/admin'
+import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -39,6 +39,10 @@ function useKeyboardShortcuts() {
         return
       }
       if (typing) return
+      if (e.key === '?') {
+        useUi.getState().setShortcutsOpen(true)
+        return
+      }
       const p = usePlayer.getState()
       if (e.code === 'Space') {
         e.preventDefault()
@@ -142,7 +146,7 @@ export function Layout() {
                 <span className="leading-tight">{label}</span>
               </NavLink>
             ))}
-            {isAdminEmail(authUser?.email) && (
+            {isAdminUser(authUser) && (
               <NavLink
                 to="/admin"
                 title="Admin"
@@ -279,7 +283,7 @@ export function Layout() {
               Search songs, artists…
               <kbd className="rounded-md border border-line bg-ink px-1.5 py-0.5 text-[10px] font-semibold">Ctrl K</kbd>
             </button>
-            {isAdminEmail(authUser?.email) && (
+            {isAdminUser(authUser) && (
               <button
                 className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright transition hover:text-cream lg:hidden"
                 onClick={() => navigate('/admin')}
@@ -370,6 +374,7 @@ export function Layout() {
       <CreatePlaylistModal />
       <AuthModal />
       <SettingsModal />
+      <ShortcutsModal />
       <Toasts />
     </div>
   )
