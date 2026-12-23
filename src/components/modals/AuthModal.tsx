@@ -1,8 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Cloud, Loader2, LogOut, X } from 'lucide-react'
+import { BadgeCheck, Cloud, Download, Loader2, LogOut, MailWarning, Pencil, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { friendlyAuthError, useAuth } from '../../store/auth'
+import { useLibrary } from '../../store/library'
+import { useSettings } from '../../store/settings'
+import { useStats } from '../../store/stats'
 import { useUi } from '../../store/ui'
+import { exportUserData } from '../../services/playlistIO'
+import { ConfirmModal } from './Modals'
 import { LogoMark } from '../common/Logo'
 import { useModalFocus } from '../../hooks/useModalFocus'
 
@@ -26,17 +31,59 @@ export function AuthModal() {
   const open = useUi((s) => s.authOpen)
   const setOpen = useUi((s) => s.setAuthOpen)
   const toast = useUi((s) => s.toast)
-  const { user, busy, googleBusy, signIn, signInWithGoogle, register, logout } = useAuth()
+  const {
+    user, busy, googleBusy, signIn, signInWithGoogle, register, logout,
+    resetPassword, resendVerification, refreshUser, updateDisplayName, deleteAccount,
+  } = useAuth()
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [editingName, setEditingName] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
 
   const close = () => {
     setError('')
+    setNotice('')
     setPassword('')
+    setDeletePassword('')
+    setEditingName(false)
     setOpen(false)
+  }
+
+  const forgot = async () => {
+    setError('')
+    setNotice('')
+    try {
+      await resetPassword(email)
+      setNotice(`Password reset link sent to ${email.trim()} — check your inbox (and spam).`)
+    } catch (err) {
+      setError(friendlyAuthError(err))
+    }
+  }
+
+  const exportData = () => {
+    const lib = useLibrary.getState()
+    const stats = useStats.getState()
+    const settings = useSettings.getState()
+    exportUserData({
+      account: user ? { email: user.email, displayName: user.displayName, provider: user.provider } : null,
+      library: {
+        liked: lib.liked, playlists: lib.playlists, followedArtists: lib.followedArtists,
+        savedAlbums: lib.savedAlbums, recent: lib.recent, searchHistory: lib.searchHistory,
+      },
+      stats: { totalPlays: stats.totalPlays, totalSeconds: stats.totalSeconds, byTrack: stats.byTrack, byArtist: stats.byArtist, byDay: stats.byDay },
+      settings: {
+        autoplaySimilar: settings.autoplaySimilar, crossfadeSec: settings.crossfadeSec,
+        speed: settings.speed, audioQuality: settings.audioQuality,
+        accentTheme: settings.accentTheme, lyricsFlashStyle: settings.lyricsFlashStyle,
+      },
+    })
+    toast('Your data exported as JSON')
   }
 
   const panelRef = useModalFocus<HTMLDivElement>(open, close)
@@ -58,7 +105,7 @@ export function AuthModal() {
     try {
       if (mode === 'register') {
         await register(name, email, password)
-        toast('Welcome to VIBEIFY — your library now syncs to the cloud')
+        toast('Welcome to VIBEIFY — verification email sent, library syncs to the cloud')
       } else {
         await signIn(email, password)
         toast('Welcome back — library synced')
@@ -127,15 +174,92 @@ export function AuthModal() {
                       {user.displayName.charAt(0).toUpperCase()}
                     </span>
                   )}
-                  <span className="min-w-0">
-                    <span className="block truncate text-[15px] font-semibold text-cream">
-                      {user.displayName}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 truncate text-[15px] font-semibold text-cream">
+                      <span className="truncate">{user.displayName}</span>
+                      {user.emailVerified && <BadgeCheck size={15} className="flex-none text-cobalt-bright" aria-label="Email verified" />}
                     </span>
                     <span className="block truncate text-[13px] text-fog">{user.email}</span>
+                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-fog/80">
+                      {user.provider === 'google' ? 'Google account' : 'Email account'}
+                    </span>
                   </span>
+                  <button
+                    className="icon-btn h-11 w-11"
+                    aria-label="Edit display name" title="Edit display name"
+                    onClick={() => { setNewName(user.displayName); setEditingName((v) => !v) }}
+                  >
+                    <Pencil size={16} />
+                  </button>
                 </div>
+                {editingName && (
+                  <form
+                    className="mt-3 flex gap-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      try {
+                        await updateDisplayName(newName)
+                        toast('Name updated')
+                        setEditingName(false)
+                      } catch (err) {
+                        toast(friendlyAuthError(err))
+                      }
+                    }}
+                  >
+                    <input
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      maxLength={60}
+                      required
+                      aria-label="Display name"
+                      className={inputCls}
+                    />
+                    <button type="submit" className="btn-cobalt flex-none rounded-xl px-4 text-sm font-bold">Save</button>
+                  </form>
+                )}
+                {!user.emailVerified && (
+                  <div className="mt-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4">
+                    <p className="flex items-start gap-2 text-[13px] leading-relaxed text-amber-100">
+                      <MailWarning size={16} className="mt-0.5 flex-none" />
+                      Your email is not verified yet. Verify it to secure account recovery.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        className="btn-cobalt min-h-[44px] rounded-full px-4 text-[13px] font-bold"
+                        onClick={async () => {
+                          try {
+                            await resendVerification()
+                            toast('Verification email sent — check your inbox')
+                          } catch (err) {
+                            toast(friendlyAuthError(err))
+                          }
+                        }}
+                      >
+                        Resend verification email
+                      </button>
+                      <button
+                        className="min-h-[44px] rounded-full border border-line px-4 text-[13px] font-bold text-cream"
+                        onClick={async () => {
+                          await refreshUser()
+                          toast(useAuth.getState().user?.emailVerified ? 'Email verified' : 'Not verified yet — open the link in your email first')
+                        }}
+                      >
+                        I verified — refresh
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {error && (
+                  <p className="mt-3 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-[13px] leading-relaxed text-red-200" role="alert">{error}</p>
+                )}
                 <button
                   className="mt-4 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border border-line text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                  onClick={exportData}
+                >
+                  <Download size={17} /> Export my data
+                </button>
+                <button
+                  className="mt-3 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border border-line text-sm font-bold text-cream transition hover:border-cobalt-bright"
                   onClick={async () => {
                     await logout()
                     toast('Logged out — library stays on this device')
@@ -144,6 +268,51 @@ export function AuthModal() {
                 >
                   <LogOut size={17} /> Log out
                 </button>
+                <button
+                  className="mt-3 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full text-sm font-bold text-[#e08a7a] transition hover:bg-[#b3402f]/10"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 size={16} /> Delete account
+                </button>
+                <ConfirmModal
+                  open={confirmDelete}
+                  title="Delete your account?"
+                  message={
+                    user.provider === 'google'
+                      ? 'Your VIBEIFY account and cloud library will be permanently deleted. You will confirm with Google. Music saved on this device stays.'
+                      : 'Your VIBEIFY account and cloud library will be permanently deleted. Enter your password to confirm. Music saved on this device stays.'
+                  }
+                  confirmLabel="Delete account"
+                  onClose={() => { setConfirmDelete(false); setDeletePassword('') }}
+                  onConfirm={() => {
+                    void (async () => {
+                      setError('')
+                      try {
+                        await deleteAccount(user.provider === 'email' ? deletePassword : undefined)
+                        toast('Account deleted')
+                        setConfirmDelete(false)
+                        close()
+                      } catch (err) {
+                        setConfirmDelete(false)
+                        setError(friendlyAuthError(err))
+                      } finally {
+                        setDeletePassword('')
+                      }
+                    })()
+                  }}
+                >
+                  {user.provider === 'email' && (
+                    <input
+                      type="password"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      placeholder="Current password"
+                      autoComplete="current-password"
+                      aria-label="Current password"
+                      className={`${inputCls} mt-4`}
+                    />
+                  )}
+                </ConfirmModal>
               </div>
             ) : (
               <>
@@ -174,6 +343,11 @@ export function AuthModal() {
                 {error && (
                   <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-[13px] leading-relaxed text-red-200" role="alert">
                     {error}
+                  </p>
+                )}
+                {notice && (
+                  <p className="mb-4 rounded-xl border border-cobalt/40 bg-cobalt/10 px-4 py-3 text-[13px] leading-relaxed text-cream" role="status">
+                    {notice}
                   </p>
                 )}
                 <div className="mb-5 grid grid-cols-2 gap-1 rounded-full border border-line bg-ink p-1" role="tablist">
@@ -229,6 +403,17 @@ export function AuthModal() {
                     className={inputCls}
                     aria-label="Password"
                   />
+                  {mode === 'login' && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void forgot()}
+                        className="min-h-[44px] px-2 text-[13px] font-semibold text-cobalt-bright transition hover:text-cream"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="submit"
                     disabled={busy || googleBusy}

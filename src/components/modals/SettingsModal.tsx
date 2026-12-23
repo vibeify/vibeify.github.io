@@ -1,11 +1,14 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { AudioLines, Check, Download, Gauge, Mic2, Palette, Radio, Timer, Trash2, X } from 'lucide-react'
+import { AudioLines, Check, Download, Gauge, History, Mic2, Palette, Radio, RefreshCw, RotateCcw, Timer, Trash2, UserRound, X, Zap } from 'lucide-react'
 import { useState } from 'react'
 import { usePwa } from '../../services/pwa'
 import { ACCENT_THEMES, AUDIO_QUALITIES, LYRICS_FLASH_STYLES, SPEEDS, useSettings } from '../../store/settings'
 import { FlashPreview } from '../player/lyricsFlash'
+import { useAuth } from '../../store/auth'
+import { useLibrary } from '../../store/library'
 import { useStats } from '../../store/stats'
 import { useUi } from '../../store/ui'
+import { exportUserData } from '../../services/playlistIO'
 import { ConfirmModal } from './Modals'
 import { useModalFocus } from '../../hooks/useModalFocus'
 
@@ -65,20 +68,35 @@ export function SettingsModal() {
   const installEvent = usePwa((s) => s.installEvent)
   const installed = usePwa((s) => s.installed)
   const promptInstall = usePwa((s) => s.promptInstall)
+  const updateAvailable = usePwa((s) => s.updateAvailable)
+  const applyUpdate = usePwa((s) => s.applyUpdate)
+  const authUser = useAuth((s) => s.user)
+  const setAuthOpen = useUi((s) => s.setAuthOpen)
+  const searchHistoryCount = useLibrary((s) => s.searchHistory.length)
+  const recentCount = useLibrary((s) => s.recent.length)
   const [confirmClear, setConfirmClear] = useState(false)
   const panelRef = useModalFocus<HTMLDivElement>(open, () => setOpen(false))
 
   const clearData = async () => {
+    // Sign out first: otherwise Firebase session keys survive, the app
+    // reloads still logged in, and cloud sync restores the "cleared"
+    // library straight back.
+    try {
+      if (useAuth.getState().user) await useAuth.getState().logout()
+    } catch {
+      /* continue clearing locally */
+    }
     try {
       // Every VIBEIFY key shape: vibeify-* stores, vibeify:* caches,
-      // plus the ephemeral presence session id.
+      // Firebase auth persistence, plus the presence session id.
       const keys = Object.keys(localStorage).filter(
-        (k) => k.startsWith('vibeify-') || k.startsWith('vibeify:'),
+        (k) => k.startsWith('vibeify-') || k.startsWith('vibeify:') || k.startsWith('firebase:'),
       )
       keys.forEach((k) => localStorage.removeItem(k))
       sessionStorage.removeItem('vibeify-session-id')
       if ('caches' in window) {
-        const names = await caches.keys()
+        // Only our caches — the origin is shared with other sites.
+        const names = (await caches.keys()).filter((n) => /vibeify/i.test(n))
         await Promise.all(names.map((n) => caches.delete(n)))
       }
     } catch {
@@ -86,6 +104,26 @@ export function SettingsModal() {
     }
     useStats.getState().reset()
     window.location.reload()
+  }
+
+  const exportData = () => {
+    const lib = useLibrary.getState()
+    const stats = useStats.getState()
+    exportUserData({
+      account: authUser ? { email: authUser.email, displayName: authUser.displayName, provider: authUser.provider } : null,
+      library: {
+        liked: lib.liked, playlists: lib.playlists, followedArtists: lib.followedArtists,
+        savedAlbums: lib.savedAlbums, recent: lib.recent, searchHistory: lib.searchHistory,
+      },
+      stats: { totalPlays: stats.totalPlays, totalSeconds: stats.totalSeconds, byTrack: stats.byTrack, byArtist: stats.byArtist, byDay: stats.byDay },
+      settings: {
+        autoplaySimilar: settings.autoplaySimilar, crossfadeSec: settings.crossfadeSec,
+        speed: settings.speed, audioQuality: settings.audioQuality,
+        accentTheme: settings.accentTheme, lyricsFlashStyle: settings.lyricsFlashStyle,
+        reduceMotion: settings.reduceMotion,
+      },
+    })
+    toast('Your data exported as JSON')
   }
 
   return (
@@ -331,18 +369,18 @@ export function SettingsModal() {
                       ek gaane ke liye lyrics view mein − / + se adjust karo.
                     </p>
                     <div className="mt-3 flex items-center gap-3">
-                      <span className="text-[11px] font-bold text-fog">−2s</span>
+                      <span className="text-[11px] font-bold text-fog">−3s</span>
                       <input
                         type="range"
-                        min={-2}
-                        max={2}
+                        min={-3}
+                        max={3}
                         step={0.25}
                         value={settings.lyricsSyncOffsetSec}
                         onChange={(e) => settings.setLyricsSyncOffsetSec(Number(e.target.value))}
                         aria-label="Lyrics sync offset in seconds"
                         className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-line accent-[#3454A1] [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-cream [&::-webkit-slider-thumb]:shadow-lg"
                       />
-                      <span className="text-[11px] font-bold text-fog">+2s</span>
+                      <span className="text-[11px] font-bold text-fog">+3s</span>
                       {settings.lyricsSyncOffsetSec !== 0 && (
                         <button
                           onClick={() => settings.setLyricsSyncOffsetSec(0)}
@@ -354,6 +392,94 @@ export function SettingsModal() {
                     </div>
                   </div>
                 </div>
+
+                <Row
+                  icon={UserRound}
+                  title={authUser ? authUser.displayName : 'Account'}
+                  hint={authUser ? `${authUser.email} · library syncing` : 'Log in to sync liked songs & playlists.'}
+                >
+                  <button
+                    className="btn-cobalt flex min-h-[44px] flex-none items-center rounded-full px-5 text-sm font-bold"
+                    onClick={() => { setOpen(false); setAuthOpen(true) }}
+                  >
+                    {authUser ? 'Manage' : 'Log in'}
+                  </button>
+                </Row>
+
+                <Row
+                  icon={Zap}
+                  title="Reduce motion"
+                  hint="Calms decorative animation across the app."
+                >
+                  <Toggle
+                    label="Reduce motion"
+                    checked={settings.reduceMotion}
+                    onChange={(v) => {
+                      settings.setReduceMotion(v)
+                      toast(v ? 'Reduce motion on' : 'Reduce motion off')
+                    }}
+                  />
+                </Row>
+
+                <Row
+                  icon={Download}
+                  title="Export my data"
+                  hint="Library, playlists, stats and settings as JSON."
+                >
+                  <button
+                    className="btn-cobalt flex min-h-[44px] flex-none items-center rounded-full px-5 text-sm font-bold"
+                    onClick={exportData}
+                  >
+                    Export
+                  </button>
+                </Row>
+
+                {(searchHistoryCount > 0 || recentCount > 0) && (
+                  <Row
+                    icon={History}
+                    title="Search & listening history"
+                    hint={`${searchHistoryCount} searches · ${recentCount} recent songs on this device.`}
+                  >
+                    <button
+                      className="flex min-h-[44px] flex-none items-center rounded-full border border-line px-5 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                      onClick={() => {
+                        useLibrary.getState().clearSearchHistory()
+                        useLibrary.getState().clearRecent()
+                        toast('History cleared')
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </Row>
+                )}
+
+                <Row
+                  icon={RotateCcw}
+                  title="Reset settings"
+                  hint="Accent, quality, speed, crossfade and lyrics back to defaults."
+                >
+                  <button
+                    className="flex min-h-[44px] flex-none items-center rounded-full border border-line px-5 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                    onClick={() => { settings.resetSettings(); toast('Settings reset') }}
+                  >
+                    Reset
+                  </button>
+                </Row>
+
+                {updateAvailable && (
+                  <Row
+                    icon={RefreshCw}
+                    title="Update ready"
+                    hint="A new version of VIBEIFY is downloaded."
+                  >
+                    <button
+                      className="btn-cobalt flex min-h-[44px] flex-none items-center rounded-full px-5 text-sm font-bold"
+                      onClick={applyUpdate}
+                    >
+                      Refresh
+                    </button>
+                  </Row>
+                )}
 
                 {!installed && (
                   <Row

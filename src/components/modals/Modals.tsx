@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ExternalLink, Keyboard, ListMusic, Plus, X } from 'lucide-react'
 import { useState } from 'react'
-import { useLibrary } from '../../store/library'
+import { sameSong, useLibrary } from '../../store/library'
 import { useModalFocus } from '../../hooks/useModalFocus'
 import { useUi } from '../../store/ui'
 
@@ -84,9 +84,16 @@ export function PlaylistPicker() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] font-semibold text-cream">{p.name}</span>
-              <span className="text-[12px] text-fog">{p.tracks.length} songs</span>
+              <span className="text-[12px] text-fog">
+                {p.tracks.length} songs
+                {track && p.tracks.some((x) => sameSong(x, track)) ? ' · Already added' : ''}
+              </span>
             </span>
-            <Plus size={17} className="text-fog" />
+            {track && p.tracks.some((x) => sameSong(x, track)) ? (
+              <Check size={17} className="flex-none text-cobalt-bright" aria-hidden="true" />
+            ) : (
+              <Plus size={17} className="flex-none text-fog" aria-hidden="true" />
+            )}
           </button>
         ))}
         {!library.playlists.length && (
@@ -189,7 +196,7 @@ export function Toasts() {
             <span className="min-w-0 truncate">{t.message}</span>
             {t.actionLabel && t.onAction && (
               <button
-                className="flex-none rounded-full bg-cobalt px-3.5 py-1.5 text-[12px] font-bold text-cream transition hover:bg-cobalt-bright"
+                className="flex min-h-[36px] flex-none items-center rounded-full bg-cobalt px-3.5 text-[12px] font-bold text-cream transition hover:bg-cobalt-bright"
                 onClick={() => { t.onAction?.(); dismiss(t.id) }}
               >
                 {t.actionLabel}
@@ -206,7 +213,7 @@ export function Toasts() {
 }
 
 export function ConfirmModal({
-  open, title, message, confirmLabel = 'Delete', onConfirm, onClose,
+  open, title, message, confirmLabel = 'Delete', onConfirm, onClose, children,
 }: {
   open: boolean
   title: string
@@ -214,10 +221,12 @@ export function ConfirmModal({
   confirmLabel?: string
   onConfirm: () => void
   onClose: () => void
+  children?: React.ReactNode
 }) {
   return (
     <Shell open={open} onClose={onClose} title={title}>
       <p className="text-[14px] leading-relaxed text-fog">{message}</p>
+      {children}
       <div className="mt-6 flex gap-3">
         <button
           onClick={onClose}
