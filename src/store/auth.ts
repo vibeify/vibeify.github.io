@@ -10,6 +10,7 @@ export interface AuthUser {
   email: string
   displayName: string
   photoURL: string | null
+  emailVerified: boolean
 }
 
 interface AuthState {
@@ -30,6 +31,7 @@ const toAuthUser = (u: User): AuthUser => ({
   email: u.email ?? '',
   displayName: u.displayName || u.email?.split('@')[0] || 'Listener',
   photoURL: u.photoURL ?? null,
+  emailVerified: u.emailVerified,
 })
 
 /** Turn Firebase auth error codes into messages a human can act on. */

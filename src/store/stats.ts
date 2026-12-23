@@ -97,7 +97,23 @@ export const useStats = create<StatsState>()(
       },
       reset: () => set({ totalPlays: 0, totalSeconds: 0, byTrack: {}, byArtist: {} }),
     }),
-    { name: 'vibeify-stats', storage: safeJSONStorage() },
+    {
+      name: 'vibeify-stats',
+      storage: safeJSONStorage(),
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<StatsState>
+        const num = (v: unknown) => (Number.isFinite(v) && (v as number) >= 0 ? (v as number) : 0)
+        const rec = <T,>(v: unknown): Record<string, T> =>
+          v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, T>) : {}
+        return {
+          ...current,
+          totalPlays: num(p.totalPlays),
+          totalSeconds: num(p.totalSeconds),
+          byTrack: rec(p.byTrack),
+          byArtist: rec(p.byArtist),
+        }
+      },
+    },
   ),
 )
 

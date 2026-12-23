@@ -4,7 +4,7 @@ import type { RepeatMode, Track } from '../types'
 import { getStreamUrl } from '../services/api/saavn'
 import { engine } from '../services/audio/engine'
 import { useLibrary } from './library'
-import { useSettings } from './settings'
+import { QUALITY_KBPS, useSettings } from './settings'
 import { useStats } from './stats'
 import { useUi } from './ui'
 import { radioFromArtist, radioFromTrack, similarTracks } from '../services/radio'
@@ -28,6 +28,7 @@ interface PlayerState {
   shuffle: boolean
   repeat: RepeatMode
   expanded: boolean
+  lyricsOpen: boolean
   queueOpen: boolean
   sleepEndsAt: number | null
   history: Track[]
@@ -47,6 +48,7 @@ interface PlayerState {
   reorderQueue: (from: number, to: number) => void
   jumpTo: (i: number) => Promise<void>
   setExpanded: (v: boolean) => void
+  setLyricsOpen: (v: boolean) => void
   setQueueOpen: (v: boolean) => void
   setSleepTimer: (minutes: number | null) => void
   setSpeed: (rate: number) => void
@@ -132,7 +134,10 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
   const { queue, index } = usePlayer.getState()
   if (queue[index]?.id === track.id) prefetchLyrics(queue[index + 1])
   try {
-    const url = await getStreamUrl(track.id, attempt > 0)
+    // Chosen quality for the first tries; last retry falls back to the
+    // original (320 kbps) URL in case a quality variant is missing.
+    const kbps = attempt < 2 ? QUALITY_KBPS[useSettings.getState().audioQuality] : undefined
+    const url = await getStreamUrl(track.id, attempt > 0, kbps)
     if (seq !== loadSeq) return
     engine.load(url)
     engine.setRate(useSettings.getState().speed)
@@ -216,6 +221,7 @@ export const usePlayer = create<PlayerState>()(
       shuffle: false,
       repeat: 'off',
       expanded: false,
+      lyricsOpen: false,
       queueOpen: false,
       sleepEndsAt: null,
       history: [],
@@ -443,6 +449,7 @@ export const usePlayer = create<PlayerState>()(
         useUi.getState().toast(`Saved as “${p.name}”`)
       },
       setExpanded: (v) => set({ expanded: v }),
+      setLyricsOpen: (v) => set({ lyricsOpen: v }),
       setQueueOpen: (v) => set({ queueOpen: v }),
       setSleepTimer: (minutes) => {
         if (sleepTimer) clearInterval(sleepTimer)
@@ -477,6 +484,29 @@ export const usePlayer = create<PlayerState>()(
         resumeAt: s.resumeAt,
         duration: s.duration,
       }) as PlayerState,
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<PlayerState>
+        const queue = Array.isArray(p.queue) ? p.queue : []
+        const index =
+          Number.isInteger(p.index) && (p.index as number) >= 0 && (p.index as number) < queue.length
+            ? (p.index as number)
+            : queue.length
+              ? 0
+              : -1
+        return {
+          ...current,
+          volume: Number.isFinite(p.volume) ? Math.min(1, Math.max(0, p.volume as number)) : current.volume,
+          shuffle: typeof p.shuffle === 'boolean' ? p.shuffle : current.shuffle,
+          repeat: p.repeat === 'all' || p.repeat === 'one' || p.repeat === 'off' ? p.repeat : 'off',
+          current: p.current && typeof p.current === 'object' ? p.current : null,
+          queue,
+          index,
+          resumeAt: Number.isFinite(p.resumeAt) && (p.resumeAt as number) >= 0 ? (p.resumeAt as number) : 0,
+          duration: Number.isFinite(p.duration) && (p.duration as number) >= 0 ? (p.duration as number) : 0,
+          playing: false,
+          buffering: false,
+        }
+      },
       onRehydrateStorage: () => (state) => {
         if (!state?.current) return
         // Show saved position + metadata duration immediately, before
@@ -550,7 +580,43 @@ usePlayer.subscribe((s, prev) => {
 engine.setRate(useSettings.getState().speed)
 useSettings.subscribe((s, prev) => {
   if (s.speed !== prev.speed) engine.setRate(s.speed)
+  if (s.audioQuality !== prev.audioQuality) void reloadAtQuality()
 })
+
+/**
+ * Quality changed in settings: reload the current stream at the new
+ * bitrate from the exact same position, preserving play/pause state.
+ * No track loaded (or a load already in flight) → next track picks it up.
+ */
+async function reloadAtQuality(): Promise<void> {
+  const { current, playing } = usePlayer.getState()
+  if (!current || !engine.audio.src || loadInFlight) return
+  const seq = ++loadSeq
+  const pos = engine.audio.currentTime
+  const wasPlaying = playing && !engine.audio.paused
+  loadInFlight = true
+  usePlayer.setState({ buffering: true })
+  try {
+    const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality])
+    if (seq !== loadSeq) return
+    engine.load(url)
+    engine.setRate(useSettings.getState().speed)
+    engine.setVolume(usePlayer.getState().volume)
+    engine.setMuted(usePlayer.getState().muted)
+    await waitForMetadata()
+    if (seq !== loadSeq) return
+    engine.seek(pos)
+    if (wasPlaying) await engine.play()
+    if (seq !== loadSeq) return
+    loadInFlight = false
+    usePlayer.setState({ buffering: false, playing: wasPlaying, progress: pos, resumeAt: pos })
+  } catch {
+    if (seq !== loadSeq) return
+    loadInFlight = false
+    // New-quality stream failed — recover with the original URL in place.
+    void loadAndPlay(current, 2, pos)
+  }
+}
 engine.audio.addEventListener('loadedmetadata', () => {
   const d = engine.audio.duration
   if (!Number.isFinite(d) || d <= 0) return

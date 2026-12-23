@@ -71,8 +71,8 @@ export const useLibrary = create<LibraryState>()(
       createPlaylist: (name, description = '') => {
         const p: Playlist = {
           id: uid(),
-          name: name.trim() || 'Untitled playlist',
-          description,
+          name: name.trim().slice(0, 80) || 'Untitled playlist',
+          description: description.slice(0, 300),
           tracks: [],
           createdAt: Date.now(),
         }
@@ -82,8 +82,8 @@ export const useLibrary = create<LibraryState>()(
       createPlaylistWithTracks: (name, tracks, description = '') => {
         const p: Playlist = {
           id: uid(),
-          name: name.trim() || 'Untitled playlist',
-          description,
+          name: name.trim().slice(0, 80) || 'Untitled playlist',
+          description: description.slice(0, 300),
           tracks: [...tracks],
           createdAt: Date.now(),
         }
@@ -93,7 +93,7 @@ export const useLibrary = create<LibraryState>()(
       renamePlaylist: (id, name, description) =>
         set((s) => ({
           playlists: s.playlists.map((p) =>
-            p.id === id ? { ...p, name: name.trim() || p.name, description } : p,
+            p.id === id ? { ...p, name: name.trim().slice(0, 80) || p.name, description: description.slice(0, 300) } : p,
           ),
         })),
       deletePlaylist: (id) =>
@@ -130,7 +130,7 @@ export const useLibrary = create<LibraryState>()(
         })),
       clearRecent: () => set({ recent: [] }),
       pushSearch: (q) => {
-        const v = q.trim()
+        const v = q.trim().slice(0, 120)
         if (!v) return
         set((s) => ({
           searchHistory: [v, ...s.searchHistory.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 12),
@@ -138,6 +138,28 @@ export const useLibrary = create<LibraryState>()(
       },
       clearSearchHistory: () => set({ searchHistory: [] }),
     }),
-    { name: 'vibeify-library', storage: safeJSONStorage() },
+    {
+      name: 'vibeify-library',
+      storage: safeJSONStorage(),
+      // Shape-validate persisted data: wrong types fall back to empty
+      // collections instead of crashing renders.
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<LibraryState>
+        const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+        return {
+          ...current,
+          liked: arr(p.liked),
+          savedAlbums: arr(p.savedAlbums),
+          followedArtists: arr<string>(p.followedArtists).filter((x) => typeof x === 'string'),
+          playlists: arr<Playlist>(p.playlists).filter(
+            (x) => x && typeof x.id === 'string' && Array.isArray(x.tracks),
+          ),
+          recent: arr(p.recent),
+          searchHistory: arr<string>(p.searchHistory)
+            .filter((x) => typeof x === 'string')
+            .slice(0, 12),
+        }
+      },
+    },
   ),
 )
