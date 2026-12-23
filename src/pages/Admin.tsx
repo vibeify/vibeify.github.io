@@ -13,8 +13,11 @@ import { useAuth } from '../store/auth'
 
 interface TopSong { id: string; title: string; artist: string; artwork: string; count: number }
 
+const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)
+const num = (v: unknown) => (Number.isFinite(v) && (v as number) > 0 ? (v as number) : 0)
+
 const fmtDate = (ts?: number) =>
-  ts
+  ts && Number.isFinite(ts)
     ? new Date(ts).toLocaleString('en-IN', {
         day: 'numeric', month: 'short', year: 'numeric',
         hour: 'numeric', minute: '2-digit',
@@ -22,7 +25,7 @@ const fmtDate = (ts?: number) =>
     : '—'
 
 const ago = (ts?: number) => {
-  if (!ts) return '—'
+  if (!ts || !Number.isFinite(ts)) return '—'
   const s = Math.max(0, Math.floor((Date.now() - ts) / 1000))
   if (s < 60) return `${s}s ago`
   if (s < 3600) return `${Math.floor(s / 60)}m ago`
@@ -83,7 +86,18 @@ export default function Admin() {
             const now = Date.now()
             setPresence(
               Object.values(v)
-                .filter((p) => p && now - (p.lastSeen || 0) < 90_000)
+                .filter((p) => p && typeof p === 'object' && now - num(p.lastSeen) < 90_000 && num(p.lastSeen) > 0)
+                .map((p) => ({
+                  name: str(p.name, 'Guest') || 'Guest',
+                  guest: p.guest === true,
+                  page: str(p.page, '/'),
+                  startedAt: num(p.startedAt),
+                  lastSeen: num(p.lastSeen),
+                  device: str(p.device) || str(p.ua, 'Web'),
+                  uid: str(p.uid) || undefined,
+                  email: str(p.email) || undefined,
+                  ua: str(p.ua) || undefined,
+                }))
                 .sort((a, b) => b.lastSeen - a.lastSeen),
             )
           }, onErr),
@@ -94,37 +108,42 @@ export default function Admin() {
             >
             setUsers(
               Object.entries(v)
-                .filter(([, u]) => u?.profile?.email)
+                .filter(([, u]) => typeof u?.profile?.email === 'string' && u.profile.email)
                 .map(([uid, u]) => ({
                   uid,
-                  name: u.profile!.name || 'Listener',
-                  email: u.profile!.email!,
-                  photoURL: u.profile!.photoURL ?? null,
-                  provider: u.profile!.provider || 'email',
-                  createdAt: u.profile!.createdAt || 0,
-                  lastSeen: u.profile!.lastSeen || 0,
-                  loginCount: u.profile!.loginCount || 1,
+                  name: str(u.profile!.name, 'Listener') || 'Listener',
+                  email: u.profile!.email as string,
+                  photoURL:
+                    typeof u.profile!.photoURL === 'string' &&
+                    /^https:\/\//i.test(u.profile!.photoURL)
+                      ? u.profile!.photoURL
+                      : null,
+                  provider: str(u.profile!.provider, 'email') || 'email',
+                  createdAt: num(u.profile!.createdAt),
+                  lastSeen: num(u.profile!.lastSeen),
+                  loginCount: num(u.profile!.loginCount) || 1,
                 }))
                 .sort((a, b) => b.createdAt - a.createdAt),
             )
           }, onErr),
           onValue(ref(db, 'stats/plays'), (snap) =>
-            setTotalPlays(typeof snap.val() === 'number' ? snap.val() : 0),
+            setTotalPlays(num(snap.val())),
           onErr),
           onValue(ref(db, `stats/days/${dayKey()}`), (snap) => {
             const v = snap.val() as {
               plays?: number
               songs?: Record<string, Partial<TopSong>>
             } | null
-            setTodayPlays(v?.plays || 0)
+            setTodayPlays(num(v?.plays))
             setTopSongs(
               Object.entries(v?.songs ?? {})
+                .filter(([, s]) => s && typeof s === 'object')
                 .map(([id, s]) => ({
                   id,
-                  title: s.title || 'Unknown',
-                  artist: s.artist || '',
-                  artwork: s.artwork || '',
-                  count: s.count || 0,
+                  title: str(s.title, 'Unknown') || 'Unknown',
+                  artist: str(s.artist),
+                  artwork: /^https:\/\//i.test(str(s.artwork)) ? str(s.artwork) : '',
+                  count: num(s.count),
                 }))
                 .sort((a, b) => b.count - a.count)
                 .slice(0, 10),
@@ -152,6 +171,7 @@ export default function Admin() {
   }, [users, query])
 
   const exportCsv = () => {
+    if (!isAdmin) return // admin-only, re-checked at export time
     const rows = [
       ['Name', 'Email', 'Provider', 'Joined', 'Last seen', 'Logins'],
       ...filtered.map((u) => [
@@ -159,9 +179,10 @@ export default function Admin() {
         fmtDate(u.lastSeen), String(u.loginCount),
       ]),
     ]
-    const csv = rows
-      .map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(','))
-      .join('\n')
+    // Neutralise spreadsheet formula injection (=, +, -, @, tab/CR prefixes).
+    const cell = (c: string) =>
+      `"${(/^[=+\-@\t\r]/.test(c) ? `'${c}` : c).replace(/"/g, '""')}"`
+    const csv = rows.map((r) => r.map(cell).join(',')).join('\n')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
     a.download = 'vibeify-users.csv'
@@ -191,10 +212,10 @@ export default function Admin() {
             Access denied
           </h1>
           <p className="mt-2 text-[14px] leading-relaxed text-fog">
-            This is the VIBEIFY admin section. Only the admin account (
-            {ADMIN_EMAIL}) can open it.
+            This is the VIBEIFY admin section. Only the admin account can
+            open it.
             {user
-              ? ` You are signed in as ${user.email}.`
+              ? ' You are signed in with a different account.'
               : ' Please log in with the admin Google account.'}
           </p>
         </div>
@@ -202,7 +223,7 @@ export default function Admin() {
     )
   }
 
-  const guests = presence.filter((p) => p.uid === 'guest').length
+  const guests = presence.filter((p) => p.guest ?? p.uid === 'guest').length
 
   return (
     <PageShell>
@@ -248,10 +269,12 @@ export default function Admin() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-semibold text-cream">
                       {p.name || 'Guest'}
-                      {p.email && <span className="ml-2 text-[12px] font-normal text-fog">{p.email}</span>}
+                      {(p.guest ?? p.uid === 'guest') && (
+                        <span className="ml-2 text-[12px] font-normal text-fog">guest</span>
+                      )}
                     </span>
                     <span className="block truncate text-[12px] text-fog">
-                      {p.page} · {p.ua}
+                      {p.page} · {p.device ?? p.ua ?? 'Web'}
                     </span>
                   </span>
                   <span className="flex-none text-right text-[12px] text-fog">
@@ -276,7 +299,7 @@ export default function Admin() {
                     {i + 1}
                   </span>
                   {s.artwork && (
-                    <img src={s.artwork} alt="" className="h-11 w-11 flex-none rounded-xl object-cover" loading="lazy" />
+                    <img src={s.artwork} alt="" className="h-11 w-11 flex-none rounded-xl object-cover" loading="lazy" decoding="async" />
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-semibold text-cream">{s.title}</span>
@@ -341,7 +364,7 @@ export default function Admin() {
                       <td className="px-4 py-3">
                         <span className="flex items-center gap-3">
                           {u.photoURL ? (
-                            <img src={u.photoURL} alt="" referrerPolicy="no-referrer"
+                            <img src={u.photoURL} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
                               className="h-9 w-9 flex-none rounded-full object-cover" />
                           ) : (
                             <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-cobalt font-display text-[13px] font-bold text-cream">

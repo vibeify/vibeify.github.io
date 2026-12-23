@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom'
 import { AlbumCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
-import { ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { Breadcrumbs, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useArtistImage } from '../hooks/useArtistImage'
 import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
@@ -13,7 +13,8 @@ import { deriveAlbums } from '../utils/format'
 
 export default function ArtistPage() {
   const { name = '' } = useParams()
-  const decoded = decodeURIComponent(name)
+  // useParams already URL-decodes; decoding again throws on literal % in names.
+  const decoded = name.trim()
   const { tracks: rawTracks, loading, error, retry } = useTracks(decoded, 18)
   // Stamp the page artist as primary so credit lines (rows + player)
   // show them first instead of truncating them behind composers etc.
@@ -34,7 +35,8 @@ export default function ArtistPage() {
 
   return (
     <PageShell>
-      <div className="relative mx-5 overflow-hidden rounded-[28px] border border-line bg-[linear-gradient(150deg,#26355c,#20211f_65%)] md:mx-8">
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Artists', to: '/explore' }, { label: decoded }]} />
+      <div className="relative mx-5 mt-4 overflow-hidden rounded-[28px] border border-line bg-[linear-gradient(150deg,#26355c,#20211f_65%)] md:mx-8">
         {artistImage.status === 'ready' && (
           <img
             src={artistImage.src}
@@ -104,6 +106,13 @@ export default function ArtistPage() {
             </div>
           ) : error ? (
             <ErrorState message={error} onRetry={retry} />
+          ) : !tracks.length ? (
+            <EmptyState
+              title={decoded ? 'Artist not found' : 'No artist selected'}
+              hint="The catalog returned no tracks for this artist."
+              actionLabel="Explore music"
+              actionTo="/explore"
+            />
           ) : (
             tracks.slice(0, 12).map((t, i) => (
               <TrackRow key={t.id} track={t} queue={tracks} index={i} />

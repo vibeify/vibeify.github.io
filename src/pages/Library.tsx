@@ -174,7 +174,7 @@ export default function Library() {
             </div>
           </>
         ) : (
-          <EmptyState title="Nothing liked yet" hint="Tap the heart on any song and it will live here." />
+          <EmptyState title="Nothing liked yet" hint="Tap the heart on any song and it will live here." actionLabel="Find songs" actionTo="/search" />
         )}
       </Section>
 
@@ -226,7 +226,7 @@ export default function Library() {
             </div>
           </>
         ) : (
-          <EmptyState title="No history yet" hint="Songs you play will show up here." />
+          <EmptyState title="No history yet" hint="Songs you play will show up here." actionLabel="Start listening" actionTo="/" />
         )}
       </Section>
 

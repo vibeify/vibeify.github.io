@@ -2,7 +2,7 @@ import { Check, Play, Plus, Shuffle } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
-import { EmptyState, ErrorState, PageShell } from '../components/common/ui'
+import { Breadcrumbs, EmptyState, ErrorState, PageShell } from '../components/common/ui'
 import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
@@ -11,7 +11,8 @@ import { albumTitleOf, deriveAlbums, fmtTime } from '../utils/format'
 
 export default function AlbumPage() {
   const { title = '' } = useParams()
-  const decoded = decodeURIComponent(title)
+  // useParams already URL-decodes; decoding again throws on literal % in names.
+  const decoded = title.trim()
   const { tracks, loading, error, retry } = useTracks(decoded, 18)
   const player = usePlayer()
   const library = useLibrary()
@@ -29,7 +30,8 @@ export default function AlbumPage() {
 
   return (
     <PageShell>
-      <div className="flex flex-col gap-6 px-5 pt-2 sm:flex-row sm:items-end md:px-8">
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Explore', to: '/explore' }, { label: decoded }]} />
+      <div className="flex flex-col gap-6 px-5 pt-4 sm:flex-row sm:items-end md:px-8">
         <div className="aspect-square w-44 flex-none sm:w-52 overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 md:w-64">
           {album?.artwork ? (
             <img src={album.artwork} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
@@ -105,7 +107,7 @@ export default function AlbumPage() {
         ) : error ? (
           <ErrorState message={error} onRetry={retry} />
         ) : !list.length ? (
-          <EmptyState title="Album not found" hint="The catalog returned no tracks for this album." />
+          <EmptyState title="Album not found" hint="The catalog returned no tracks for this album." actionLabel="Explore music" actionTo="/explore" />
         ) : (
           list.map((t, i) => <TrackRow key={t.id} track={t} queue={list} index={i} />)
         )}

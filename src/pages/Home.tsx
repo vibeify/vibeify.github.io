@@ -386,7 +386,7 @@ export default function Home() {
     [trendingTracks, daily, recent],
   )
 
-  const hour = new Date().getHours()
+  const [hour] = useState(() => new Date().getHours())
   const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const firstName = user?.displayName?.trim().split(/\s+/)[0]
   const heroLine =

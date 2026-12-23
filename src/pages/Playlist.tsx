@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ConfirmModal } from '../components/modals/Modals'
-import { EmptyState, PageShell } from '../components/common/ui'
+import { Breadcrumbs, EmptyState, PageShell } from '../components/common/ui'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
@@ -40,7 +40,8 @@ export default function PlaylistPage() {
 
   return (
     <PageShell>
-      <div className="flex flex-col gap-6 px-5 pt-2 sm:flex-row sm:items-end md:px-8">
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Library', to: '/library' }, { label: playlist.name }]} />
+      <div className="flex flex-col gap-6 px-5 pt-4 sm:flex-row sm:items-end md:px-8">
         <PlaylistCover
           tracks={playlist.tracks}
           iconSize={56}
@@ -113,7 +114,7 @@ export default function PlaylistPage() {
                 </button>
                 <button
                   className="icon-btn h-[50px] w-[50px] border border-line bg-panel"
-                  aria-label="Edit playlist"
+                  aria-label="Edit playlist" title="Edit playlist"
                   onClick={() => {
                     setName(playlist.name)
                     setDesc(playlist.description)
@@ -124,7 +125,7 @@ export default function PlaylistPage() {
                 </button>
                 <button
                   className="icon-btn h-[50px] w-[50px] border border-line bg-panel"
-                  aria-label="Delete playlist"
+                  aria-label="Delete playlist" title="Delete playlist"
                   onClick={() => setConfirmDelete(true)}
                 >
                   <Trash2 size={18} />

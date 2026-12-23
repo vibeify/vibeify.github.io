@@ -1,21 +1,36 @@
 import { Play, Shuffle } from 'lucide-react'
 import { useParams } from 'react-router-dom'
 import { TrackRow } from '../components/cards/TrackCard'
-import { EmptyState, ErrorState, PageShell } from '../components/common/ui'
+import { Breadcrumbs, EmptyState, ErrorState, PageShell } from '../components/common/ui'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS } from '../services/api/saavn'
 import { usePlayer } from '../store/player'
 
 export default function Collection() {
   const { slug = 'trending' } = useParams()
-  const meta = COLLECTIONS[slug] || COLLECTIONS.trending
-  const { tracks, loading, error, retry } = useTracks(meta.query, 18)
+  const meta = COLLECTIONS[slug]
+  const { tracks, loading, error, retry } = useTracks(meta?.query ?? '', 18)
   const player = usePlayer()
   const covers = [...new Set(tracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4)
 
+  if (!meta) {
+    return (
+      <PageShell>
+        <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Explore', to: '/explore' }, { label: 'Not found' }]} />
+        <EmptyState
+          title="Collection not found"
+          hint="This collection does not exist."
+          actionLabel="Browse Explore"
+          actionTo="/explore"
+        />
+      </PageShell>
+    )
+  }
+
   return (
     <PageShell>
-      <div className="flex flex-col gap-6 px-5 pt-2 sm:flex-row sm:items-end md:px-8">
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Explore', to: '/explore' }, { label: meta.title }]} />
+      <div className="flex flex-col gap-6 px-5 pt-4 sm:flex-row sm:items-end md:px-8">
         <div className="grid aspect-square w-44 flex-none grid-cols-2 overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 md:w-56">
           {covers.length ? (
             covers.map((c) => <img key={c} src={c} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />)
@@ -63,7 +78,7 @@ export default function Collection() {
         ) : error ? (
           <ErrorState message={error} onRetry={retry} />
         ) : !tracks.length ? (
-          <EmptyState title="Nothing here yet" hint="Try another collection." />
+          <EmptyState title="Nothing here yet" hint="Try another collection." actionLabel="Browse Explore" actionTo="/explore" />
         ) : (
           tracks.map((t, i) => <TrackRow key={t.id} track={t} queue={tracks} index={i} />)
         )}

@@ -6,7 +6,7 @@ import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { EmptyState, ErrorState, PageShell } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
-import { COLLECTIONS, searchRich } from '../services/api/saavn'
+import { COLLECTIONS, isAbortError, searchRich } from '../services/api/saavn'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
@@ -20,12 +20,15 @@ export default function SearchPage() {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<Tab>('songs')
   const [tracks, setTracks] = useState<Track[]>([])
-  const [loading, setLoading] = useState(false)
   // Query whose request has fully settled; empty state may only show for it,
   // never in the gap between query changing and the effect starting.
+  // Loading/error are derived from this tag — no setState-in-effect.
   const [settledQuery, setSettledQuery] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null)
   const [nonce, setNonce] = useState(0)
+  const searchKey = `${query}:${nonce}`
+  const error = errorState?.key === searchKey ? errorState.message : null
+  const loading = !!query && settledQuery !== searchKey
   const history = useLibrary((s) => s.searchHistory)
   const followedArtists = useLibrary((s) => s.followedArtists)
   const toggleFollow = useLibrary((s) => s.toggleFollow)
@@ -43,32 +46,29 @@ export default function SearchPage() {
   }, [input])
 
   useEffect(() => {
-    if (!query) {
-      setTracks([])
-      setLoading(false)
-      setError(null)
-      setSettledQuery('')
-      return
-    }
+    if (!query) return
     const mySeq = ++seq.current
     const ctrl = new AbortController()
-    setLoading(true)
-    setError(null)
+    const key = `${query}:${nonce}`
     searchRich(query, 18, ctrl.signal)
       .then((t) => {
-        if (seq.current === mySeq) {
+        if (seq.current === mySeq && !ctrl.signal.aborted) {
           setTracks(t)
-          setSettledQuery(`${query}:${nonce}`)
+          setErrorState(null)
+          setSettledQuery(key)
         }
       })
       .catch((e) => {
-        if (seq.current === mySeq && !ctrl.signal.aborted) {
-          setError(e instanceof Error ? e.message : 'Search failed')
-          setSettledQuery(`${query}:${nonce}`)
+        // Aborts (typing/navigation/timeout-retry internals) must never
+        // surface as "Search failed"; searchTracks already auto-retries.
+        if (seq.current === mySeq && !ctrl.signal.aborted && !isAbortError(e)) {
+          // Generic only — raw errors can carry URLs/internal details.
+          setErrorState({
+            key,
+            message: 'Search failed. Check your connection and try again.',
+          })
+          setSettledQuery(key)
         }
-      })
-      .finally(() => {
-        if (seq.current === mySeq) setLoading(false)
       })
     return () => ctrl.abort()
   }, [query, nonce])
@@ -157,7 +157,7 @@ export default function SearchPage() {
             <button
               type="button"
               className="icon-btn h-10 w-10"
-              aria-label="Clear search"
+              aria-label="Clear search" title="Clear search"
               onClick={() => submit('')}
             >
               <X size={18} />
@@ -283,7 +283,7 @@ export default function SearchPage() {
             ) : error ? (
               <ErrorState message={error} onRetry={() => setNonce((n) => n + 1)} />
             ) : !tracks.length ? (
-              <EmptyState title="No results found" hint="Check the spelling or try another search." />
+              <EmptyState title="No results found" hint="Check the spelling or try another search." actionLabel="Explore trending" actionTo="/explore" />
             ) : tab === 'songs' ? (
               <>
                 {topArtist && (
