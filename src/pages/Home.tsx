@@ -6,8 +6,10 @@ import { AlbumCard, ArtistCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
 import { Artwork } from '../components/common/Artwork'
 import { CardSkeletons, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
-import { COLLECTIONS, englishHits, searchRich } from '../services/api/saavn'
+import { COLLECTIONS, englishHits } from '../services/api/saavn'
+import type { RecoTrack } from '../services/recommend'
 import { useAuth } from '../store/auth'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
@@ -231,13 +233,34 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
   )
 }
 
-const DAILY_SEEDS = [
-  { query: 'arijit singh', label: 'Arijit Singh essentials' },
-  { query: 'punjabi hits', label: 'Punjabi energy' },
-  { query: 'romantic hindi songs', label: 'Romantic Hindi' },
-  { query: 'bollywood hits', label: 'Bollywood favourites' },
-  { query: 'indie hindi', label: 'Indie Hindi discoveries' },
-]
+/** Personalized recommendation row with explainability chips. */
+function RecoSection({
+  eyebrow, title, subtitle, items, loading,
+}: {
+  eyebrow: string
+  title: string
+  subtitle?: string
+  items: RecoTrack[]
+  loading: boolean
+}) {
+  if (!loading && !items.length) return null
+  const queue = items.map((r) => r.track)
+  return (
+    <Reveal>
+      <Section eyebrow={eyebrow} title={title} subtitle={subtitle}>
+        {loading && !items.length ? (
+          <CardSkeletons />
+        ) : (
+          <RowScroller>
+            {items.map((r) => (
+              <TrackCard key={r.track.id} track={r.track} queue={queue} reason={r.reason} />
+            ))}
+          </RowScroller>
+        )}
+      </Section>
+    </Reveal>
+  )
+}
 
 function DailyMixCard({ tracks, label, loading }: { tracks: Track[]; label: string; loading: boolean }) {
   const playQueue = usePlayer((s) => s.playQueue)
@@ -318,21 +341,9 @@ export default function Home() {
   const user = useAuth((s) => s.user)
   const playQueue = usePlayer((s) => s.playQueue)
   const playTrack = usePlayer((s) => s.playTrack)
-  const [daily, setDaily] = useState<Track[]>([])
-  const [dailyLoading, setDailyLoading] = useState(true)
-  const seed = DAILY_SEEDS[new Date().getDate() % DAILY_SEEDS.length]
-
-  useEffect(() => {
-    let alive = true
-    searchRich(seed.query, 14)
-      .then((t) => alive && setDaily(preferFullLength(t)))
-      .catch(() => alive && setDaily([]))
-      .finally(() => alive && setDailyLoading(false))
-    return () => {
-      alive = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  const { bundle: reco, loading: recoLoading } = useRecommendations()
+  const daily = useMemo(() => reco?.dailyMix.map((r) => r.track) || [], [reco])
+  const dailyLoading = recoLoading && !reco
 
   const trendingTracks = useMemo(() => preferFullLength(trending.tracks), [trending.tracks])
   const hero = trendingTracks[0]
@@ -345,7 +356,7 @@ export default function Home() {
     () => deriveArtists([...trendingTracks, ...daily]).slice(0, 12),
     [trendingTracks, daily],
   )
-  const recommended = liked.length ? daily : trendingTracks.slice(6, 20)
+  const madeForYou = reco?.madeForYou || []
 
   // Quick Picks: interleave recent, liked and trending so the grid feels
   // personal first, fresh second — deduped, capped at 8 tiles.
@@ -540,6 +551,20 @@ export default function Home() {
         </Reveal>
       )}
 
+      <RecoSection
+        eyebrow="For you"
+        title="Made for You"
+        subtitle={
+          reco?.personalized
+            ? reco.topArtistName
+              ? `Tuned to your taste — ${reco.topArtistName} and beyond`
+              : 'Tuned to your taste'
+            : 'A smart mix from the charts — like songs to personalize it'
+        }
+        items={madeForYou}
+        loading={recoLoading}
+      />
+
       <Reveal>
         <Section eyebrow="Charts" title="Trending Music" subtitle="What India is playing right now" to="/collection/trending">
           {trending.loading ? (
@@ -606,21 +631,23 @@ export default function Home() {
         </Reveal>
       )}
 
-      {recommended.length > 0 && (
-        <Reveal>
-          <Section
-            eyebrow="For you"
-            title="Recommended Tracks"
-            subtitle={liked.length ? 'Because of the songs you liked' : 'Handpicked from the charts'}
-          >
-            <RowScroller>
-              {recommended.slice(0, 14).map((t) => (
-                <TrackCard key={t.id} track={t} queue={recommended} />
-              ))}
-            </RowScroller>
-          </Section>
-        </Reveal>
+      {reco?.becauseYouListened && (
+        <RecoSection
+          eyebrow="Because you listened to"
+          title={cleanTitle(reco.becauseYouListened.seed.title)}
+          subtitle={`More in the feeling of ${creditLine(reco.becauseYouListened.seed)}`}
+          items={reco.becauseYouListened.tracks}
+          loading={false}
+        />
       )}
+
+      <RecoSection
+        eyebrow="Discover"
+        title="More Like Your Favourites"
+        subtitle="Similar voices and fresh finds, picked for you"
+        items={reco?.moreLikeFavourites || []}
+        loading={false}
+      />
 
       <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" query={COLLECTIONS.punjabi.query} slug="punjabi" />
       <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" query={COLLECTIONS.romantic.query} slug="romantic" />
@@ -629,13 +656,17 @@ export default function Home() {
       {/* Today's Mix */}
       {(daily.length > 0 || dailyLoading) && (
         <Reveal>
-          <Section eyebrow="Daily discovery" title="Today's Mix" subtitle="A fresh mix, made for today">
-            <DailyMixCard tracks={daily} label={seed.label} loading={dailyLoading} />
-            {daily.length > 0 && (
+          <Section
+            eyebrow="Daily discovery"
+            title="Today's Mix"
+            subtitle={reco?.personalized ? 'Your personal mix — refreshed every day' : 'A fresh mix, made for today'}
+          >
+            <DailyMixCard tracks={daily} label={reco?.dailyLabel || 'A fresh mix for today'} loading={dailyLoading} />
+            {reco && reco.dailyMix.length > 0 && (
               <div className="mt-6">
                 <RowScroller>
-                  {daily.slice(0, 14).map((t) => (
-                    <TrackCard key={t.id} track={t} queue={daily} />
+                  {reco.dailyMix.slice(0, 14).map((r) => (
+                    <TrackCard key={r.track.id} track={r.track} queue={daily} reason={r.reason} />
                   ))}
                 </RowScroller>
               </div>

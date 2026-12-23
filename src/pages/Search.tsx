@@ -5,6 +5,7 @@ import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionC
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { EmptyState, ErrorState, PageShell } from '../components/common/ui'
+import { useRecommendations } from '../hooks/useRecommendations'
 import { COLLECTIONS, searchRich } from '../services/api/saavn'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
@@ -32,6 +33,7 @@ export default function SearchPage() {
   const toast = useUi((s) => s.toast)
   const pushSearch = useLibrary((s) => s.pushSearch)
   const clearHistory = useLibrary((s) => s.clearSearchHistory)
+  const { bundle: reco, loading: recoLoading } = useRecommendations()
   const seq = useRef(0)
 
   // Debounced instant search
@@ -202,6 +204,37 @@ export default function SearchPage() {
                     <Clock size={14} className="flex-none text-fog" /> <span className="truncate">{h}</span>
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+          {(recoLoading || (reco && reco.madeForYou.length > 0)) && (
+            <div className="mt-10">
+              <h2 className="font-display text-[24px] font-semibold text-cream">Recommended for you</h2>
+              <p className="mt-1 text-[13px] text-fog">
+                {reco?.personalized
+                  ? 'Based on your likes, recent plays and favourite artists'
+                  : 'A smart mix from the charts — like songs to personalize it'}
+              </p>
+              <div className="mt-4">
+                {recoLoading && !reco ? (
+                  <div className="space-y-2" aria-hidden="true">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <div key={i} className="skeleton h-16 rounded-xl" />
+                    ))}
+                  </div>
+                ) : (
+                  reco?.madeForYou
+                    .slice(0, 8)
+                    .map((r, i) => (
+                      <TrackRow
+                        key={r.track.id}
+                        track={r.track}
+                        queue={reco.madeForYou.map((x) => x.track)}
+                        index={i}
+                        reason={r.reason}
+                      />
+                    ))
+                )}
               </div>
             </div>
           )}
