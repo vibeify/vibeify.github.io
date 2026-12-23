@@ -2,12 +2,14 @@ import { Disc3, Download, Heart, ListPlus, Mic2, MoreHorizontal, Play, Plus, Rad
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Track } from '../../types'
-import { downloadTrack } from '../../services/download'
 import { searchRich } from '../../services/api/saavn'
 import { albumTitleOf, cleanTitle, creditLine, fmtTime, leadArtist } from '../../utils/format'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
+import { useAuth } from '../../store/auth'
+import { isAdminEmail } from '../../services/admin'
+import { downloadTrack } from '../../services/download'
 import { Artwork } from '../common/Artwork'
 import { EqBars } from '../common/ui'
 
@@ -27,6 +29,7 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
   const player = usePlayer()
   const library = useLibrary()
   const ui = useUi()
+  const isAdmin = useAuth((s) => isAdminEmail(s.user?.email))
 
   useEffect(() => {
     if (!open) return
@@ -54,8 +57,15 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
         onClick={(e) => {
           e.stopPropagation()
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-          // Open upward normally; downward when too close to the top.
-          setPos({ x: r.right, y: r.top < 560 ? r.bottom : r.top, up: r.top >= 560 })
+          // Clamp inside the viewport (menu is 224px wide, ~470px tall):
+          // open upward only when there is room, never off-screen on mobile.
+          const menuH = Math.min(470, window.innerHeight - 16)
+          const up = r.top > menuH && window.innerHeight - r.bottom < menuH
+          setPos({
+            x: Math.min(Math.max(r.right, 232), window.innerWidth - 8),
+            y: up ? r.top : r.bottom,
+            up,
+          })
           setOpen((v) => !v)
         }}
       >
@@ -63,7 +73,7 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
       </button>
       {open && (
         <div
-          className={`fixed z-[95] w-56 -translate-x-full rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl shadow-black/70 ${
+          className={`fixed z-[95] max-h-[calc(100dvh-1rem)] w-56 -translate-x-full overflow-y-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl shadow-black/70 ${
             pos?.up ? '-translate-y-full' : ''
           }`}
           style={pos ? { left: pos.x, top: pos.up ? pos.y - 6 : pos.y + 6 } : undefined}
@@ -97,20 +107,14 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
           >
             <Radio size={16} /> Start radio
           </button>
-          <button
-            className={item}
-            onClick={() => {
-              setOpen(false)
-              ui.toast('Downloading…')
-              downloadTrack(track, (pct) => {
-                if (pct != null && pct % 25 === 0 && pct > 0 && pct < 100) ui.toast(`Downloading… ${pct}%`)
-              })
-                .then((r) => ui.toast(r === 'saved' ? 'Downloaded' : 'Opened stream in a new tab'))
-                .catch(() => ui.toast('Download failed. Try again.'))
-            }}
-          >
-            <Download size={16} /> Download
-          </button>
+          {isAdmin && (
+            <button
+              className={item}
+              onClick={() => { setOpen(false); void downloadTrack(track) }}
+            >
+              <Download size={16} /> Download (admin)
+            </button>
+          )}
           <div className="mx-2 my-1 border-t border-line" />
           <button
             className={item}
@@ -160,7 +164,7 @@ export function TrackCard({ track, queue }: { track: Track; queue?: Track[] }) {
   const player = usePlayer()
   const isCurrent = player.current?.id === track.id
   return (
-    <article className="group w-[160px] flex-none snap-start md:w-[190px]">
+    <article className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
         {track.artwork ? (
           <Artwork

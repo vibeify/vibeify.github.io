@@ -9,7 +9,7 @@ import { prefetchAlbum, prefetchArtist } from './TrackCard'
 export function AlbumCard({ album }: { album: Album }) {
   const player = usePlayer()
   return (
-    <article className="group w-[160px] flex-none snap-start md:w-[190px]">
+    <article className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
         <Link
           to={`/album/${encodeURIComponent(album.title)}`}
@@ -41,7 +41,7 @@ export function AlbumCard({ album }: { album: Album }) {
 
 export function ArtistCard({ artist }: { artist: Artist }) {
   return (
-    <Link to={`/artist/${encodeURIComponent(artist.name)}`} onMouseEnter={() => prefetchArtist(artist.name)} onFocus={() => prefetchArtist(artist.name)} className="group w-[140px] flex-none snap-start text-center md:w-[160px]">
+    <Link to={`/artist/${encodeURIComponent(artist.name)}`} onMouseEnter={() => prefetchArtist(artist.name)} onFocus={() => prefetchArtist(artist.name)} className="group w-[128px] flex-none snap-start text-center sm:w-[140px] md:w-[160px]">
       <ArtistAvatar
         name={artist.name}
         className="card-art mx-auto aspect-square w-full"
@@ -68,9 +68,9 @@ export function MoodCard({ slug, title, blurb }: { slug: string; title: string; 
       <span className="absolute -right-5 -top-8 font-display text-[110px] italic leading-none text-cream/[0.07] transition group-hover:scale-110">
         {title.charAt(0)}
       </span>
-      <span className="relative block font-display text-[24px] font-semibold text-cream">{title}</span>
+      <span className="relative block font-display text-[21px] font-semibold leading-tight text-cream sm:text-[24px]">{title}</span>
       <span className="relative mt-1 block text-[13px] text-silver">{blurb}</span>
-      <span className="absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-cream text-ink opacity-0 transition group-hover:opacity-100">
+      <span className="play-fab absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-cream text-ink opacity-0 transition group-hover:opacity-100">
         <Play size={16} className="ml-0.5 fill-current" />
       </span>
     </Link>
