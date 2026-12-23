@@ -1,4 +1,5 @@
-import { BarChart3, Clock3, Heart, Play, Plus, Trash2, Trophy } from 'lucide-react'
+import { BarChart3, Clock3, Download, Heart, Play, Plus, Trash2, Trophy, Upload } from 'lucide-react'
+import { useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
@@ -7,7 +8,8 @@ import { Artwork } from '../components/common/Artwork'
 import { EmptyState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
-import { fmtListening, topArtists, topTracks, useStats } from '../store/stats'
+import { exportAllPlaylists, parsePlaylistImport } from '../services/playlistIO'
+import { fmtListening, topArtists, topTracks, useStats, weeklyPlays } from '../store/stats'
 import { useUi } from '../store/ui'
 
 function StatsSection() {
@@ -22,6 +24,9 @@ function StatsSection() {
     )
   }
   const maxArtistPlays = Math.max(1, ...artists.map((a) => a.plays))
+  const maxTrackPlays = Math.max(1, ...tracks.map((t) => t.plays))
+  const week = weeklyPlays(stats)
+  const maxWeek = Math.max(1, ...week.map((d) => d.plays))
   return (
     <Section eyebrow="Your Sound" title="Listening Stats">
       <div className="grid gap-4 px-5 md:px-8 lg:grid-cols-3">
@@ -100,10 +105,32 @@ function StatsSection() {
                   <span className="block truncate text-[12px] text-fog">
                     {t.artist} · {fmtListening(t.seconds)}
                   </span>
+                  <span className="mt-1 block h-1 overflow-hidden rounded-full bg-line">
+                    <span className="block h-full rounded-full bg-cobalt-bright transition-all duration-700" style={{ width: `${(t.plays / maxTrackPlays) * 100}%` }} />
+                  </span>
                 </span>
                 <span className="flex-none text-[12px] font-semibold tabular-nums text-fog">
                   {t.plays} {t.plays === 1 ? 'play' : 'plays'}
                 </span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5 lg:col-span-3">
+          <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.2em] text-fog">
+            <BarChart3 size={14} className="text-cobalt-bright" /> This week
+          </p>
+          <div className="mt-5 flex h-28 items-end gap-2 sm:gap-3" role="img" aria-label={`Plays this week: ${week.map((d) => d.plays).join(', ')}`}>
+            {week.map((d, i) => (
+              <div key={i} className="flex flex-1 flex-col items-center gap-2">
+                <span className="text-[11px] font-semibold tabular-nums text-fog">{d.plays || ''}</span>
+                <div className="flex h-16 w-full items-end rounded-xl bg-ink/60 p-1">
+                  <div
+                    className={`w-full rounded-lg transition-all duration-700 ${d.today ? 'bg-cobalt' : 'bg-cobalt-bright/50'}`}
+                    style={{ height: `${Math.max(6, (d.plays / maxWeek) * 100)}%` }}
+                  />
+                </div>
+                <span className={`text-[11px] font-bold ${d.today ? 'text-cream' : 'text-fog'}`}>{d.label}</span>
               </div>
             ))}
           </div>
@@ -118,6 +145,17 @@ export default function Library() {
   const player = usePlayer()
   const setCreateOpen = useUi((s) => s.setCreatePlaylistOpen)
   const toast = useUi((s) => s.toast)
+  const importRef = useRef<HTMLInputElement>(null)
+  const onImport = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const list = parsePlaylistImport(await file.text())
+      list.forEach((p) => library.createPlaylistWithTracks(p.name, p.tracks, p.description))
+      toast(list.length === 1 ? `Imported “${list[0].name}”` : `Imported ${list.length} playlists`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Import failed')
+    }
+  }
 
   return (
     <PageShell>
@@ -128,12 +166,24 @@ export default function Library() {
             Made by <em className="text-cobalt-bright">you.</em>
           </h1>
         </div>
-        <button
-          className="btn-cobalt flex min-h-[50px] items-center gap-2.5 rounded-full px-6 text-sm font-bold"
-          onClick={() => setCreateOpen(true)}
-        >
-          <Plus size={17} /> New playlist
-        </button>
+        <div className="flex flex-wrap gap-2.5">
+          <input ref={importRef} type="file" accept="application/json,.json" className="hidden" aria-label="Import playlists JSON"
+            onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = '' }} />
+          <button className="btn-glass flex min-h-[50px] items-center gap-2 rounded-full px-5 text-sm font-bold text-cream" onClick={() => importRef.current?.click()}>
+            <Upload size={16} /> Import
+          </button>
+          <button className="btn-glass flex min-h-[50px] items-center gap-2 rounded-full px-5 text-sm font-bold text-cream disabled:opacity-50"
+            disabled={!library.playlists.length}
+            onClick={() => { exportAllPlaylists(library.playlists); toast('Playlists exported') }}>
+            <Download size={16} /> Export
+          </button>
+          <button
+            className="btn-cobalt flex min-h-[50px] items-center gap-2.5 rounded-full px-6 text-sm font-bold"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus size={17} /> New playlist
+          </button>
+        </div>
       </div>
 
       <StatsSection />

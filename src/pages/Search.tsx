@@ -1,4 +1,4 @@
-import { Check, Clock, Play, Plus, Search as SearchIcon, Trash2, X } from 'lucide-react'
+import { Check, Clock, Flame, Mic, Play, Plus, Search as SearchIcon, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
@@ -14,6 +14,29 @@ import type { Track } from '../types'
 import { cleanTitle, deriveAlbums, deriveArtists } from '../utils/format'
 
 type Tab = 'songs' | 'albums' | 'artists'
+
+interface SpeechRecognitionLike {
+  lang: string
+  interimResults: boolean
+  maxAlternatives: number
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+  onend: (() => void) | null
+  onerror: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+const speechCtor = (): (new () => SpeechRecognitionLike) | null => {
+  const w = window as unknown as Record<string, unknown>
+  return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as
+    | (new () => SpeechRecognitionLike)
+    | null
+}
+
+/** Curated trending searches — refreshed with the charts, no fake counts. */
+const TRENDING_SEARCHES = [
+  'Arijit Singh', 'Punjabi hits', 'Romantic Bollywood', 'AP Dhillon',
+  'Atif Aslam', 'New Bollywood songs', 'Shreya Ghoshal', 'Party hits',
+]
 
 export default function SearchPage() {
   const [input, setInput] = useState('')
@@ -36,8 +59,37 @@ export default function SearchPage() {
   const toast = useUi((s) => s.toast)
   const pushSearch = useLibrary((s) => s.pushSearch)
   const clearHistory = useLibrary((s) => s.clearSearchHistory)
+  const removeSearch = useLibrary((s) => s.removeSearch)
   const { bundle: reco, loading: recoLoading } = useRecommendations()
   const seq = useRef(0)
+  const [listening, setListening] = useState(false)
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const voiceSupported = typeof window !== 'undefined' && !!speechCtor()
+  const startVoice = () => {
+    const Ctor = speechCtor()
+    if (!Ctor) return
+    try {
+      const rec = new Ctor()
+      recognitionRef.current = rec
+      rec.lang = 'en-IN'
+      rec.interimResults = false
+      rec.maxAlternatives = 1
+      rec.onresult = (e) => {
+        const text = e.results?.[0]?.[0]?.transcript?.trim()
+        if (text) submit(text.slice(0, 120))
+      }
+      rec.onend = () => setListening(false)
+      rec.onerror = () => {
+        setListening(false)
+        toast('Voice search did not catch that')
+      }
+      setListening(true)
+      rec.start()
+    } catch {
+      setListening(false)
+      toast('Voice search is not available here')
+    }
+  }
 
   // Debounced instant search
   useEffect(() => {
@@ -153,6 +205,17 @@ export default function SearchPage() {
             maxLength={120}
             enterKeyHint="search"
           />
+          {voiceSupported && (
+            <button
+              type="button"
+              className={`icon-btn h-10 w-10 ${listening ? 'animate-pulse text-cobalt-bright' : ''}`}
+              aria-label={listening ? 'Listening… tap to stop' : 'Voice search'}
+              title={listening ? 'Listening…' : 'Voice search'}
+              onClick={() => (listening ? recognitionRef.current?.stop() : startVoice())}
+            >
+              <Mic size={19} />
+            </button>
+          )}
           {input && (
             <button
               type="button"
@@ -196,17 +259,46 @@ export default function SearchPage() {
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {history.map((h) => (
-                  <button
+                  <span
                     key={h}
-                    onClick={() => submit(h)}
-                    className="chip flex min-h-[44px] max-w-full items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-cream transition hover:border-cobalt-bright"
+                    className="chip flex min-h-[44px] max-w-full items-center gap-1 rounded-full pl-4 pr-1.5 text-[13px] font-semibold text-cream transition hover:border-cobalt-bright"
                   >
-                    <Clock size={14} className="flex-none text-fog" /> <span className="truncate">{h}</span>
-                  </button>
+                    <button onClick={() => submit(h)} className="flex min-w-0 items-center gap-2 py-2" aria-label={`Search ${h}`}>
+                      <Clock size={14} className="flex-none text-fog" /> <span className="truncate">{h}</span>
+                    </button>
+                    <button
+                      onClick={() => removeSearch(h)}
+                      className="icon-btn h-8 w-8 flex-none"
+                      aria-label={`Remove ${h} from recent searches`}
+                      title="Remove"
+                    >
+                      <X size={13} />
+                    </button>
+                  </span>
                 ))}
               </div>
             </div>
           )}
+          <div className="mt-10">
+            <div className="flex items-center gap-2">
+              <Flame size={18} className="text-cobalt-bright" />
+              <h2 className="font-display text-[24px] font-semibold text-cream">Trending searches</h2>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {TRENDING_SEARCHES.filter(
+                (q) => !history.some((h) => h.toLowerCase() === q.toLowerCase()),
+              ).map((q) => (
+                <button
+                  key={q}
+                  onClick={() => submit(q)}
+                  className="chip flex min-h-[44px] max-w-full items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-silver transition hover:border-cobalt-bright hover:text-cream"
+                >
+                  <Flame size={13} className="flex-none text-cobalt-bright" />
+                  <span className="truncate">{q}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           {(recoLoading || (reco && reco.madeForYou.length > 0)) && (
             <div className="mt-10">
               <h2 className="font-display text-[24px] font-semibold text-cream">Recommended for you</h2>

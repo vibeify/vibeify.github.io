@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Clock3, Flame, Heart, History, Pause, Play, Shuffle, Sparkles } from 'lucide-react'
+import { Clock3, Flame, Heart, History, Pause, Play, RotateCcw, Shuffle, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, ArtistCard } from '../components/cards/CollectionCards'
@@ -338,6 +338,8 @@ export default function Home() {
   const trending = useTracks(COLLECTIONS.trending.query, 18)
   const recent = useLibrary((s) => s.recent)
   const liked = useLibrary((s) => s.liked)
+  const savedAlbums = useLibrary((s) => s.savedAlbums)
+  const followedArtists = useLibrary((s) => s.followedArtists)
   const user = useAuth((s) => s.user)
   const playQueue = usePlayer((s) => s.playQueue)
   const playTrack = usePlayer((s) => s.playTrack)
@@ -357,6 +359,41 @@ export default function Home() {
     [trendingTracks, daily],
   )
   const madeForYou = reco?.madeForYou || []
+
+  // Jump back in: albums/artists from the user's own history first
+  // (saved/followed, then recent+liked), never generic chart filler.
+  const jumpAlbums = useMemo(() => {
+    const seen = new Set<string>()
+    const out = []
+    for (const a of [...savedAlbums, ...deriveAlbums([...recent, ...liked])]) {
+      const key = a.title.toLowerCase()
+      if (seen.has(key) || !a.title.trim()) continue
+      seen.add(key)
+      out.push(a)
+      if (out.length >= 8) break
+    }
+    return out
+  }, [savedAlbums, recent, liked])
+  const jumpArtists = useMemo(() => {
+    const fromHistory = deriveArtists([...recent, ...liked])
+    const seen = new Set<string>()
+    const out = []
+    for (const name of followedArtists) {
+      const key = name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(fromHistory.find((a) => a.name.toLowerCase() === key) || { name, tracks: [] })
+    }
+    for (const a of fromHistory) {
+      const key = a.name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(a)
+      if (out.length >= 8) break
+    }
+    return out.slice(0, 8)
+  }, [followedArtists, recent, liked])
+  const hasJumpBack = jumpAlbums.length > 0 || jumpArtists.length > 0
 
   // Quick Picks: interleave recent, liked and trending so the grid feels
   // personal first, fresh second — deduped, capped at 8 tiles.
@@ -547,6 +584,48 @@ export default function Home() {
                 <ContinueCard key={t.id} track={t} queue={recent} />
               ))}
             </RowScroller>
+          </Section>
+        </Reveal>
+      )}
+
+      {hasJumpBack && (
+        <Reveal>
+          <Section
+            eyebrow="From your history"
+            title="Jump Back In"
+            subtitle="Albums and artists you keep coming back to"
+            to="/library"
+          >
+            <div>
+              {jumpAlbums.length > 0 && (
+                <>
+                  <p className="flex items-center gap-1.5 px-5 text-[11px] font-bold uppercase tracking-[0.18em] text-fog md:px-8">
+                    <RotateCcw size={12} className="text-cobalt-bright" /> Albums
+                  </p>
+                  <div className="mt-3">
+                    <RowScroller>
+                      {jumpAlbums.map((a) => (
+                        <AlbumCard key={a.key} album={a} />
+                      ))}
+                    </RowScroller>
+                  </div>
+                </>
+              )}
+              {jumpArtists.length > 0 && (
+                <>
+                  <p className="mt-6 flex items-center gap-1.5 px-5 text-[11px] font-bold uppercase tracking-[0.18em] text-fog md:px-8">
+                    <RotateCcw size={12} className="text-cobalt-bright" /> Artists
+                  </p>
+                  <div className="mt-3">
+                    <RowScroller>
+                      {jumpArtists.map((a) => (
+                        <ArtistCard key={a.name} artist={a} />
+                      ))}
+                    </RowScroller>
+                  </div>
+                </>
+              )}
+            </div>
           </Section>
         </Reveal>
       )}

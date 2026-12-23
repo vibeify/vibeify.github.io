@@ -1,4 +1,4 @@
-import { Check, Pencil, Play, Shuffle, Trash2 } from 'lucide-react'
+import { Check, Download, Pencil, Play, Shuffle, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PlaylistCover } from '../components/cards/CollectionCards'
@@ -8,6 +8,7 @@ import { Breadcrumbs, EmptyState, PageShell } from '../components/common/ui'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
+import { exportPlaylist } from '../services/playlistIO'
 import { fmtTotal } from '../utils/format'
 
 export default function PlaylistPage() {
@@ -111,6 +112,12 @@ export default function PlaylistPage() {
                   }
                 >
                   <Shuffle size={17} /> Shuffle
+                </button>
+                <button
+                  className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                  onClick={() => { exportPlaylist(playlist); toast('Playlist exported as JSON') }}
+                >
+                  <Download size={16} /> Export
                 </button>
                 <button
                   className="icon-btn h-[50px] w-[50px] border border-line bg-panel"
