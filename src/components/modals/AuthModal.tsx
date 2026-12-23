@@ -136,9 +136,10 @@ export function AuthModal() {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 30, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="max-h-[88dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-3xl border border-line bg-panel px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6 sm:rounded-3xl sm:px-7"
+            className="max-h-[92dvh] w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-panel px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:max-h-[88dvh] sm:rounded-3xl sm:px-7 sm:pt-6"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="sheet-handle" aria-hidden="true" />
             <div className="mb-5 flex items-start justify-between">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex-none p-0.5"><LogoMark /></span>
@@ -154,7 +155,7 @@ export function AuthModal() {
                   </p>
                 </div>
               </div>
-              <button className="icon-btn h-10 w-10" onClick={close} aria-label="Close" title="Close">
+              <button className="icon-btn h-11 w-11 flex-none" onClick={close} aria-label="Close" title="Close">
                 <X size={19} />
               </button>
             </div>

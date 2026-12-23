@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { sameSong, useLibrary } from '../../store/library'
 import { useModalFocus } from '../../hooks/useModalFocus'
 import { useUi } from '../../store/ui'
+import { usePlayer } from '../../store/player'
 
 function Shell({
   open, onClose, title, children,
@@ -34,9 +35,10 @@ function Shell({
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 30, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-panel p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-panel p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:max-h-[88dvh] sm:rounded-3xl sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="sheet-handle" aria-hidden="true" />
             <div className="mb-5 flex items-center justify-between">
               <h3 className="font-display text-[22px] font-semibold text-cream">{title}</h3>
               <button className="icon-btn -mr-2 h-11 w-11 flex-none" onClick={onClose} aria-label="Close" title="Close">
@@ -178,9 +180,10 @@ export function CreatePlaylistModal() {
 
 export function Toasts() {
   const toasts = useUi((s) => s.toasts)
+  const hasPlayer = usePlayer((s) => !!s.current)
   const dismiss = useUi((s) => s.dismiss)
   return (
-    <div className="pointer-events-none fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 md:bottom-28" aria-live="polite">
+    <div className={`pointer-events-none fixed left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 md:bottom-28 ${hasPlayer ? 'bottom-[calc(9.5rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]'}`} aria-live="polite">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
@@ -190,19 +193,19 @@ export function Toasts() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={{ type: 'spring', damping: 28, stiffness: 380 }}
-            className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-line bg-panel2 py-2 pl-5 pr-2 text-[13px] font-semibold text-cream shadow-2xl shadow-black/70"
+            className="pointer-events-auto flex max-w-full items-center gap-2 rounded-3xl border border-line bg-panel2 py-1.5 pl-5 pr-1.5 text-[13px] font-semibold text-cream shadow-2xl shadow-black/70 sm:rounded-full"
             role="status"
           >
-            <span className="min-w-0 truncate">{t.message}</span>
+            <span className="line-clamp-2 min-w-0">{t.message}</span>
             {t.actionLabel && t.onAction && (
               <button
-                className="flex min-h-[36px] flex-none items-center rounded-full bg-cobalt px-3.5 text-[12px] font-bold text-cream transition hover:bg-cobalt-bright"
+                className="flex min-h-[44px] flex-none items-center rounded-full bg-cobalt px-4 text-[12px] font-bold text-cream transition hover:bg-cobalt-bright"
                 onClick={() => { t.onAction?.(); dismiss(t.id) }}
               >
                 {t.actionLabel}
               </button>
             )}
-            <button className="icon-btn h-8 w-8 flex-none" onClick={() => dismiss(t.id)} aria-label="Dismiss notification">
+            <button className="icon-btn h-11 w-11 flex-none" onClick={() => dismiss(t.id)} aria-label="Dismiss notification">
               <X size={14} />
             </button>
           </motion.div>
@@ -290,9 +293,9 @@ export function AboutModal() {
         and a player that stays with you across every page.
       </p>
       <div className="mt-5 space-y-2.5 rounded-2xl border border-line bg-ink/60 p-4 text-[13px]">
-        <p className="flex justify-between gap-4"><span className="text-fog">Crafted by</span><span className="font-semibold text-cream">Krishna — BCA student &amp; developer</span></p>
+        <p className="flex flex-wrap justify-between gap-x-4 gap-y-0.5"><span className="text-fog">Crafted by</span><span className="font-semibold text-cream">Krishna — BCA student &amp; developer</span></p>
         <p className="flex justify-between gap-4"><span className="text-fog">Version</span><span className="font-semibold text-cream">v1.0.0</span></p>
-        <p className="flex justify-between gap-4"><span className="text-fog">Stack</span><span className="font-semibold text-cream">React · TypeScript · Tailwind · Firebase</span></p>
+        <p className="flex flex-wrap justify-between gap-x-4 gap-y-0.5"><span className="text-fog">Stack</span><span className="font-semibold text-cream">React · TypeScript · Tailwind · Firebase</span></p>
       </div>
       <div className="mt-5 flex flex-wrap gap-2.5">
         <a

@@ -25,12 +25,17 @@ function Toggle({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-8 w-[52px] flex-none rounded-full transition-colors duration-300 ${
-        checked ? 'bg-cobalt' : 'bg-line'
-      }`}
+      className="relative h-11 w-[52px] flex-none rounded-full"
     >
       <span
-        className={`absolute top-1 h-6 w-6 rounded-full bg-cream shadow transition-all duration-300 ${
+        aria-hidden="true"
+        className={`absolute inset-x-0 top-1/2 h-8 -translate-y-1/2 rounded-full transition-colors duration-300 ${
+          checked ? 'bg-cobalt' : 'bg-line'
+        }`}
+      />
+      <span
+        aria-hidden="true"
+        className={`absolute top-1/2 h-6 w-6 -translate-y-1/2 rounded-full bg-cream shadow transition-all duration-300 ${
           checked ? 'left-[24px]' : 'left-1'
         }`}
       />
@@ -47,7 +52,7 @@ function Row({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex items-center gap-4 rounded-2xl border border-line bg-ink/60 px-4 py-4">
+    <div className="flex items-center gap-3 rounded-2xl border border-line bg-ink/60 px-3.5 py-3.5 sm:gap-4 sm:px-4 sm:py-4">
       <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt/[0.18] text-cobalt-bright">
         <Icon size={19} />
       </span>
@@ -147,15 +152,16 @@ export function SettingsModal() {
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: 30, opacity: 0 }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-panel p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
+              className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-panel p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:max-h-[88dvh] sm:rounded-3xl sm:p-6"
               onClick={(e) => e.stopPropagation()}
             >
+              <div className="sheet-handle" aria-hidden="true" />
               <div className="mb-1 flex items-center justify-between">
                 <div>
                   <p className="eyebrow">VIBEIFY</p>
                   <h3 className="mt-1 font-display text-[24px] font-semibold text-cream">Settings</h3>
                 </div>
-                <button className="icon-btn h-10 w-10" onClick={() => setOpen(false)} aria-label="Close settings">
+                <button className="icon-btn h-11 w-11 flex-none" onClick={() => setOpen(false)} aria-label="Close settings">
                   <X size={19} />
                 </button>
               </div>
