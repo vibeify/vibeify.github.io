@@ -29,32 +29,60 @@ const inflight = new Map<string, Promise<Track[]>>()
 const streamCache = new Map<string, string>()
 const TTL = 5 * 60 * 1000
 
+/** True for user/navigation aborts — these must never surface as errors. */
+export const isAbortError = (e: unknown): boolean =>
+  e instanceof Error &&
+  (e.name === 'AbortError' || /signal is aborted|aborted without reason/i.test(e.message))
+
+/** Friendly message for API failures; abort noise never reaches the UI. */
+export function friendlyApiError(_e: unknown, fallback = 'Could not load songs. Check your connection and try again.'): string {
+  // Always generic: raw error text can carry URLs/internal details.
+  return fallback
+}
+
 async function fetchJSON(url: string, signal?: AbortSignal, timeoutMs = 8000): Promise<unknown> {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    ctrl.abort()
+  }, timeoutMs)
   const onAbort = () => ctrl.abort()
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
-    const res = await fetch(url, { signal: ctrl.signal })
+    const res = await fetch(url, { signal: ctrl.signal, referrerPolicy: 'no-referrer' })
     if (!res.ok) throw new Error(`API ${res.status}`)
     return await res.json()
+  } catch (e) {
+    // Our own timeout abort used to leak to the UI as
+    // "signal is aborted without reason". Translate it; a caller abort
+    // stays an AbortError so callers can silently ignore it.
+    if (timedOut && !signal?.aborted) {
+      throw new Error('Request timed out. Check your connection and try again.')
+    }
+    throw e
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
   }
 }
 
-const normalize = (raw: RawTrack[]): Track[] => {
-  const tracks = raw
-    .filter((t) => t && t.id && t.title)
-    .map((t) => ({
-      id: String(t.id),
-      title: t.title,
-      artist: t.artist || 'Unknown artist',
-      duration: Number(t.duration) || 0,
-      artwork: hiResArtwork(t.artworkURL || t.albumArtworkURL || '') || '',
-      albumArtwork: hiResArtwork(t.albumArtworkURL || '') || undefined,
-    }))
+const normalize = (raw: unknown): Track[] => {
+  const list = Array.isArray(raw) ? (raw as RawTrack[]) : []
+  const tracks = list
+    .filter((t) => t && (typeof t.id === 'string' || typeof t.id === 'number') && typeof t.title === 'string' && t.title.trim())
+    .map((t) => {
+      const dur = Number(t.duration)
+      return {
+        id: String(t.id),
+        title: t.title,
+        artist: typeof t.artist === 'string' && t.artist.trim() ? t.artist : 'Unknown artist',
+        duration: Number.isFinite(dur) && dur > 0 ? dur : 0,
+        artwork: hiResArtwork(typeof t.artworkURL === 'string' ? t.artworkURL : typeof t.albumArtworkURL === 'string' ? t.albumArtworkURL : '') || '',
+        albumArtwork: hiResArtwork(typeof t.albumArtworkURL === 'string' ? t.albumArtworkURL : '') || undefined,
+      }
+    })
   // Catalog quirk: unrelated tracks often share one generic poster.
   // When the same artwork repeats across different albums but a track
   // has a distinct album cover, prefer the album cover for that row.
@@ -100,10 +128,12 @@ export async function searchTracks(query: string, signal?: AbortSignal): Promise
         return tracks
       } catch (e) {
         lastErr = e
-        if (signal?.aborted) throw e
+        if (signal?.aborted || isAbortError(e)) throw e
+        // Transient failure (timeout/5xx/network): auto-retry once.
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 450))
       }
     }
-    throw lastErr instanceof Error ? lastErr : new Error('Search failed')
+    throw new Error(friendlyApiError(lastErr, 'Search failed. Check your connection and try again.'))
   })()
 
   if (!signal) {
@@ -158,6 +188,7 @@ export function applyQuality(url: string, kbps?: number): string {
 }
 
 export async function getStreamUrl(id: string, force = false, kbps?: number): Promise<string> {
+  if (!id) throw new Error('Stream unavailable for this track')
   if (!force) {
     const hit = streamCache.get(id)
     if (hit) return applyQuality(hit, kbps)
@@ -169,7 +200,9 @@ export async function getStreamUrl(id: string, force = false, kbps?: number): Pr
         url?: string
         quality?: string
       }
-      if (!data.url) throw new Error('Stream unavailable for this track')
+      if (!data.url || typeof data.url !== 'string' || !/^https:\/\//i.test(data.url)) {
+        throw new Error('Stream unavailable for this track')
+      }
       if (streamCache.size > 200) streamCache.clear()
       streamCache.set(id, data.url)
       return applyQuality(data.url, kbps)
@@ -178,7 +211,7 @@ export async function getStreamUrl(id: string, force = false, kbps?: number): Pr
       if (attempt < 2) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error('Stream unavailable for this track')
+  throw new Error(friendlyApiError(lastErr, 'Stream unavailable for this track'))
 }
 
 export const COLLECTIONS: Record<string, { title: string; query: string; blurb: string }> = {
