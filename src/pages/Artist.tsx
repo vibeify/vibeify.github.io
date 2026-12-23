@@ -44,15 +44,15 @@ export default function ArtistPage() {
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/55 to-transparent" />
-        <div className="relative px-6 pb-8 pt-10 md:px-10 md:pt-14">
+        <div className="relative px-5 pb-8 pt-8 sm:px-6 md:px-10 md:pt-14">
           <div className="flex flex-wrap items-end gap-5 md:gap-7">
             <ArtistAvatar
               name={decoded}
-              className="h-28 w-28 shadow-2xl shadow-black/60 ring-4 ring-ink/40 md:h-44 md:w-44"
+              className="h-24 w-24 flex-none shadow-2xl sm:h-28 sm:w-28 shadow-black/60 ring-4 ring-ink/40 md:h-44 md:w-44"
             />
             <div className="min-w-0 pb-1">
               <p className="eyebrow">Artist</p>
-              <h1 className="mt-2 font-display text-[40px] font-semibold leading-none text-cream md:text-[68px]">
+              <h1 className="mt-2 break-words font-display text-[34px] font-semibold leading-[1.02] text-cream sm:text-[40px] md:text-[68px]">
                 {decoded}
               </h1>
             </div>
@@ -66,7 +66,7 @@ export default function ArtistPage() {
               <Play size={18} className="fill-current" /> Play popular
             </button>
             <button
-              className="flex min-h-[50px] items-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
               disabled={!tracks.length}
               onClick={() => void player.playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
             >
@@ -85,7 +85,7 @@ export default function ArtistPage() {
               {following ? 'Following' : 'Follow'}
             </button>
             <button
-              className="flex min-h-[50px] items-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70"
+              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70"
               onClick={() => void player.startArtistRadio(decoded)}
             >
               <Radio size={17} /> Start radio

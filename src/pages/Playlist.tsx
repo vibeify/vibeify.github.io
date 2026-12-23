@@ -44,7 +44,7 @@ export default function PlaylistPage() {
         <PlaylistCover
           tracks={playlist.tracks}
           iconSize={56}
-          className="w-52 flex-none rounded-[24px] shadow-2xl shadow-black/60 md:w-64"
+          className="w-44 flex-none rounded-[24px] sm:w-52 shadow-2xl shadow-black/60 md:w-64"
         />
         <div className="min-w-0 flex-1">
           <p className="eyebrow">Playlist</p>
@@ -69,7 +69,7 @@ export default function PlaylistPage() {
                 value={desc}
                 onChange={(e) => setDesc(e.target.value)}
                 placeholder="Description"
-                className="w-full max-w-md rounded-xl border border-line bg-panel px-4 py-3 text-sm text-cream outline-none focus:border-cobalt-bright"
+                className="w-full max-w-md rounded-xl border border-line bg-panel px-4 py-3 text-[16px] text-cream outline-none focus:border-cobalt-bright"
                 aria-label="Playlist description"
               />
               <button type="submit" className="btn-primary flex min-h-[48px] items-center gap-2 rounded-full px-6 text-sm font-bold">
@@ -78,7 +78,7 @@ export default function PlaylistPage() {
             </form>
           ) : (
             <>
-              <h1 className="mt-2 font-display text-[42px] font-semibold leading-[1.05] text-cream md:text-[60px]">
+              <h1 className="mt-2 break-words font-display text-[34px] font-semibold sm:text-[42px] leading-[1.05] text-cream md:text-[60px]">
                 {playlist.name}
               </h1>
               {playlist.description && (
@@ -97,7 +97,7 @@ export default function PlaylistPage() {
                   <Play size={18} className="fill-current" /> Play
                 </button>
                 <button
-                  className="flex min-h-[50px] items-center gap-2.5 rounded-full border border-line bg-panel px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
+                  className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
                   disabled={!playlist.tracks.length}
                   onClick={() =>
                     void player.playQueue(

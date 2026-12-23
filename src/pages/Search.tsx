@@ -128,7 +128,7 @@ export default function SearchPage() {
     <PageShell>
       <div className="px-5 pt-2 md:px-8">
         <p className="eyebrow">Search</p>
-        <h1 className="mt-3 font-display text-[40px] font-semibold leading-none text-cream md:text-[56px]">
+        <h1 className="mt-3 font-display text-[36px] font-semibold leading-[1.05] sm:text-[40px] text-cream md:text-[56px]">
           What are you <em className="text-cobalt-bright">feeling?</em>
         </h1>
 
@@ -167,10 +167,10 @@ export default function SearchPage() {
               <button
                 key={s}
                 onClick={() => submit(s)}
-                className="flex min-h-[44px] items-center gap-2.5 rounded-full border border-line bg-panel py-1.5 pl-1.5 pr-4 text-[13px] font-semibold text-silver transition hover:border-cobalt-bright hover:text-cream"
+                className="chip flex min-h-[44px] max-w-full items-center gap-2.5 rounded-full py-1.5 pl-1.5 pr-4 text-[13px] font-semibold text-silver transition hover:border-cobalt-bright hover:text-cream"
               >
-                <ArtistAvatar name={s} className="h-8 w-8" />
-                {s}
+                <ArtistAvatar name={s} className="h-8 w-8 flex-none" />
+                <span className="truncate">{s}</span>
               </button>
             ))}
           </div>
@@ -195,9 +195,9 @@ export default function SearchPage() {
                   <button
                     key={h}
                     onClick={() => submit(h)}
-                    className="flex min-h-[44px] items-center gap-2 rounded-full border border-line bg-panel px-4 text-[13px] font-semibold text-cream transition hover:border-cobalt-bright"
+                    className="chip flex min-h-[44px] max-w-full items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-cream transition hover:border-cobalt-bright"
                   >
-                    <Clock size={14} className="text-fog" /> {h}
+                    <Clock size={14} className="flex-none text-fog" /> <span className="truncate">{h}</span>
                   </button>
                 ))}
               </div>
@@ -252,15 +252,15 @@ export default function SearchPage() {
             ) : tab === 'songs' ? (
               <>
                 {topArtist && (
-                  <div className="mx-3 mb-5 flex flex-wrap items-center gap-5 rounded-[24px] border border-line bg-[linear-gradient(140deg,rgba(52,84,161,0.35),#20211f_70%)] p-5 md:p-6">
+                  <div className="mx-3 mb-5 flex flex-wrap items-center gap-4 rounded-[24px] border border-line bg-[linear-gradient(140deg,rgba(52,84,161,0.35),#20211f_70%)] p-5 sm:gap-5 md:p-6">
                     <Link to={`/artist/${encodeURIComponent(topArtist.name)}`} aria-label={topArtist.name}>
-                      <ArtistAvatar name={topArtist.name} className="h-24 w-24 shadow-2xl shadow-black/60 ring-4 ring-ink/40 md:h-32 md:w-32" />
+                      <ArtistAvatar name={topArtist.name} className="h-20 w-20 shadow-2xl shadow-black/60 ring-4 ring-ink/40 sm:h-24 sm:w-24 md:h-32 md:w-32" />
                     </Link>
                     <div className="min-w-0 flex-1">
                       <p className="eyebrow">Top artist</p>
                       <Link
                         to={`/artist/${encodeURIComponent(topArtist.name)}`}
-                        className="mt-1.5 block truncate font-display text-[30px] font-semibold leading-none text-cream hover:underline md:text-[40px]"
+                        className="mt-1.5 block truncate font-display text-[26px] font-semibold leading-none text-cream hover:underline sm:text-[30px] md:text-[40px]"
                       >
                         {topArtist.name}
                       </Link>
@@ -268,7 +268,7 @@ export default function SearchPage() {
                         Artist · {topArtist.tracks.length} songs
                         {topArtist.tracks[0] && ` · ${cleanTitle(topArtist.tracks[0].title)}`}
                       </p>
-                      <div className="mt-4 flex flex-wrap gap-2.5">
+                      <div className="mt-4 flex flex-wrap gap-2.5 max-sm:-ml-[96px] max-sm:w-[calc(100%+96px)]">
                         <button
                           className="btn-primary flex min-h-[46px] items-center gap-2 rounded-full px-6 text-sm font-bold"
                           onClick={() => void playQueue(topArtist.tracks.map((t) => ({ ...t, primaryArtist: topArtist.name })))}
@@ -295,7 +295,7 @@ export default function SearchPage() {
                         </button>
                         <Link
                           to={`/artist/${encodeURIComponent(topArtist.name)}`}
-                          className="flex min-h-[46px] items-center rounded-full border border-line bg-panel px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                          className="btn-glass flex min-h-[46px] items-center rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
                         >
                           View artist
                         </Link>
@@ -308,13 +308,13 @@ export default function SearchPage() {
                 ))}
               </>
             ) : tab === 'albums' ? (
-              <div className="flex flex-wrap gap-4 px-3">
+              <div className="grid grid-cols-2 gap-4 px-3 [&>*]:w-full sm:flex sm:flex-wrap sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
                 {albums.map((a) => (
                   <AlbumCard key={a.key} album={a} />
                 ))}
               </div>
             ) : (
-              <div className="flex flex-wrap gap-4 px-3">
+              <div className="grid grid-cols-2 gap-4 px-3 [&>*]:w-full sm:flex sm:flex-wrap sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
                 {artists.map((a) => (
                   <ArtistCard key={a.name} artist={a} />
                 ))}

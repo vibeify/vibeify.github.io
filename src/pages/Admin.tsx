@@ -1,0 +1,377 @@
+import {
+  Activity, Download, Lock, Music2, Play, Search, ShieldCheck, Trophy,
+  UserPlus, Users,
+} from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { PageShell, Section } from '../components/common/ui'
+import { loadFirebase } from '../services/firebase'
+import {
+  ADMIN_EMAIL, dayKey, isAdminEmail,
+  type PresenceEntry, type UserProfile,
+} from '../services/admin'
+import { useAuth } from '../store/auth'
+
+interface TopSong { id: string; title: string; artist: string; artwork: string; count: number }
+
+const fmtDate = (ts?: number) =>
+  ts
+    ? new Date(ts).toLocaleString('en-IN', {
+        day: 'numeric', month: 'short', year: 'numeric',
+        hour: 'numeric', minute: '2-digit',
+      })
+    : '—'
+
+const ago = (ts?: number) => {
+  if (!ts) return '—'
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (s < 60) return `${s}s ago`
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  return `${Math.floor(s / 86400)}d ago`
+}
+
+function StatCard({
+  icon: Icon, label, value, sub,
+}: {
+  icon: typeof Users; label: string; value: string | number; sub?: string
+}) {
+  return (
+    <div className="rounded-3xl border border-line bg-[linear-gradient(150deg,#26355c,#20211f_75%)] p-4 sm:p-5">
+      <Icon size={20} className="text-cobalt-bright" />
+      <p className="mt-3 font-display text-[30px] font-semibold leading-none text-cream sm:text-[36px]">
+        {value}
+      </p>
+      <p className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-fog">
+        {label}
+      </p>
+      {sub && <p className="mt-1 text-[12px] text-fog">{sub}</p>}
+    </div>
+  )
+}
+
+export default function Admin() {
+  const user = useAuth((s) => s.user)
+  const loading = useAuth((s) => s.loading)
+  const isAdmin = isAdminEmail(user?.email)
+
+  const [presence, setPresence] = useState<PresenceEntry[]>([])
+  const [users, setUsers] = useState<UserProfile[]>([])
+  const [totalPlays, setTotalPlays] = useState(0)
+  const [todayPlays, setTodayPlays] = useState(0)
+  const [topSongs, setTopSongs] = useState<TopSong[]>([])
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+
+  useEffect(() => {
+    if (!isAdmin) return
+    let offs: Array<() => void> = []
+    let cancelled = false
+    void (async () => {
+      try {
+        const [{ db }, { ref, onValue }] = await Promise.all([
+          loadFirebase(),
+          import('firebase/database'),
+        ])
+        if (cancelled) return
+        const onErr = () =>
+          setError(
+            'Firebase rules are blocking admin reads. Paste the admin rules from README → "Admin section" in Firebase console → Realtime Database → Rules.',
+          )
+        offs = [
+          onValue(ref(db, 'presence'), (snap) => {
+            const v = (snap.val() ?? {}) as Record<string, PresenceEntry>
+            const now = Date.now()
+            setPresence(
+              Object.values(v)
+                .filter((p) => p && now - (p.lastSeen || 0) < 90_000)
+                .sort((a, b) => b.lastSeen - a.lastSeen),
+            )
+          }, onErr),
+          onValue(ref(db, 'users'), (snap) => {
+            const v = (snap.val() ?? {}) as Record<
+              string,
+              { profile?: Partial<UserProfile> }
+            >
+            setUsers(
+              Object.entries(v)
+                .filter(([, u]) => u?.profile?.email)
+                .map(([uid, u]) => ({
+                  uid,
+                  name: u.profile!.name || 'Listener',
+                  email: u.profile!.email!,
+                  photoURL: u.profile!.photoURL ?? null,
+                  provider: u.profile!.provider || 'email',
+                  createdAt: u.profile!.createdAt || 0,
+                  lastSeen: u.profile!.lastSeen || 0,
+                  loginCount: u.profile!.loginCount || 1,
+                }))
+                .sort((a, b) => b.createdAt - a.createdAt),
+            )
+          }, onErr),
+          onValue(ref(db, 'stats/plays'), (snap) =>
+            setTotalPlays(typeof snap.val() === 'number' ? snap.val() : 0),
+          onErr),
+          onValue(ref(db, `stats/days/${dayKey()}`), (snap) => {
+            const v = snap.val() as {
+              plays?: number
+              songs?: Record<string, Partial<TopSong>>
+            } | null
+            setTodayPlays(v?.plays || 0)
+            setTopSongs(
+              Object.entries(v?.songs ?? {})
+                .map(([id, s]) => ({
+                  id,
+                  title: s.title || 'Unknown',
+                  artist: s.artist || '',
+                  artwork: s.artwork || '',
+                  count: s.count || 0,
+                }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 10),
+            )
+          }, onErr),
+        ]
+      } catch {
+        if (!cancelled)
+          setError('Could not connect to Firebase. Check your connection.')
+      }
+    })()
+    return () => {
+      cancelled = true
+      offs.forEach((off) => off())
+    }
+  }, [isAdmin])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return users
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
+    )
+  }, [users, query])
+
+  const exportCsv = () => {
+    const rows = [
+      ['Name', 'Email', 'Provider', 'Joined', 'Last seen', 'Logins'],
+      ...filtered.map((u) => [
+        u.name, u.email, u.provider, fmtDate(u.createdAt),
+        fmtDate(u.lastSeen), String(u.loginCount),
+      ]),
+    ]
+    const csv = rows
+      .map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(','))
+      .join('\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    a.download = 'vibeify-users.csv'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  }
+
+  if (loading) {
+    return (
+      <PageShell>
+        <div className="space-y-4 px-5 pt-6 md:px-8">
+          <div className="skeleton h-10 w-64 rounded" />
+          <div className="skeleton h-40 rounded-3xl" />
+        </div>
+      </PageShell>
+    )
+  }
+
+  if (!isAdmin) {
+    return (
+      <PageShell>
+        <div className="mx-auto max-w-md px-5 pt-20 text-center">
+          <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-cobalt/[0.18] text-cobalt-bright ring-1 ring-cobalt/40">
+            <Lock size={26} />
+          </span>
+          <h1 className="mt-6 font-display text-[30px] font-semibold text-cream">
+            Access denied
+          </h1>
+          <p className="mt-2 text-[14px] leading-relaxed text-fog">
+            This is the VIBEIFY admin section. Only the admin account (
+            {ADMIN_EMAIL}) can open it.
+            {user
+              ? ` You are signed in as ${user.email}.`
+              : ' Please log in with the admin Google account.'}
+          </p>
+        </div>
+      </PageShell>
+    )
+  }
+
+  const guests = presence.filter((p) => p.uid === 'guest').length
+
+  return (
+    <PageShell>
+      <div className="px-5 pt-6 md:px-8">
+        <p className="eyebrow flex items-center gap-1.5">
+          <ShieldCheck size={13} className="text-cobalt-bright" /> Admin · {ADMIN_EMAIL}
+        </p>
+        <h1 className="mt-2 font-display text-[34px] font-semibold leading-tight text-cream sm:text-[42px]">
+          Dashboard
+        </h1>
+        <p className="mt-1 text-[14px] text-fog">
+          Live activity, registered users and plays on VIBEIFY.
+        </p>
+        {error && (
+          <div className="mt-5 rounded-2xl border border-cobalt/40 bg-cobalt/[0.12] p-4 text-[13px] leading-relaxed text-cream">
+            {error}
+          </div>
+        )}
+      </div>
+
+      <Section eyebrow="Live" title="Overview">
+        <div className="grid grid-cols-2 gap-4 px-5 md:px-8 lg:grid-cols-4">
+          <StatCard icon={Activity} label="Active now" value={presence.length}
+            sub={`${presence.length - guests} logged in · ${guests} guests`} />
+          <StatCard icon={Users} label="Registered users" value={users.length} />
+          <StatCard icon={Play} label="Total plays" value={totalPlays} />
+          <StatCard icon={Music2} label="Plays today" value={todayPlays} />
+        </div>
+      </Section>
+
+      <Section eyebrow="Live" title="Active users">
+        <div className="px-5 md:px-8">
+          {presence.length === 0 ? (
+            <p className="text-[14px] text-fog">No one is active right now.</p>
+          ) : (
+            <ul className="divide-y divide-line rounded-3xl border border-line bg-panel">
+              {presence.map((p, i) => (
+                <li key={i} className="flex items-center gap-3 px-4 py-3">
+                  <span className="relative grid h-10 w-10 flex-none place-items-center rounded-full bg-cobalt font-display text-[14px] font-bold text-cream">
+                    {(p.name || 'G').charAt(0).toUpperCase()}
+                    <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-panel" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-semibold text-cream">
+                      {p.name || 'Guest'}
+                      {p.email && <span className="ml-2 text-[12px] font-normal text-fog">{p.email}</span>}
+                    </span>
+                    <span className="block truncate text-[12px] text-fog">
+                      {p.page} · {p.ua}
+                    </span>
+                  </span>
+                  <span className="flex-none text-right text-[12px] text-fog">
+                    since {ago(p.startedAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Section>
+
+      <Section eyebrow="Today" title="Top songs today">
+        <div className="px-5 md:px-8">
+          {topSongs.length === 0 ? (
+            <p className="text-[14px] text-fog">No plays recorded today yet.</p>
+          ) : (
+            <ol className="divide-y divide-line rounded-3xl border border-line bg-panel">
+              {topSongs.map((s, i) => (
+                <li key={s.id} className="flex items-center gap-3 px-4 py-3">
+                  <span className="w-6 flex-none text-center font-display text-[15px] font-bold text-cobalt-bright">
+                    {i + 1}
+                  </span>
+                  {s.artwork && (
+                    <img src={s.artwork} alt="" className="h-11 w-11 flex-none rounded-xl object-cover" loading="lazy" />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-semibold text-cream">{s.title}</span>
+                    <span className="block truncate text-[12px] text-fog">{s.artist}</span>
+                  </span>
+                  <span className="flex flex-none items-center gap-1 text-[13px] font-semibold text-cream">
+                    <Trophy size={14} className="text-cobalt-bright" /> {s.count}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </Section>
+
+      <Section eyebrow="Accounts" title="Registered users">
+        <div className="px-5 md:px-8">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-full border border-line bg-panel px-4 py-2.5">
+              <Search size={16} className="flex-none text-fog" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name or email…"
+                className="w-full bg-transparent text-[16px] text-cream outline-none placeholder:text-fog sm:text-[14px]"
+              />
+            </label>
+            <button onClick={exportCsv} className="btn-glass flex items-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-semibold text-cream">
+              <Download size={15} /> Export CSV
+            </button>
+          </div>
+
+          {users.length > 0 && (
+            <p className="mb-3 flex items-center gap-1.5 text-[13px] text-fog">
+              <UserPlus size={14} className="text-cobalt-bright" />
+              Latest registration: {users[0].name} ({users[0].email}) · {ago(users[0].createdAt)}
+            </p>
+          )}
+
+          {filtered.length === 0 ? (
+            <p className="text-[14px] text-fog">
+              {users.length === 0
+                ? 'No registered users yet — profiles appear here after someone logs in.'
+                : 'No users match your search.'}
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-3xl border border-line bg-panel">
+              <table className="w-full min-w-[640px] text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-line text-[11px] uppercase tracking-[0.16em] text-fog">
+                    <th className="px-4 py-3 font-semibold">User</th>
+                    <th className="px-4 py-3 font-semibold">Provider</th>
+                    <th className="px-4 py-3 font-semibold">Joined</th>
+                    <th className="px-4 py-3 font-semibold">Last seen</th>
+                    <th className="px-4 py-3 font-semibold">Logins</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {filtered.map((u) => (
+                    <tr key={u.uid}>
+                      <td className="px-4 py-3">
+                        <span className="flex items-center gap-3">
+                          {u.photoURL ? (
+                            <img src={u.photoURL} alt="" referrerPolicy="no-referrer"
+                              className="h-9 w-9 flex-none rounded-full object-cover" />
+                          ) : (
+                            <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-cobalt font-display text-[13px] font-bold text-cream">
+                              {u.name.charAt(0).toUpperCase()}
+                            </span>
+                          )}
+                          <span className="min-w-0">
+                            <span className="block truncate font-semibold text-cream">
+                              {u.name}
+                              {isAdminEmail(u.email) && (
+                                <span className="ml-2 rounded-full bg-cobalt px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cream">
+                                  Admin
+                                </span>
+                              )}
+                            </span>
+                            <span className="block truncate text-fog">{u.email}</span>
+                          </span>
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 capitalize text-fog">{u.provider}</td>
+                      <td className="px-4 py-3 text-fog">{fmtDate(u.createdAt)}</td>
+                      <td className="px-4 py-3 text-fog">{ago(u.lastSeen)}</td>
+                      <td className="px-4 py-3 text-cream">{u.loginCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Section>
+    </PageShell>
+  )
+}

@@ -25,7 +25,7 @@ export default function Collection() {
         </div>
         <div className="min-w-0">
           <p className="eyebrow">Collection</p>
-          <h1 className="mt-2 font-display text-[42px] font-semibold leading-none text-cream md:text-[64px]">
+          <h1 className="mt-2 break-words font-display text-[34px] font-semibold sm:text-[42px] leading-none text-cream md:text-[64px]">
             {meta.title}
           </h1>
           <p className="mt-3 text-[15px] text-fog">{meta.blurb}</p>
@@ -41,7 +41,7 @@ export default function Collection() {
               <Play size={18} className="fill-current" /> Play
             </button>
             <button
-              className="flex min-h-[50px] items-center gap-2.5 rounded-full border border-line bg-panel px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
               disabled={!tracks.length}
               onClick={() =>
                 void player.playQueue(tracks, Math.floor(Math.random() * tracks.length), true)

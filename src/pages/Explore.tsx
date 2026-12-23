@@ -20,7 +20,7 @@ export default function Explore() {
     <PageShell>
       <div className="px-5 pt-2 md:px-8">
         <p className="eyebrow">Explore</p>
-        <h1 className="mt-3 font-display text-[40px] font-semibold leading-none text-cream md:text-[56px]">
+        <h1 className="mt-3 font-display text-[36px] font-semibold leading-[1.05] sm:text-[40px] text-cream md:text-[56px]">
           Find your next <em className="text-cobalt-bright">obsession.</em>
         </h1>
       </div>

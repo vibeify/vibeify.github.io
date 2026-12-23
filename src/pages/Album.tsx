@@ -30,7 +30,7 @@ export default function AlbumPage() {
   return (
     <PageShell>
       <div className="flex flex-col gap-6 px-5 pt-2 sm:flex-row sm:items-end md:px-8">
-        <div className="aspect-square w-52 flex-none overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 md:w-64">
+        <div className="aspect-square w-44 flex-none sm:w-52 overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 md:w-64">
           {album?.artwork ? (
             <img src={album.artwork} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
           ) : (
@@ -39,7 +39,7 @@ export default function AlbumPage() {
         </div>
         <div className="min-w-0">
           <p className="eyebrow">Album</p>
-          <h1 className="mt-2 font-display text-[40px] font-semibold leading-[1.05] text-cream md:text-[60px]">
+          <h1 className="mt-2 break-words font-display text-[34px] font-semibold sm:text-[40px] leading-[1.05] text-cream md:text-[60px]">
             {album?.title || decoded}
           </h1>
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-silver">
@@ -67,7 +67,7 @@ export default function AlbumPage() {
               <Play size={18} className="fill-current" /> Play album
             </button>
             <button
-              className="flex min-h-[50px] items-center gap-2.5 rounded-full border border-line bg-panel px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
               disabled={!list.length}
               onClick={() => void player.playQueue(list, Math.floor(Math.random() * list.length), true)}
             >

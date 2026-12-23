@@ -1,40 +1,60 @@
-import { Play, Shuffle, Sparkles } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
+import { Clock3, Flame, Heart, History, Pause, Play, Shuffle, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
+import { AlbumCard, ArtistCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
-import { CardSkeletons, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { Artwork } from '../components/common/Artwork'
+import { CardSkeletons, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS, englishHits, searchRich } from '../services/api/saavn'
+import { useAuth } from '../store/auth'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import type { Track } from '../types'
-import { deriveAlbums, deriveArtists, preferFullLength } from '../utils/format'
+import { cleanTitle, creditLine, deriveAlbums, deriveArtists, fmtTime, fmtTotal, preferFullLength } from '../utils/format'
+
+/** Gentle staggered fade-up as each home section scrolls into view. */
+function Reveal({ children }: { children: ReactNode }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 18 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: '-40px' }}
+      transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  )
+}
 
 function TrackSection({
-  eyebrow, title, query, slug,
+  eyebrow, title, subtitle, query, slug,
 }: {
   eyebrow: string
   title: string
+  subtitle?: string
   query: string
   slug: string
 }) {
   const { tracks: raw, loading, error, retry } = useTracks(query)
   const tracks = preferFullLength(raw)
   return (
-    <Section eyebrow={eyebrow} title={title} to={`/collection/${slug}`}>
-      {loading ? (
-        <CardSkeletons />
-      ) : error ? (
-        <ErrorState message={error} onRetry={retry} />
-      ) : (
-        <RowScroller>
-          {tracks.slice(0, 14).map((t) => (
-            <TrackCard key={t.id} track={t} queue={tracks} />
-          ))}
-        </RowScroller>
-      )}
-    </Section>
+    <Reveal>
+      <Section eyebrow={eyebrow} title={title} subtitle={subtitle} to={`/collection/${slug}`}>
+        {loading ? (
+          <CardSkeletons />
+        ) : error ? (
+          <ErrorState message={error} onRetry={retry} />
+        ) : (
+          <RowScroller>
+            {tracks.slice(0, 14).map((t) => (
+              <TrackCard key={t.id} track={t} queue={tracks} />
+            ))}
+          </RowScroller>
+        )}
+      </Section>
+    </Reveal>
   )
 }
 
@@ -49,17 +69,245 @@ function EnglishSection() {
   }, [])
   if (!loading && !tracks.length) return null
   return (
-    <Section eyebrow="Global" title="English Hits" to="/collection/english">
-      {loading ? (
-        <CardSkeletons />
-      ) : (
-        <RowScroller>
-          {tracks.map((t) => (
-            <TrackCard key={t.id} track={t} queue={tracks} />
-          ))}
-        </RowScroller>
+    <Reveal>
+      <Section eyebrow="Global" title="English Hits" subtitle="Global chart energy" to="/collection/english">
+        {loading ? (
+          <CardSkeletons />
+        ) : (
+          <RowScroller>
+            {tracks.map((t) => (
+              <TrackCard key={t.id} track={t} queue={tracks} />
+            ))}
+          </RowScroller>
+        )}
+      </Section>
+    </Reveal>
+  )
+}
+
+/** Compact Spotify-style tile: artwork left, title/artist, play on hover/tap. */
+function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; tag: string }) {
+  const playTrack = usePlayer((s) => s.playTrack)
+  const toggle = usePlayer((s) => s.toggle)
+  const isCurrent = usePlayer((s) => s.current?.id === track.id)
+  const playing = usePlayer((s) => s.current?.id === track.id && s.playing)
+  return (
+    <button
+      onClick={() => (isCurrent ? void toggle() : void playTrack(track, queue))}
+      aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
+      className={`group flex min-h-[64px] items-center gap-3 overflow-hidden rounded-2xl border text-left backdrop-blur transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/50 active:scale-[0.99] ${
+        isCurrent ? 'border-cobalt/60 bg-cobalt/[0.16]' : 'border-line bg-panel/80 hover:border-cream/20 hover:bg-panel2'
+      }`}
+    >
+      <span className="relative h-16 w-16 flex-none overflow-hidden bg-panel2 md:h-[72px] md:w-[72px]">
+        {track.artwork ? (
+          <Artwork src={track.artwork} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.07]" />
+        ) : (
+          <span className="grid h-full place-items-center font-display text-2xl text-fog">V</span>
+        )}
+        <span className="absolute inset-0 grid place-items-center bg-black/45 text-cream opacity-0 transition duration-300 group-hover:opacity-100">
+          {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
+        </span>
+      </span>
+      <span className="min-w-0 flex-1 py-2">
+        <span className={`block truncate text-[14px] font-semibold leading-snug ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}>
+          {cleanTitle(track.title)}
+        </span>
+        <span className="mt-0.5 block truncate text-[12px] text-fog">{creditLine(track)}</span>
+        <span className="mt-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-fog/80 sm:block">{tag}</span>
+      </span>
+      <span className="flex-none pr-3">
+        {playing ? (
+          <EqBars />
+        ) : (
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-lg shadow-black/50 transition duration-300 group-hover:opacity-100">
+            <Play size={15} className="ml-0.5 fill-current" />
+          </span>
+        )}
+      </span>
+    </button>
+  )
+}
+
+/** Continue-listening card; the current track shows its real progress. */
+function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
+  const playTrack = usePlayer((s) => s.playTrack)
+  const toggle = usePlayer((s) => s.toggle)
+  const isCurrent = usePlayer((s) => s.current?.id === track.id)
+  const playing = usePlayer((s) => s.current?.id === track.id && s.playing)
+  const progress = usePlayer((s) => (s.current?.id === track.id ? s.progress : 0))
+  const duration = usePlayer((s) => (s.current?.id === track.id ? s.duration : 0)) || track.duration
+  const pct = isCurrent && duration > 0 ? Math.min(100, Math.max(0, (progress / duration) * 100)) : 0
+  return (
+    <button
+      onClick={() => (isCurrent ? void toggle() : void playTrack(track, queue))}
+      aria-label={`${playing ? 'Pause' : 'Resume'} ${cleanTitle(track.title)}`}
+      className={`group w-[248px] flex-none snap-start overflow-hidden rounded-2xl border text-left transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60 md:w-[280px] ${
+        isCurrent ? 'border-cobalt/60 bg-cobalt/[0.14]' : 'border-line bg-panel hover:border-cream/20'
+      }`}
+    >
+      <span className="flex items-center gap-3 p-3">
+        <span className="relative h-16 w-16 flex-none overflow-hidden rounded-xl bg-panel2">
+          {track.artwork ? (
+            <Artwork src={track.artwork} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.07]" />
+          ) : (
+            <span className="grid h-full place-items-center font-display text-2xl text-fog">V</span>
+          )}
+          <span className="absolute inset-0 grid place-items-center bg-black/45 text-cream opacity-0 transition duration-300 group-hover:opacity-100">
+            {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
+          </span>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-[14px] font-semibold ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}>
+            {cleanTitle(track.title)}
+          </span>
+          <span className="mt-0.5 block truncate text-[12px] text-fog">{creditLine(track)}</span>
+          <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-fog">
+            {playing ? (
+              <>
+                <EqBars /> Playing now
+              </>
+            ) : isCurrent && progress > 1 ? (
+              <>
+                <History size={12} /> {fmtTime(progress)} of {fmtTime(duration)}
+              </>
+            ) : (
+              <>
+                <Clock3 size={12} /> {fmtTime(track.duration)} · Resume
+              </>
+            )}
+          </span>
+        </span>
+      </span>
+      <span className="block h-1 bg-line/70">
+        <span
+          className="block h-full rounded-r-full bg-gradient-to-r from-cobalt to-cobalt-bright transition-[width] duration-500"
+          style={{ width: isCurrent ? `${pct}%` : '0%' }}
+        />
+      </span>
+    </button>
+  )
+}
+
+const MOODS: { slug: string; tone: string }[] = [
+  { slug: 'romantic', tone: '#4a2e35' },
+  { slug: 'party', tone: '#54401f' },
+  { slug: 'chill', tone: '#2a4038' },
+  { slug: 'late-night', tone: '#26263a' },
+  { slug: 'workout', tone: '#3d2c2c' },
+  { slug: 'nostalgic', tone: '#4a3a28' },
+  { slug: 'happy', tone: '#3d4a2a' },
+  { slug: 'focus', tone: '#2e3a4a' },
+]
+
+function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork?: string }) {
+  const c = COLLECTIONS[slug]
+  return (
+    <Link
+      to={`/collection/${slug}`}
+      className="group relative h-[118px] overflow-hidden rounded-2xl border border-line transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60 md:h-[132px]"
+      style={{ background: `linear-gradient(140deg, ${tone}, #20211f 82%)` }}
+    >
+      {artwork && (
+        <Artwork
+          src={artwork}
+          className="absolute inset-0 h-full w-full object-cover opacity-40 transition duration-700 group-hover:scale-[1.08] group-hover:opacity-55"
+        />
       )}
-    </Section>
+      <span className="absolute inset-0 bg-gradient-to-t from-ink/85 via-ink/25 to-transparent" />
+      <span className="absolute -right-4 -top-9 font-display text-[104px] italic leading-none text-cream/[0.08] transition duration-500 group-hover:scale-110">
+        {c.title.charAt(0)}
+      </span>
+      <span className="absolute inset-x-0 bottom-0 p-4 md:p-5">
+        <span className="block truncate font-display text-[22px] font-semibold leading-tight text-cream md:text-[24px]">
+          {c.title}
+        </span>
+        <span className="mt-0.5 block truncate text-[12px] text-silver">{c.blurb}</span>
+      </span>
+      <span className="absolute bottom-4 right-4 grid h-10 w-10 translate-y-1 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-lg shadow-black/50 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+        <Play size={16} className="ml-0.5 fill-current" />
+      </span>
+    </Link>
+  )
+}
+
+const DAILY_SEEDS = [
+  { query: 'arijit singh', label: 'Arijit Singh essentials' },
+  { query: 'punjabi hits', label: 'Punjabi energy' },
+  { query: 'romantic hindi songs', label: 'Romantic Hindi' },
+  { query: 'bollywood hits', label: 'Bollywood favourites' },
+  { query: 'indie hindi', label: 'Indie Hindi discoveries' },
+]
+
+function DailyMixCard({ tracks, label, loading }: { tracks: Track[]; label: string; loading: boolean }) {
+  const playQueue = usePlayer((s) => s.playQueue)
+  const covers = [...new Set(tracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4)
+  const total = tracks.reduce((sum, t) => sum + (t.duration || 0), 0)
+  if (loading) {
+    return (
+      <div className="mx-5 overflow-hidden rounded-[28px] border border-line bg-panel md:mx-8">
+        <div className="flex flex-col gap-6 p-6 sm:flex-row md:p-8">
+          <div className="skeleton aspect-square w-40 flex-none rounded-2xl md:w-48" />
+          <div className="flex-1">
+            <div className="skeleton h-4 w-28 rounded" />
+            <div className="skeleton mt-4 h-10 w-56 max-w-full rounded" />
+            <div className="skeleton mt-3 h-4 w-72 max-w-full rounded" />
+            <div className="skeleton mt-7 h-[52px] w-64 max-w-full rounded-full" />
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (!tracks.length) return null
+  return (
+    <div className="relative mx-5 overflow-hidden rounded-[28px] border border-cobalt/35 bg-panel shadow-2xl shadow-black/40 md:mx-8">
+      {covers[0] && (
+        <Artwork src={covers[0]} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl" />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-br from-cobalt/45 via-ink/80 to-ink" />
+      <div className="relative flex flex-col gap-6 p-6 sm:flex-row sm:items-center md:gap-8 md:p-8">
+        <div className="grid aspect-square w-40 flex-none grid-cols-2 grid-rows-2 overflow-hidden rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-cream/15 md:w-48">
+          {(covers.length ? covers : ['']).map((c, i) =>
+            c ? (
+              <Artwork key={c} src={c} className={`h-full min-h-0 w-full object-cover ${covers.length === 1 ? 'col-span-2 row-span-2' : ''}`} />
+            ) : (
+              <span key={i} className="col-span-2 row-span-2 grid place-items-center bg-panel2 font-display text-5xl text-fog">V</span>
+            ),
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="eyebrow">Made for today</p>
+          <h3 className="mt-2 font-display text-[34px] font-semibold leading-none text-cream md:text-[42px]">
+            Today&apos;s <em className="text-cobalt-bright">Mix</em>
+          </h3>
+          <p className="mt-3 max-w-md text-[14px] leading-relaxed text-silver">
+            {label}, refreshed daily — {tracks.length} tracks{total > 0 ? ` · ${fmtTotal(total)}` : ''} picked to keep
+            the day moving.
+          </p>
+          <div className="mt-5 hidden min-w-0 gap-1 lg:block">
+            {tracks.slice(0, 3).map((t) => (
+              <p key={t.id} className="truncate text-[13px] text-fog">
+                <span className="font-semibold text-cream">{cleanTitle(t.title)}</span> · {creditLine(t)}
+              </p>
+            ))}
+          </div>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              className="btn-primary flex min-h-[52px] items-center gap-2.5 rounded-full px-7 text-sm font-bold"
+              onClick={() => void playQueue(tracks)}
+            >
+              <Play size={18} className="fill-current" /> Play mix
+            </button>
+            <button
+              className="flex min-h-[52px] items-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70"
+              onClick={() => void playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
+            >
+              <Shuffle size={17} /> Shuffle
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -67,154 +315,350 @@ export default function Home() {
   const trending = useTracks(COLLECTIONS.trending.query, 18)
   const recent = useLibrary((s) => s.recent)
   const liked = useLibrary((s) => s.liked)
-  const player = usePlayer()
+  const user = useAuth((s) => s.user)
+  const playQueue = usePlayer((s) => s.playQueue)
+  const playTrack = usePlayer((s) => s.playTrack)
   const [daily, setDaily] = useState<Track[]>([])
+  const [dailyLoading, setDailyLoading] = useState(true)
+  const seed = DAILY_SEEDS[new Date().getDate() % DAILY_SEEDS.length]
 
   useEffect(() => {
-    const seed = new Date().getDate()
-    const queries = ['arijit singh', 'punjabi hits', 'romantic hindi songs', 'bollywood hits', 'indie hindi']
-    searchRich(queries[seed % queries.length], 14)
-      .then((t) => setDaily(preferFullLength(t)))
-      .catch(() => setDaily([]))
+    let alive = true
+    searchRich(seed.query, 14)
+      .then((t) => alive && setDaily(preferFullLength(t)))
+      .catch(() => alive && setDaily([]))
+      .finally(() => alive && setDailyLoading(false))
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const trendingTracks = preferFullLength(trending.tracks)
+  const trendingTracks = useMemo(() => preferFullLength(trending.tracks), [trending.tracks])
   const hero = trendingTracks[0]
-  const albums = deriveAlbums(trendingTracks).slice(0, 12)
-  const artists = deriveArtists([...trendingTracks, ...daily]).slice(0, 12)
+  const collage = useMemo(
+    () => [...new Set(trendingTracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4),
+    [trendingTracks],
+  )
+  const albums = useMemo(() => deriveAlbums(trendingTracks).slice(0, 12), [trendingTracks])
+  const artists = useMemo(
+    () => deriveArtists([...trendingTracks, ...daily]).slice(0, 12),
+    [trendingTracks, daily],
+  )
   const recommended = liked.length ? daily : trendingTracks.slice(6, 20)
+
+  // Quick Picks: interleave recent, liked and trending so the grid feels
+  // personal first, fresh second — deduped, capped at 8 tiles.
+  const quickPicks = useMemo(() => {
+    const sources: { tracks: Track[]; tag: string }[] = [
+      { tracks: recent, tag: 'Recent' },
+      { tracks: liked, tag: 'Liked' },
+      { tracks: trendingTracks, tag: 'Trending' },
+    ]
+    const seen = new Set<string>()
+    const picks: { track: Track; tag: string }[] = []
+    for (let i = 0; picks.length < 8 && i < 24; i++) {
+      for (const { tracks, tag } of sources) {
+        const t = tracks[i]
+        if (!t || picks.length >= 8) continue
+        const key = `${t.id}:${cleanTitle(t.title).toLowerCase()}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        picks.push({ track: t, tag })
+      }
+    }
+    return picks
+  }, [recent, liked, trendingTracks])
+
+  const moodArtwork = useMemo(
+    () => [...new Set([...trendingTracks, ...daily, ...recent].map((t) => t.artwork).filter(Boolean))],
+    [trendingTracks, daily, recent],
+  )
+
   const hour = new Date().getHours()
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+  const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+  const firstName = user?.displayName?.trim().split(/\s+/)[0]
+  const heroLine =
+    hour < 5
+      ? 'Late-night songs, zero distractions — in up to 320 kbps.'
+      : hour < 12
+        ? 'Start the day with what India is playing — in up to 320 kbps.'
+        : hour < 17
+          ? 'Trending, romantic, Punjabi and everything in between — in up to 320 kbps.'
+          : 'Wind down or turn it up — tonight’s picks are ready in up to 320 kbps.'
+
+  const heroAnim = {
+    hidden: {},
+    show: { transition: { staggerChildren: 0.09, delayChildren: 0.05 } },
+  }
+  const heroItem = {
+    hidden: { opacity: 0, y: 16 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] as const } },
+  }
 
   return (
     <PageShell>
       {/* Hero */}
-      <div className="relative mx-5 overflow-hidden rounded-[28px] border border-line bg-panel md:mx-8">
+      <div className="relative mx-5 overflow-hidden rounded-[28px] border border-line bg-panel shadow-2xl shadow-black/30 md:mx-8">
         {hero?.artwork && (
-          <img
+          <Artwork
             src={hero.artwork}
-            alt=""
-            className="absolute inset-0 h-full w-full object-cover opacity-35"
+            eager
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl"
           />
         )}
-        <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/75 to-transparent" />
-        <div className="relative px-6 py-10 md:px-12 md:py-16">
-          <p className="eyebrow">{greeting} · VIBEIFY</p>
-          <h1 className="mt-4 max-w-2xl font-display text-[44px] font-semibold leading-[1.02] text-cream md:text-[72px]">
+        <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/80 to-ink/25" />
+        <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent" />
+        {/* Trending artwork collage, tilted on the right (desktop/tablet). */}
+        {collage.length > 1 && (
+          <div aria-hidden="true" className="pointer-events-none absolute -right-10 top-1/2 hidden w-[340px] -translate-y-1/2 rotate-6 grid-cols-2 gap-3 opacity-90 lg:grid xl:right-6">
+            {collage.map((src, i) => (
+              <motion.div
+                key={src}
+                initial={{ opacity: 0, y: 24, rotate: i % 2 ? 2 : -2 }}
+                animate={{ opacity: 1, y: i % 2 ? 14 : 0, rotate: i % 2 ? 2 : -2 }}
+                transition={{ duration: 0.7, delay: 0.15 + i * 0.1, ease: [0.22, 1, 0.36, 1] }}
+                className="aspect-square overflow-hidden rounded-2xl shadow-2xl shadow-black/70 ring-1 ring-cream/15"
+              >
+                <Artwork src={src} eager={i === 0} className="h-full w-full object-cover" />
+              </motion.div>
+            ))}
+          </div>
+        )}
+        <motion.div
+          variants={heroAnim}
+          initial="hidden"
+          animate="show"
+          className="relative max-w-2xl px-5 py-8 sm:px-6 sm:py-10 md:px-12 md:py-16"
+        >
+          <motion.p variants={heroItem} className="eyebrow">
+            {greeting}
+            {firstName ? `, ${firstName}` : ''} · VIBEIFY
+          </motion.p>
+          <motion.h1
+            variants={heroItem}
+            className="mt-4 font-display text-[38px] font-semibold leading-[1.02] text-cream sm:text-[44px] md:text-[72px]"
+          >
             Feel the <em className="text-cobalt-bright">music.</em>
-          </h1>
-          <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-silver">
-            Music has a new feeling. Trending, romantic, Punjabi and everything
-            in between — in up to 320 kbps.
-          </p>
-          <div className="mt-7 flex flex-wrap gap-3">
+          </motion.h1>
+          <motion.p variants={heroItem} className="mt-4 max-w-lg text-[15px] leading-relaxed text-silver">
+            Music has a new feeling. {heroLine}
+          </motion.p>
+          <motion.div variants={heroItem} className="mt-7 flex flex-wrap gap-3">
             <button
-              className="btn-primary flex min-h-[52px] items-center gap-2.5 rounded-full px-7 text-sm font-bold"
-              onClick={() => trendingTracks.length && void player.playQueue(trendingTracks)}
+              className="btn-primary flex min-h-[52px] items-center gap-2.5 rounded-full px-6 text-sm font-bold disabled:opacity-50 sm:px-7"
+              disabled={!trendingTracks.length}
+              onClick={() => trendingTracks.length && void playQueue(trendingTracks)}
             >
               <Play size={18} className="fill-current" /> Play trending
             </button>
             <button
-              className="flex min-h-[52px] items-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70"
+              className="flex min-h-[52px] items-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-6 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50 sm:px-7"
+              disabled={!trendingTracks.length}
               onClick={() =>
                 trendingTracks.length &&
-                void player.playQueue(trendingTracks, Math.floor(Math.random() * trendingTracks.length), true)
+                void playQueue(trendingTracks, Math.floor(Math.random() * trendingTracks.length), true)
               }
             >
               <Shuffle size={17} /> Shuffle play
             </button>
             <Link
               to="/vibe"
-              className="btn-cobalt flex min-h-[52px] items-center gap-2.5 rounded-full px-7 text-sm font-bold"
+              className="btn-cobalt flex min-h-[52px] items-center gap-2.5 rounded-full px-6 text-sm font-bold sm:px-7"
             >
               <Sparkles size={17} /> Discover your vibe
             </Link>
-          </div>
-          {hero && (
-            <p className="mt-6 text-[12px] uppercase tracking-[0.22em] text-fog">
-              Now trending · {hero.title}
-            </p>
+          </motion.div>
+          {hero ? (
+            <motion.button
+              variants={heroItem}
+              onClick={() => void playTrack(hero, trendingTracks)}
+              className="group mt-7 flex max-w-full items-center gap-3 rounded-full border border-cream/15 bg-ink/45 py-1.5 pl-1.5 pr-5 text-left backdrop-blur transition hover:border-cobalt/60 hover:bg-ink/70"
+              aria-label={`Play trending track ${cleanTitle(hero.title)}`}
+            >
+              <span className="relative h-10 w-10 flex-none overflow-hidden rounded-full">
+                <Artwork src={hero.artwork} eager className="h-full w-full object-cover" />
+                <span className="absolute inset-0 grid place-items-center bg-black/40 text-cream opacity-0 transition group-hover:opacity-100">
+                  <Play size={14} className="ml-0.5 fill-current" />
+                </span>
+              </span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.22em] text-cobalt-bright">
+                  <Flame size={12} /> Now trending
+                </span>
+                <span className="block truncate text-[13px] font-semibold text-cream">
+                  {cleanTitle(hero.title)} · {creditLine(hero)}
+                </span>
+              </span>
+            </motion.button>
+          ) : (
+            <div className="skeleton mt-7 h-[52px] w-72 max-w-full rounded-full" aria-hidden="true" />
           )}
-        </div>
+        </motion.div>
       </div>
 
+      {/* Quick Picks */}
+      {(quickPicks.length > 0 || trending.loading) && (
+        <Reveal>
+          <Section
+            eyebrow="Jump right in"
+            title="Quick Picks"
+            subtitle={recent.length || liked.length ? 'Your recent, liked and trending — one tap away' : 'Trending right now, one tap away'}
+          >
+            {quickPicks.length ? (
+              <div className="stagger grid grid-cols-2 gap-2.5 px-5 sm:gap-3 md:px-8 lg:grid-cols-4">
+                {quickPicks.map(({ track, tag }) => (
+                  <QuickPickTile
+                    key={`${tag}-${track.id}`}
+                    track={track}
+                    queue={quickPicks.map((p) => p.track)}
+                    tag={tag}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 px-5 sm:gap-3 md:px-8 lg:grid-cols-4" aria-hidden="true">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="skeleton h-16 rounded-2xl md:h-[72px]" />
+                ))}
+              </div>
+            )}
+          </Section>
+        </Reveal>
+      )}
+
+      {/* Continue Listening */}
       {recent.length > 0 && (
-        <Section eyebrow="Jump back in" title="Recently Played" to="/library">
-          <RowScroller>
-            {recent.slice(0, 14).map((t) => (
-              <TrackCard key={t.id} track={t} queue={recent} />
-            ))}
-          </RowScroller>
-        </Section>
+        <Reveal>
+          <Section eyebrow="Pick up where you left off" title="Continue Listening" subtitle="Your recently played tracks" to="/library">
+            <RowScroller>
+              {recent.slice(0, 12).map((t) => (
+                <ContinueCard key={t.id} track={t} queue={recent} />
+              ))}
+            </RowScroller>
+          </Section>
+        </Reveal>
       )}
 
-      <Section eyebrow="Charts" title="Trending Music" to="/collection/trending">
-        {trending.loading ? (
-          <CardSkeletons />
-        ) : trending.error ? (
-          <ErrorState message={trending.error} onRetry={trending.retry} />
-        ) : (
-          <RowScroller>
-            {trendingTracks.slice(0, 14).map((t) => (
-              <TrackCard key={t.id} track={t} queue={trendingTracks} />
-            ))}
-          </RowScroller>
-        )}
-      </Section>
-
-      <Section eyebrow="Discover your vibe" title="Featured Moods" to="/vibe">
-        <div className="grid grid-cols-2 gap-3 px-5 md:grid-cols-4 md:px-8">
-          {['romantic', 'party', 'chill', 'late-night'].map((slug) => (
-            <MoodCard key={slug} slug={slug} title={COLLECTIONS[slug].title} blurb={COLLECTIONS[slug].blurb} />
-          ))}
-        </div>
-      </Section>
-
-      <TrackSection eyebrow="Fresh" title="New Releases" query={COLLECTIONS['new-releases'].query} slug="new-releases" />
-
-      {albums.length > 0 && (
-        <Section eyebrow="Collections" title="Popular Albums">
-          <RowScroller>
-            {albums.map((a) => (
-              <AlbumCard key={a.key} album={a} />
-            ))}
-          </RowScroller>
+      <Reveal>
+        <Section eyebrow="Charts" title="Trending Music" subtitle="What India is playing right now" to="/collection/trending">
+          {trending.loading ? (
+            <CardSkeletons />
+          ) : trending.error ? (
+            <ErrorState message={trending.error} onRetry={trending.retry} />
+          ) : (
+            <RowScroller>
+              {trendingTracks.slice(0, 14).map((t) => (
+                <TrackCard key={t.id} track={t} queue={trendingTracks} />
+              ))}
+            </RowScroller>
+          )}
         </Section>
+      </Reveal>
+
+      <Reveal>
+        <Section eyebrow="Discover your vibe" title="Featured Moods" subtitle="Pick a feeling, we will handle the rest" to="/vibe">
+          <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-4 md:px-8">
+            {MOODS.map((m, i) => (
+              <MoodTile key={m.slug} slug={m.slug} tone={m.tone} artwork={moodArtwork[i % Math.max(1, moodArtwork.length)]} />
+            ))}
+          </div>
+        </Section>
+      </Reveal>
+
+      <TrackSection
+        eyebrow="Fresh"
+        title="New Releases"
+        subtitle="Fresh from the studio"
+        query={COLLECTIONS['new-releases'].query}
+        slug="new-releases"
+      />
+
+      {(albums.length > 0 || trending.loading) && (
+        <Reveal>
+          <Section eyebrow="Collections" title="Popular Albums" subtitle="Albums everyone has on repeat">
+            {albums.length ? (
+              <RowScroller>
+                {albums.map((a) => (
+                  <AlbumCard key={a.key} album={a} />
+                ))}
+              </RowScroller>
+            ) : (
+              <CardSkeletons />
+            )}
+          </Section>
+        </Reveal>
       )}
 
-      {artists.length > 0 && (
-        <Section eyebrow="Voices" title="Popular Artists">
-          <RowScroller>
-            {artists.map((a) => (
-              <ArtistCard key={a.name} artist={a} />
-            ))}
-          </RowScroller>
-        </Section>
+      {(artists.length > 0 || trending.loading) && (
+        <Reveal>
+          <Section eyebrow="Voices" title="Popular Artists" subtitle="The voices behind the hits">
+            {artists.length ? (
+              <RowScroller>
+                {artists.map((a) => (
+                  <ArtistCard key={a.name} artist={a} />
+                ))}
+              </RowScroller>
+            ) : (
+              <CardSkeletons />
+            )}
+          </Section>
+        </Reveal>
       )}
 
       {recommended.length > 0 && (
-        <Section eyebrow="For you" title="Recommended Tracks">
-          <RowScroller>
-            {recommended.slice(0, 14).map((t) => (
-              <TrackCard key={t.id} track={t} queue={recommended} />
-            ))}
-          </RowScroller>
-        </Section>
+        <Reveal>
+          <Section
+            eyebrow="For you"
+            title="Recommended Tracks"
+            subtitle={liked.length ? 'Because of the songs you liked' : 'Handpicked from the charts'}
+          >
+            <RowScroller>
+              {recommended.slice(0, 14).map((t) => (
+                <TrackCard key={t.id} track={t} queue={recommended} />
+              ))}
+            </RowScroller>
+          </Section>
+        </Reveal>
       )}
 
-      <TrackSection eyebrow="Genres" title="Punjabi Hits" query={COLLECTIONS.punjabi.query} slug="punjabi" />
-      <TrackSection eyebrow="Genres" title="Romantic Vibes" query={COLLECTIONS.romantic.query} slug="romantic" />
+      <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" query={COLLECTIONS.punjabi.query} slug="punjabi" />
+      <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" query={COLLECTIONS.romantic.query} slug="romantic" />
       <EnglishSection />
 
-      {daily.length > 0 && (
-        <Section eyebrow="Daily discovery" title="Today's Mix">
-          <RowScroller>
-            {daily.slice(0, 14).map((t) => (
-              <TrackCard key={t.id} track={t} queue={daily} />
-            ))}
-          </RowScroller>
-        </Section>
+      {/* Today's Mix */}
+      {(daily.length > 0 || dailyLoading) && (
+        <Reveal>
+          <Section eyebrow="Daily discovery" title="Today's Mix" subtitle="A fresh mix, made for today">
+            <DailyMixCard tracks={daily} label={seed.label} loading={dailyLoading} />
+            {daily.length > 0 && (
+              <div className="mt-6">
+                <RowScroller>
+                  {daily.slice(0, 14).map((t) => (
+                    <TrackCard key={t.id} track={t} queue={daily} />
+                  ))}
+                </RowScroller>
+              </div>
+            )}
+          </Section>
+        </Reveal>
       )}
+
+      {liked.length > 0 && (
+        <Reveal>
+          <Section eyebrow="Your collection" title="Liked Songs" subtitle="Every song you have hearted" to="/library">
+            <RowScroller>
+              {liked.slice(0, 14).map((t) => (
+                <TrackCard key={t.id} track={t} queue={liked} />
+              ))}
+            </RowScroller>
+          </Section>
+        </Reveal>
+      )}
+
+      <p className="mt-12 flex items-center justify-center gap-2 px-5 text-center text-[12px] uppercase tracking-[0.24em] text-fog">
+        <Heart size={13} className="fill-current text-cobalt-bright" /> VIBEIFY · Feel the music
+      </p>
     </PageShell>
   )
 }

@@ -26,18 +26,18 @@ function StatsSection() {
     <Section eyebrow="Your Sound" title="Listening Stats">
       <div className="grid gap-4 px-5 md:px-8 lg:grid-cols-3">
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-1">
-          <div className="rounded-3xl border border-line bg-[linear-gradient(150deg,#26355c,#20211f_70%)] p-5">
+          <div className="rounded-3xl border border-line bg-[linear-gradient(150deg,#26355c,#20211f_70%)] p-4 sm:p-5">
             <BarChart3 size={20} className="text-cobalt-bright" />
-            <p className="mt-3 font-display text-[36px] font-semibold leading-none text-cream">
+            <p className="mt-3 font-display text-[30px] font-semibold leading-none sm:text-[36px] text-cream">
               {stats.totalPlays}
             </p>
             <p className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-fog">
               Songs played
             </p>
           </div>
-          <div className="rounded-3xl border border-line bg-panel p-5">
+          <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
             <Clock3 size={20} className="text-cobalt-bright" />
-            <p className="mt-3 font-display text-[36px] font-semibold leading-none text-cream">
+            <p className="mt-3 font-display text-[30px] font-semibold leading-none sm:text-[36px] text-cream">
               {fmtListening(stats.totalSeconds)}
             </p>
             <p className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-fog">
@@ -46,7 +46,7 @@ function StatsSection() {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-line bg-panel p-5">
+        <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
           <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.2em] text-fog">
             <Trophy size={14} className="text-cobalt-bright" /> Top Artists
           </p>
@@ -80,7 +80,7 @@ function StatsSection() {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-line bg-panel p-5">
+        <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
           <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.2em] text-fog">
             <Trophy size={14} className="text-cobalt-bright" /> Top Songs
           </p>
@@ -124,7 +124,7 @@ export default function Library() {
       <div className="flex flex-wrap items-end justify-between gap-4 px-5 pt-2 md:px-8">
         <div>
           <p className="eyebrow">Your Library</p>
-          <h1 className="mt-3 font-display text-[40px] font-semibold leading-none text-cream md:text-[56px]">
+          <h1 className="mt-3 font-display text-[36px] font-semibold leading-[1.05] sm:text-[40px] text-cream md:text-[56px]">
             Made by <em className="text-cobalt-bright">you.</em>
           </h1>
         </div>
@@ -195,10 +195,10 @@ export default function Library() {
               <Link
                 key={name}
                 to={`/artist/${encodeURIComponent(name)}`}
-                className="flex min-h-[52px] items-center gap-3 rounded-full border border-line bg-panel py-1.5 pl-1.5 pr-5 text-sm font-semibold text-cream transition hover:border-cobalt-bright"
+                className="flex min-h-[52px] max-w-full items-center gap-3 rounded-full border border-line bg-panel py-1.5 pl-1.5 pr-5 text-sm font-semibold text-cream transition hover:border-cobalt-bright"
               >
-                <ArtistAvatar name={name} className="h-10 w-10" />
-                {name}
+                <ArtistAvatar name={name} className="h-10 w-10 flex-none" />
+                <span className="truncate">{name}</span>
               </Link>
             ))}
           </div>
