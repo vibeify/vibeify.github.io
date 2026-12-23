@@ -1,4 +1,4 @@
-import { Disc3, Download, Heart, ListPlus, Mic2, MoreHorizontal, Play, Plus, Radio, Share2, SkipForward } from 'lucide-react'
+import { ArrowDown, ArrowUp, Disc3, Download, Heart, ListPlus, Mic2, MoreHorizontal, Pause, Play, Plus, Radio, Share2, SkipForward, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Track } from '../../types'
@@ -14,7 +14,15 @@ import { Artwork } from '../common/Artwork'
 import { prefetchArtist, prefetchStream } from '../../utils/prefetch'
 import { EqBars } from '../common/ui'
 
-export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
+export function TrackMenu({
+  track, queue, onRemove, onMoveUp, onMoveDown,
+}: {
+  track: Track
+  queue?: Track[]
+  onRemove?: () => void
+  onMoveUp?: () => void
+  onMoveDown?: () => void
+}) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null)
   const navigate = useNavigate()
@@ -32,9 +40,16 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
     document.addEventListener('mousedown', close)
     const onScroll = () => setOpen(false)
     window.addEventListener('scroll', onScroll, true)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      ref.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', close)
       window.removeEventListener('scroll', onScroll, true)
+      document.removeEventListener('keydown', onKey)
     }
   }, [open])
 
@@ -44,8 +59,9 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
   return (
     <div className="relative" ref={ref}>
       <button
-        className="icon-btn h-10 w-10"
-        aria-label={`More options for ${track.title}`}
+        className="icon-btn h-11 w-11"
+        aria-label={`More options for ${cleanTitle(track.title)}`}
+        aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation()
@@ -66,21 +82,23 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
       </button>
       {open && (
         <div
+          role="menu"
+          aria-label={`Options for ${cleanTitle(track.title)}`}
           className={`fixed z-[95] max-h-[calc(100dvh-1rem)] w-56 -translate-x-full overflow-y-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl shadow-black/70 ${
             pos?.up ? '-translate-y-full' : ''
           }`}
           style={pos ? { left: pos.x, top: pos.up ? pos.y - 6 : pos.y + 6 } : undefined}
         >
-          <button className={item} onClick={() => { void player.playTrack(track, queue); setOpen(false) }}>
+          <button role="menuitem" className={item} onClick={() => { void player.playTrack(track, queue); setOpen(false) }}>
             <Play size={16} /> Play
           </button>
-          <button className={item} onClick={() => { player.playNext(track); setOpen(false) }}>
+          <button role="menuitem" className={item} onClick={() => { player.playNext(track); setOpen(false) }}>
             <SkipForward size={16} /> Play next
           </button>
-          <button className={item} onClick={() => { player.addToQueue(track); setOpen(false) }}>
+          <button role="menuitem" className={item} onClick={() => { player.addToQueue(track); setOpen(false) }}>
             <ListPlus size={16} /> Add to queue
           </button>
-          <button className={item} onClick={() => { ui.openPlaylistPicker(track); setOpen(false) }}>
+          <button role="menuitem" className={item} onClick={() => { ui.openPlaylistPicker(track); setOpen(false) }}>
             <Plus size={16} /> Add to playlist
           </button>
           <button
@@ -107,6 +125,26 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
             >
               <Download size={16} /> Download (admin)
             </button>
+          )}
+          {(onMoveUp || onMoveDown || onRemove) && (
+            <>
+              <div className="mx-2 my-1 border-t border-line" />
+              {onMoveUp && (
+                <button role="menuitem" className={item} onClick={() => { onMoveUp(); setOpen(false) }}>
+                  <ArrowUp size={16} /> Move up
+                </button>
+              )}
+              {onMoveDown && (
+                <button role="menuitem" className={item} onClick={() => { onMoveDown(); setOpen(false) }}>
+                  <ArrowDown size={16} /> Move down
+                </button>
+              )}
+              {onRemove && (
+                <button role="menuitem" className={item} onClick={() => { onRemove(); setOpen(false) }}>
+                  <Trash2 size={16} /> Remove from playlist
+                </button>
+              )}
+            </>
           )}
           <div className="mx-2 my-1 border-t border-line" />
           <button
@@ -145,24 +183,33 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
 export function TrackCard({ track, queue, reason }: { track: Track; queue?: Track[]; reason?: string }) {
   const player = usePlayer()
   const isCurrent = player.current?.id === track.id
+  const playing = isCurrent && player.playing
+  const togglePlay = () =>
+    isCurrent ? void player.toggle() : void player.playTrack(track, queue)
   return (
     <article onMouseEnter={() => prefetchStream(track)} className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
-        {track.artwork ? (
-          <Artwork
-            src={track.artwork}
-            className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]"
-          />
-        ) : (
-          <div className="grid h-full place-items-center font-display text-4xl text-fog">V</div>
-        )}
         <button
-          aria-label={`Play ${track.title}`}
-          onClick={() => void player.playTrack(track, queue)}
-          className="play-fab absolute bottom-3 right-3 grid h-12 w-12 translate-y-2 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-xl shadow-black/60 hover:scale-105"
+          type="button"
+          aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
+          onClick={togglePlay}
+          className="absolute inset-0 h-full w-full"
         >
-          <Play size={20} className="ml-0.5 fill-current" />
+          {track.artwork ? (
+            <Artwork
+              src={track.artwork}
+              className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]"
+            />
+          ) : (
+            <span aria-hidden="true" className="grid h-full place-items-center font-display text-4xl text-fog">V</span>
+          )}
         </button>
+        <span
+          aria-hidden="true"
+          className="play-fab pointer-events-none absolute bottom-3 right-3 grid h-12 w-12 translate-y-2 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-xl shadow-black/60"
+        >
+          {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
+        </span>
         {isCurrent && player.playing && (
           <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1.5 backdrop-blur">
             <EqBars />
@@ -172,8 +219,9 @@ export function TrackCard({ track, queue, reason }: { track: Track; queue?: Trac
       <div className="mt-3 flex items-start justify-between gap-1">
         <div className="min-w-0">
           <button
-            onClick={() => void player.playTrack(track, queue)}
-            className={`block w-full truncate text-left text-[14px] font-semibold leading-snug ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}
+            onClick={togglePlay}
+            aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
+            className={`block min-h-[24px] w-full truncate py-0.5 text-left text-[14px] font-semibold leading-snug ${isCurrent ? 'text-[#8fb0e8]' : 'text-cream'}`}
           >
             {cleanTitle(track.title)}
           </button>
@@ -186,7 +234,7 @@ export function TrackCard({ track, queue, reason }: { track: Track; queue?: Trac
             {creditLine(track)}
           </Link>
           {reason && (
-            <span className="mt-1.5 inline-block max-w-full truncate rounded-full border border-cobalt/40 bg-cobalt/[0.14] px-2 py-0.5 text-[10px] font-semibold text-cobalt-bright">
+            <span className="mt-1.5 inline-block max-w-full truncate rounded-full border border-cobalt/40 bg-cobalt/[0.14] px-2 py-0.5 text-[10px] font-semibold text-[#8fb0e8]">
               {reason}
             </span>
           )}
@@ -198,19 +246,24 @@ export function TrackCard({ track, queue, reason }: { track: Track; queue?: Trac
 }
 
 export function TrackRow({
-  track, queue, index, onRemove, reason,
+  track, queue, index, onRemove, onMoveUp, onMoveDown, reason,
 }: {
   track: Track
   queue?: Track[]
   index?: number
   onRemove?: () => void
+  onMoveUp?: () => void
+  onMoveDown?: () => void
   reason?: string
 }) {
   const player = usePlayer()
   const library = useLibrary()
   const ui = useUi()
   const isCurrent = player.current?.id === track.id
+  const playing = isCurrent && player.playing
   const liked = library.isLiked(track)
+  const togglePlay = () =>
+    isCurrent ? void player.toggle() : void player.playTrack(track, queue)
   return (
     <div
       onMouseEnter={() => prefetchStream(track)}
@@ -222,19 +275,24 @@ export function TrackRow({
         </span>
       )}
       <button
-        onClick={() => void player.playTrack(track, queue)}
+        onClick={togglePlay}
         className="relative h-12 w-12 flex-none overflow-hidden rounded-lg bg-panel"
-        aria-label={`Play ${track.title}`}
+        aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
       >
-        {track.artwork && <Artwork src={track.artwork} className="h-full w-full object-cover" />}
-        <span className="absolute inset-0 grid place-items-center bg-black/45 opacity-0 transition group-hover:opacity-100">
-          <Play size={17} className="fill-current text-cream" />
+        {track.artwork ? (
+          <Artwork src={track.artwork} className="h-full w-full object-cover" />
+        ) : (
+          <span aria-hidden="true" className="grid h-full place-items-center font-display text-lg text-fog">V</span>
+        )}
+        <span aria-hidden="true" className={`absolute inset-0 grid place-items-center bg-black/45 transition ${playing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+          {playing ? <Pause size={17} className="fill-current text-cream" /> : <Play size={17} className="fill-current text-cream" />}
         </span>
       </button>
       <div className="min-w-0 flex-1">
         <button
-          onClick={() => void player.playTrack(track, queue)}
-          className={`block w-full truncate text-left text-[14px] font-semibold ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}
+          onClick={togglePlay}
+          aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
+          className={`block w-full truncate py-0.5 text-left text-[14px] font-semibold ${isCurrent ? 'text-[#8fb0e8]' : 'text-cream'}`}
         >
           {cleanTitle(track.title)}
         </button>
@@ -242,19 +300,19 @@ export function TrackRow({
           to={`/artist/${encodeURIComponent(leadArtist(track))}`}
           onMouseEnter={() => prefetchArtist(leadArtist(track))}
           onFocus={() => prefetchArtist(leadArtist(track))}
-          className="block truncate text-[13px] text-fog hover:text-cream"
+          className="block truncate py-0.5 text-[13px] text-fog hover:text-cream"
         >
           {creditLine(track)}
         </Link>
         {reason && (
-          <span className="mt-1 inline-block max-w-full truncate rounded-full border border-cobalt/40 bg-cobalt/[0.14] px-2 py-0.5 text-[10px] font-semibold text-cobalt-bright">
+          <span className="mt-1 inline-block max-w-full truncate rounded-full border border-cobalt/40 bg-cobalt/[0.14] px-2 py-0.5 text-[10px] font-semibold text-[#8fb0e8]">
             {reason}
           </span>
         )}
       </div>
       <button
-        className="icon-btn h-10 w-10"
-        aria-label={liked ? 'Unlike' : 'Like'}
+        className="icon-btn h-11 w-11 flex-none"
+        aria-label={`${liked ? 'Unlike' : 'Like'} ${cleanTitle(track.title)}`}
         aria-pressed={liked}
         onClick={() => {
           const added = library.toggleLike(track)
@@ -266,13 +324,13 @@ export function TrackRow({
       <span className="hidden w-10 flex-none text-right text-[13px] tabular-nums text-fog sm:block">
         {fmtTime(track.duration)}
       </span>
-      {onRemove ? (
-        <button className="icon-btn h-10 w-10 text-[13px] font-semibold" onClick={onRemove} aria-label="Remove from playlist" title="Remove from playlist">
-          ✕
-        </button>
-      ) : (
-        <TrackMenu track={track} queue={queue} />
-      )}
+      <TrackMenu
+        track={track}
+        queue={queue}
+        onRemove={onRemove}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+      />
     </div>
   )
 }
