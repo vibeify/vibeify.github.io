@@ -1,51 +1,40 @@
+import { getStreamUrl } from './api/saavn'
 import type { Track } from '../types'
 import { cleanTitle, creditLine } from '../utils/format'
-import { getStreamUrl } from './api/saavn'
+import { useUi } from '../store/ui'
 
 /**
- * Download a song as an audio file. The Saavn CDN sends
- * `Access-Control-Allow-Origin: *` (verified 2026-12-23), so we can fetch
- * the stream as a blob with progress. If that ever fails (CORS/network),
- * fall back to opening the stream in a new tab.
+ * Song download — ADMIN ONLY (work06731@gmail.com). The buttons that call
+ * this are rendered only for the admin account; non-admins never see them.
+ * Stream is Saavn's AAC file, saved as .m4a (the real file, not fake MP3).
  */
-export async function downloadTrack(
-  track: Track,
-  onProgress?: (pct: number | null) => void,
-): Promise<'saved' | 'opened'> {
-  const url = await getStreamUrl(track.id)
-  const ext = /\.m4a(\?|$)/i.test(url) ? 'm4a' : /\.mp3(\?|$)/i.test(url) ? 'mp3' : 'mp4'
-  const filename = `${cleanTitle(track.title)} - ${creditLine(track)}.${ext}`.replace(
-    /[\\/:*?"<>|]/g,
-    '',
-  )
+export async function downloadTrack(track: Track) {
+  const toast = useUi.getState().toast
   try {
+    toast('Downloading…')
+    const url = await getStreamUrl(track.id)
     const res = await fetch(url)
-    if (!res.ok || !res.body) throw new Error(`Download ${res.status}`)
-    const total = Number(res.headers.get('content-length')) || 0
-    const reader = res.body.getReader()
-    const chunks: BlobPart[] = []
-    let received = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value) {
-        chunks.push(value)
-        received += value.length
-        onProgress?.(total ? Math.round((received / total) * 100) : null)
-      }
-    }
-    const blob = new Blob(chunks, { type: res.headers.get('content-type') || 'audio/mp4' })
-    const objectUrl = URL.createObjectURL(blob)
+    if (!res.ok) throw new Error('download failed')
+    const blob = await res.blob()
+    const name = `${cleanTitle(track.title)} - ${creditLine(track)}`
+      .replace(/[\\/:*?"<>|]/g, '')
+      .slice(0, 120)
     const a = document.createElement('a')
-    a.href = objectUrl
-    a.download = filename
+    a.href = URL.createObjectURL(blob)
+    a.download = `${name}.m4a`
     document.body.appendChild(a)
     a.click()
     a.remove()
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 4000)
-    return 'saved'
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    toast('Download complete')
   } catch {
-    window.open(url, '_blank', 'noopener')
-    return 'opened'
+    // CORS/network fallback: open the stream so admin can save manually.
+    try {
+      const url = await getStreamUrl(track.id)
+      window.open(url, '_blank', 'noopener')
+      toast('Opened stream — save it from there')
+    } catch {
+      toast('Download failed — try again')
+    }
   }
 }
