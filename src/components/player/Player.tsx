@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  AudioLines, ChevronDown, Download, Gauge, Heart, ListMusic, ListPlus, Loader2, Maximize2,
-  Moon, Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack,
+  AudioLines, ChevronDown, ChevronUp, Download, Gauge, GripVertical, Heart, ListMusic, ListPlus,
+  Loader2, Maximize2, Moon, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
   SkipForward, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -10,12 +10,18 @@ import { usePlayer } from '../../store/player'
 import { QUALITY_KBPS, SPEEDS, useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { cleanTitle, creditLine, fmtTime, fmtTotal } from '../../utils/format'
+import { shareTrack } from '../../utils/share'
 import { Artwork } from '../common/Artwork'
 import { EqBars } from '../common/ui'
 import { LyricsPanel } from './LyricsPanel'
 import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
+
+/** Tiny haptic tick where supported (Android Chrome); silent elsewhere. */
+function haptic(ms = 8) {
+  try { navigator.vibrate?.(ms) } catch { /* unsupported */ }
+}
 
 function useFill(value: number, max: number) {
   return { '--fill': `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%` } as React.CSSProperties
@@ -198,13 +204,87 @@ export function PlayerBar() {
   const setExpanded = usePlayer((s) => s.setExpanded)
   const queueOpen = usePlayer((s) => s.queueOpen)
   const setQueueOpen = usePlayer((s) => s.setQueueOpen)
+  // Mobile swipe: up = expand, left = next, right = previous.
+  // Drag follows the finger (damped); a completed swipe suppresses the tap.
+  const touch = useRef<{ x: number; y: number } | null>(null)
+  const swiped = useRef(false)
+  const [drag, setDrag] = useState({ x: 0, y: 0 })
 
   if (!current) return null
   const pct = duration > 0 ? (progress / duration) * 100 : 0
 
+  const onTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0]
+    touch.current = { x: t.clientX, y: t.clientY }
+    swiped.current = false
+  }
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (!touch.current || window.innerWidth >= 768) return
+    const t = e.touches[0]
+    const dx = t.clientX - touch.current.x
+    const dy = t.clientY - touch.current.y
+    if (Math.abs(dx) > Math.abs(dy)) setDrag({ x: dx * 0.45, y: 0 })
+    else if (dy < 0) setDrag({ x: 0, y: dy * 0.35 })
+  }
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (!touch.current) return
+    const t = e.changedTouches[0]
+    const dx = t.clientX - touch.current.x
+    const dy = t.clientY - touch.current.y
+    touch.current = null
+    setDrag({ x: 0, y: 0 })
+    if (window.innerWidth >= 768) return
+    if (dy < -56 && Math.abs(dy) > Math.abs(dx)) {
+      swiped.current = true
+      haptic()
+      setExpanded(true)
+    } else if (dx < -64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      swiped.current = true
+      haptic()
+      void next()
+    } else if (dx > 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      swiped.current = true
+      haptic()
+      void prev()
+    }
+  }
+
   return (
     <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-50 px-2 md:bottom-0 md:px-0">
-      <div className="relative overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl shadow-black/70 backdrop-blur-xl md:rounded-none md:border-x-0 md:border-b-0">
+      <div
+        className="group relative overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl shadow-black/70 backdrop-blur-xl transition-shadow duration-300 md:rounded-none md:border-x-0 md:border-b-0 md:hover:shadow-[0_-12px_44px_rgba(52,84,161,0.28)]"
+        style={{
+          transform: drag.x || drag.y ? `translate(${drag.x}px, ${drag.y}px)` : undefined,
+          transition: drag.x || drag.y ? 'none' : 'transform 0.28s cubic-bezier(0.22,1,0.36,1)',
+          touchAction: 'pan-y',
+        }}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onClickCapture={(e) => {
+          if (swiped.current) {
+            e.preventDefault()
+            e.stopPropagation()
+            swiped.current = false
+          }
+        }}
+        aria-label="Mini player. Swipe up to expand, left for next, right for previous."
+      >
+        {/* Swipe hint labels, revealed while dragging */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-[11px] font-bold uppercase tracking-[0.18em] text-cobalt-bright transition-opacity md:hidden"
+          style={{ opacity: drag.x < -18 ? 1 : 0 }}
+        >
+          Next
+        </span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-4 top-1/2 z-10 -translate-y-1/2 text-[11px] font-bold uppercase tracking-[0.18em] text-cobalt-bright transition-opacity md:hidden"
+          style={{ opacity: drag.x > 18 ? 1 : 0 }}
+        >
+          Prev
+        </span>
         <div className="absolute left-0 top-0 h-[3px] bg-cobalt-bright md:hidden" style={{ width: `${pct}%` }} />
         <div className="mx-auto flex max-w-[1600px] items-center gap-2 px-3 py-2.5 md:gap-4 md:px-5 md:py-3">
           <button
@@ -227,11 +307,11 @@ export function PlayerBar() {
           <div className="flex flex-none items-center gap-1 md:flex-1 md:flex-col md:gap-1.5">
             <div className="flex items-center gap-1 md:gap-2">
               <span className="hidden md:contents"><ShuffleButton /></span>
-              <button className="icon-btn grid h-11 w-11" onClick={() => void prev()} aria-label="Previous">
+              <button className="icon-btn grid h-11 w-11" onClick={() => void prev()} aria-label="Previous" title="Previous">
                 <SkipBack size={22} className="fill-current" />
               </button>
               <PlayButton />
-              <button className="icon-btn h-11 w-11" onClick={() => void next()} aria-label="Next">
+              <button className="icon-btn h-11 w-11" onClick={() => void next()} aria-label="Next" title="Next">
                 <SkipForward size={22} className="fill-current" />
               </button>
               <span className="hidden md:contents"><RepeatButton /></span>
@@ -251,7 +331,7 @@ export function PlayerBar() {
             </div>
           </div>
 
-          <div className="hidden flex-none items-center gap-2 md:flex">
+          <div className="hidden flex-none items-center gap-2 opacity-70 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100 md:flex">
             <LyricsButton compact />
             <LikeButton />
             <VolumeControl />
@@ -438,6 +518,10 @@ export function FullPlayer() {
             {/* Action row: lyrics / speed / radio */}
             <div className="relative mt-4 flex items-center justify-center gap-2.5 sm:mt-5">
               <LyricsButton onToggle={() => setLyricsOpen(!lyricsOpen)} />
+              <button className="toggle-btn lg" aria-label="Share song" title="Share song"
+                onClick={() => current && void shareTrack(current, useUi.getState().toast)}>
+                <Share2 size={20} strokeWidth={2.1} />
+              </button>
               <div className="relative">
                 <button
                   className="toggle-btn lg"
@@ -509,41 +593,145 @@ export function QueueDrawer() {
   const clearQueue = usePlayer((s) => s.clearQueue)
   const saveQueueAsPlaylist = usePlayer((s) => s.saveQueueAsPlaylist)
   const dragFrom = useRef<number | null>(null)
+  const [dragOver, setDragOver] = useState<number | null>(null)
+  const [dragging, setDragging] = useState<number | null>(null)
+  const toast = useUi((s) => s.toast)
+  // Touch swipe-left to remove (per-row offset, current track excluded).
+  const rowTouch = useRef<{ index: number; x: number; y: number } | null>(null)
+  const [swipe, setSwipe] = useState<{ index: number; dx: number } | null>(null)
+  const rowSwiped = useRef(false)
 
-  const renderRow = (t: (typeof queue)[number], i: number) => (
+  const move = (i: number, dir: -1 | 1) => {
+    const to = i + dir
+    if (to < 0 || to >= queue.length || to === index) return
+    reorderQueue(i, to)
+  }
+
+  const renderRow = (t: (typeof queue)[number], i: number) => {
+    const isCurrent = i === index
+    const dx = swipe?.index === i ? swipe.dx : 0
+    return (
     <div
       key={`${t.id}-${i}`}
-      draggable
-      onDragStart={() => { dragFrom.current = i }}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={() => {
-        if (dragFrom.current != null && dragFrom.current !== i) {
+      draggable={!isCurrent}
+      onDragStart={(e) => {
+        dragFrom.current = i
+        setDragging(i)
+        e.dataTransfer.effectAllowed = 'move'
+        try { e.dataTransfer.setData('text/plain', String(i)) } catch { /* Safari */ }
+      }}
+      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDragOver(i) }}
+      onDragLeave={() => setDragOver((v) => (v === i ? null : v))}
+      onDrop={(e) => {
+        e.preventDefault()
+        if (dragFrom.current != null && dragFrom.current !== i && dragFrom.current !== index) {
           reorderQueue(dragFrom.current, i)
+          toast('Queue reordered')
         }
         dragFrom.current = null
+        setDragOver(null)
+        setDragging(null)
       }}
-      className={`flex cursor-grab items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-white/[0.04] active:cursor-grabbing ${
-        i === index ? 'bg-cobalt/[0.16]' : ''
-      }`}
+      onDragEnd={() => { dragFrom.current = null; setDragOver(null); setDragging(null) }}
+      onTouchStart={(e) => {
+        if (isCurrent) return
+        const touch = e.touches[0]
+        rowTouch.current = { index: i, x: touch.clientX, y: touch.clientY }
+        rowSwiped.current = false
+      }}
+      onTouchMove={(e) => {
+        const start = rowTouch.current
+        if (!start || start.index !== i) return
+        const touch = e.touches[0]
+        const ddx = touch.clientX - start.x
+        const ddy = touch.clientY - start.y
+        if (ddx < -12 && Math.abs(ddx) > Math.abs(ddy) * 1.3) {
+          rowSwiped.current = true
+          setSwipe({ index: i, dx: Math.max(-96, ddx) })
+        }
+      }}
+      onTouchEnd={() => {
+        if (swipe?.index === i && swipe.dx < -72 && !isCurrent) {
+          removeFromQueue(i)
+          haptic(12)
+          toast('Removed from queue')
+        }
+        rowTouch.current = null
+        setSwipe(null)
+      }}
+      onClickCapture={(e) => {
+        if (rowSwiped.current) {
+          e.preventDefault()
+          e.stopPropagation()
+          rowSwiped.current = false
+        }
+      }}
+      style={{
+        transform: dx ? `translateX(${dx}px)` : undefined,
+        transition: dx ? 'none' : 'transform 0.25s cubic-bezier(0.22,1,0.36,1), opacity 0.2s',
+        touchAction: 'pan-y',
+      }}
+      className={`relative flex items-center gap-1.5 rounded-xl px-2 py-2 transition hover:bg-white/[0.04] ${
+        isCurrent ? 'bg-cobalt/[0.16]' : ''
+      } ${dragOver === i && dragging !== i ? 'shadow-[inset_0_2px_0_0_#5b82d6]' : ''} ${
+        dragging === i ? 'opacity-45' : ''
+      } ${dx < -40 ? 'bg-[#b3402f]/15' : ''}`}
     >
+      {!isCurrent && (
+        <span
+          className="flex-none cursor-grab text-fog/60 active:cursor-grabbing"
+          aria-hidden="true"
+          title="Drag to reorder"
+        >
+          <GripVertical size={16} />
+        </span>
+      )}
       <button onClick={() => void jumpTo(i)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
         {t.artwork && <Artwork src={t.artwork} className="h-11 w-11 flex-none rounded-lg object-cover" />}
         <span className="min-w-0">
-          <span className={`block truncate text-[13px] font-semibold ${i === index ? 'text-cobalt-bright' : 'text-cream'}`}>
+          <span className={`block truncate text-[13px] font-semibold ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}>
             {cleanTitle(t.title)}
           </span>
           <span className="block truncate text-[12px] text-fog">{creditLine(t)}</span>
         </span>
-        {i === index && <EqBars />}
+        {isCurrent && <EqBars />}
       </button>
-      <span className="text-[12px] tabular-nums text-fog">{fmtTime(t.duration)}</span>
-      {i !== index && (
-        <button className="icon-btn h-10 w-10" onClick={() => removeFromQueue(i)} aria-label="Remove from queue">
-          <Trash2 size={16} />
-        </button>
+      <span className="hidden text-[12px] tabular-nums text-fog sm:block">{fmtTime(t.duration)}</span>
+      {!isCurrent && (
+        <>
+          <span className="flex flex-none flex-col">
+            <button
+              className="icon-btn h-6 w-8"
+              onClick={() => move(i, -1)}
+              disabled={i === 0 || i - 1 === index}
+              aria-label={`Move ${cleanTitle(t.title)} up in queue`}
+              title="Move up"
+            >
+              <ChevronUp size={15} />
+            </button>
+            <button
+              className="icon-btn h-6 w-8"
+              onClick={() => move(i, 1)}
+              disabled={i === queue.length - 1 || i + 1 === index}
+              aria-label={`Move ${cleanTitle(t.title)} down in queue`}
+              title="Move down"
+            >
+              <ChevronDown size={15} />
+            </button>
+          </span>
+          <button
+            className="icon-btn h-10 w-10 flex-none"
+            onClick={() => { removeFromQueue(i); toast('Removed from queue') }}
+            aria-label="Remove from queue"
+            title="Remove (or swipe left)"
+          >
+            <Trash2 size={16} />
+          </button>
+        </>
       )}
     </div>
-  )
+    )
+  }
 
   return (
     <AnimatePresence>
@@ -576,6 +764,7 @@ export function QueueDrawer() {
                     return total > 0 ? ` · ${fmtTotal(total)}` : ''
                   })()}
                 </p>
+                <p className="mt-1 text-[11px] text-fog/80">Drag or use arrows to reorder · swipe left to remove</p>
               </div>
               <button className="icon-btn h-11 w-11" onClick={() => setOpen(false)} aria-label="Close queue">
                 <X size={20} />
