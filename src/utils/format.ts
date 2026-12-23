@@ -2,9 +2,11 @@ import type { Album, Artist, Track } from '../types'
 
 export const fmtTime = (s: number) => {
   if (!Number.isFinite(s) || s < 0) return '0:00'
-  const m = Math.floor(s / 60)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
   const sec = Math.floor(s % 60)
-  return `${m}:${String(sec).padStart(2, '0')}`
+  const ss = String(sec).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
 /** Long totals for queue/playlist headers: "1h 5m", "42m", "3m 20s". */
@@ -50,14 +52,20 @@ export function sanitizeTrack(v: unknown): Track | null {
   const title = asText(t.title).trim()
   if (!id || !title) return null
   const duration = Number(t.duration)
+  // Artwork must be https: imported/cloud JSON is untrusted, and http
+  // images are mixed content on the https site anyway.
+  const art = (v: unknown) => {
+    const u = asText(v).trim()
+    return /^https:\/\//i.test(u) && u.length <= 2048 ? u : ''
+  }
   return {
-    id,
-    title,
-    artist: asText(t.artist).trim() || 'Unknown artist',
-    duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
-    artwork: asText(t.artwork),
-    albumArtwork: asText(t.albumArtwork) || undefined,
-    primaryArtist: asText(t.primaryArtist).trim() || undefined,
+    id: id.slice(0, 200),
+    title: title.slice(0, 300),
+    artist: (asText(t.artist).trim() || 'Unknown artist').slice(0, 300),
+    duration: Number.isFinite(duration) && duration > 0 && duration < 86400 ? duration : 0,
+    artwork: art(t.artwork),
+    albumArtwork: art(t.albumArtwork) || undefined,
+    primaryArtist: asText(t.primaryArtist).trim().slice(0, 120) || undefined,
   }
 }
 
@@ -137,14 +145,17 @@ const artistTokens = (a: string) =>
 export function dedupe(tracks: Track[]): Track[] {
   const out: Track[] = []
   const seen: { title: string; tokens: Set<string> }[] = []
+  const seenIds = new Set<string>()
   for (const t of tracks) {
+    if (t.id && seenIds.has(t.id)) continue
     const title = normTitle(t.title)
     const tokens = artistTokens(t.artist)
     const dup = seen.some(
-      (s) => s.title === title && [...tokens].some((tok) => s.tokens.has(tok)),
+      (s) => !!title && s.title === title && [...tokens].some((tok) => s.tokens.has(tok)),
     )
     if (!dup) {
       out.push(t)
+      if (t.id) seenIds.add(t.id)
       seen.push({ title, tokens })
     }
   }
@@ -161,10 +172,18 @@ export function dedupeTitles(tracks: Track[]): Track[] {
   })
 }
 
+const JUNK_VARIANT =
+  /\b(cover|karaoke|ringtone|status|whatsapp|slowed|sped up|bass boosted|8d|nightcore|lofi|lo-fi|remix|reverb)\b/i
+
 export function rankTracks(tracks: Track[], query: string): Track[] {
   const q = asText(query).toLowerCase().trim().replace(/\s+/g, ' ')
   if (!q) return tracks
-  const words = q.split(/\s+/).filter((w) => w.length > 2)
+  // Keep short words ("AP Dhillon", "Ed Sheeran", "KK") — dropping them
+  // used to make those searches rank on the surname alone. Filler words
+  // a user adds ("arijit songs") carry no signal, so they are dropped.
+  const FILLER = new Set(['song', 'songs', 'gaana', 'gana', 'music', 'audio', 'video', 'mp3', 'the', 'of', 'best', 'hits', 'hit'])
+  const words = q.split(/\s+/).filter((w) => w.length >= 2 && !FILLER.has(w))
+  const queryWantsVariant = JUNK_VARIANT.test(q)
 
   // Index of the credit that matches the query as an artist, -1 if none.
   // A phrase match ("arijit singh") or, for one-word queries, a word match
@@ -186,6 +205,7 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
 
   const score = (t: Track) => {
     const title = cleanTitle(asText(t.title)).toLowerCase()
+    const titleWords = title.split(/[^a-z0-9]+/).filter(Boolean)
     let s = 0
     const ai = artistMatchIndex(t.artist)
     if (ai >= 0) {
@@ -197,14 +217,28 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
       if (part === q) s += 200
       else if (part.startsWith(q)) s += 120
     } else {
-      // Partial artist-word hits still beat unrelated tracks.
-      const a = asText(t.artist).toLowerCase()
-      for (const w of words) if (a.includes(w)) s += 60
+      // Partial artist-word hits still beat unrelated tracks. Token-based
+      // so "dil" does not match inside an unrelated longer name.
+      const aWords = asText(t.artist).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+      for (const w of words) {
+        if (aWords.includes(w)) s += 60
+        else if (w.length > 3 && aWords.some((a) => a.startsWith(w))) s += 35
+      }
     }
     if (title === q) s += 500
     else if (title.startsWith(q)) s += 300
     else if (title.includes(q)) s += 150
-    for (const w of words) if (title.includes(w)) s += 25
+    // Whole-word title hits beat substring hits ("dil" in "Dil" > "Dildar").
+    for (const w of words) {
+      if (titleWords.includes(w)) s += 40
+      else if (w.length > 3 && titleWords.some((tw) => tw.startsWith(w))) s += 18
+      else if (title.includes(w)) s += 8
+    }
+    // Prefer the real full-length recording over clips and junk variants
+    // (unless the user explicitly searched for that variant).
+    if (t.duration > 0 && t.duration < 100) s -= 90
+    if (!queryWantsVariant && JUNK_VARIANT.test(title)) s -= 70
+    if (t.artwork) s += 5
     return s
   }
 
@@ -222,6 +256,39 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
       const [hit] = parts.splice(ai, 1)
       return { ...t, artist: [hit, ...parts].join(', '), primaryArtist: hit }
     })
+}
+
+/**
+ * Fallback query variants for typo-prone / over-specific searches.
+ * Used only when the direct search comes back empty or nearly empty, so
+ * the common path costs no extra API calls. Variants are conservative:
+ * strip filler/punctuation, collapse stretched letters ("arijiit"),
+ * drop the last word of a long query, and try the first two words.
+ */
+export function searchFallbackQueries(query: string): string[] {
+  const q = asText(query).trim().replace(/\s+/g, ' ')
+  if (!q) return []
+  const out: string[] = []
+  const add = (v: string) => {
+    const t = v.trim().replace(/\s+/g, ' ')
+    if (t.length >= 2 && t.toLowerCase() !== q.toLowerCase() && !out.some((x) => x.toLowerCase() === t.toLowerCase()))
+      out.push(t)
+  }
+  const noFiller = q.replace(/\b(song|songs|gaana|gana|music|mp3|audio|video|official|full)\b/gi, ' ')
+  add(noFiller)
+  add(q.replace(/[^a-zA-Z0-9\s]/g, ' '))
+  // Stretched-letter typos: "arijiit singhh" -> "arijit singh". Both
+  // collapses are only fallback variants (tried when results are thin),
+  // so real double letters in names are never harmed on the main path.
+  add(q.replace(/(.)\1{2,}/g, '$1'))
+  add(noFiller.replace(/(.)\1+/g, '$1'))
+  const words = q.split(/\s+/).filter(Boolean)
+  if (words.length >= 3) {
+    add(words.slice(0, -1).join(' '))
+    add(words.slice(0, 2).join(' '))
+  }
+  if (words.length >= 2) add(words[0])
+  return out.slice(0, 4)
 }
 
 export function deriveAlbums(tracks: Track[]): Album[] {
@@ -248,7 +315,7 @@ export function deriveAlbums(tracks: Track[]): Album[] {
 export function deriveArtists(tracks: Track[]): Artist[] {
   const map = new Map<string, Artist>()
   for (const t of tracks) {
-    for (const name of asText(t.artist).split(',').map((p) => p.trim()).filter(Boolean).slice(0, 2)) {
+    for (const name of asText(t.artist).split(',').map((p) => p.trim()).filter(Boolean).slice(0, 3)) {
       const existing = map.get(name.toLowerCase())
       if (existing) {
         if (!existing.tracks.some((x) => x.id === t.id)) existing.tracks.push(t)

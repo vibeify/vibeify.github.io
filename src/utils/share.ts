@@ -22,12 +22,28 @@ export async function shareTrack(track: Track, toast: (m: string) => void) {
       await navigator.share({ title: text, text, url })
       return
     }
-  } catch {
-    return // user dismissed the share sheet
+  } catch (e) {
+    // Dismissing the share sheet is not an error; any other failure
+    // (unsupported payload, permissions) falls through to copy.
+    if (e instanceof Error && e.name === 'AbortError') return
   }
   try {
     await navigator.clipboard.writeText(url)
     toast('Song link copied')
+    return
+  } catch {
+    /* clipboard API unavailable — legacy fallback below */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = url
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    ta.remove()
+    toast(ok ? 'Song link copied' : 'Could not copy link')
   } catch {
     toast('Could not copy link')
   }
