@@ -8,7 +8,7 @@ import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
 import { useAuth } from '../../store/auth'
-import { isAdminEmail } from '../../services/admin'
+import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
 import { Artwork } from '../common/Artwork'
 import { EqBars } from '../common/ui'
@@ -29,7 +29,7 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
   const player = usePlayer()
   const library = useLibrary()
   const ui = useUi()
-  const isAdmin = useAuth((s) => isAdminEmail(s.user?.email))
+  const isAdmin = useAuth((s) => isAdminUser(s.user))
 
   useEffect(() => {
     if (!open) return
