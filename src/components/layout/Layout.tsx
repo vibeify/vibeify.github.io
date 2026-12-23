@@ -113,7 +113,7 @@ export function Layout() {
     const seg = (prefix: string) =>
       path.startsWith(prefix) ? safeDecode(path.slice(prefix.length)).replace(/-/g, ' ') : ''
     const titles: Record<string, [string, string]> = {
-      '/': ['VIBEIFY — FEEL THE MUSIC.', 'Music has a new feeling. Smart recommendations, synced lyrics and up to 320 kbps streaming.'],
+      '/': ['VIBEIFY — Feel the Music | Free Music Streaming, Lyrics & Playlists', 'Vibeify is a free music streaming web app — Bollywood, Punjabi and English songs in up to 320 kbps with synced lyrics, smart recommendations and playlists.'],
       '/explore': ['Explore · VIBEIFY', 'Trending, moods and new releases on VIBEIFY.'],
       '/search': ['Search · VIBEIFY', 'Search songs, albums and artists on VIBEIFY.'],
       '/vibe': ['Discover Your Vibe · VIBEIFY', 'Pick a mood and let VIBEIFY play it.'],
