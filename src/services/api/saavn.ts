@@ -147,10 +147,20 @@ export async function englishHits(): Promise<Track[]> {
   return dedupeTitles(picked)
 }
 
-export async function getStreamUrl(id: string, force = false): Promise<string> {
+/**
+ * Saavn CDN serves the same track at several bitrates via the filename
+ * suffix (…_96.mp4 / …_160.mp4 / …_320.mp4 — all verified live).
+ * Rewrite the suffix to the chosen quality; unknown shapes pass through.
+ */
+export function applyQuality(url: string, kbps?: number): string {
+  if (!kbps) return url
+  return url.replace(/_(\d+)(\.(?:mp4|m4a))(\?.*)?$/i, `_${kbps}$2$3`)
+}
+
+export async function getStreamUrl(id: string, force = false, kbps?: number): Promise<string> {
   if (!force) {
     const hit = streamCache.get(id)
-    if (hit) return hit
+    if (hit) return applyQuality(hit, kbps)
   }
   let lastErr: unknown
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -162,7 +172,7 @@ export async function getStreamUrl(id: string, force = false): Promise<string> {
       if (!data.url) throw new Error('Stream unavailable for this track')
       if (streamCache.size > 200) streamCache.clear()
       streamCache.set(id, data.url)
-      return data.url
+      return applyQuality(data.url, kbps)
     } catch (e) {
       lastErr = e
       if (attempt < 2) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
