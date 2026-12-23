@@ -21,11 +21,12 @@ export function Section({
           <h2 className="font-display text-[24px] font-semibold leading-tight text-cream sm:text-[26px] md:text-[30px]">
             {title}
           </h2>
-          {subtitle && <p className="mt-1 truncate text-[13px] text-fog">{subtitle}</p>}
+          {subtitle && <p className="mt-1 text-[13px] leading-relaxed text-fog">{subtitle}</p>}
         </div>
         {to && (
           <Link
             to={to}
+            aria-label={`See all: ${title}`}
             className="-my-2 flex min-h-[44px] flex-none items-center gap-1 pl-2 text-[13px] font-semibold text-fog transition hover:text-cream"
           >
             See all <ChevronRight size={15} />
@@ -48,6 +49,7 @@ export function RowScroller({ children }: { children: ReactNode }) {
 export function CardSkeletons({ count = 6 }: { count?: number }) {
   return (
     <RowScroller>
+      <span role="status" className="sr-only">Loading songs…</span>
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="w-[148px] flex-none sm:w-[160px] md:w-[190px]">
           <div className="skeleton aspect-square rounded-2xl" />
@@ -111,9 +113,9 @@ export function Breadcrumbs({ items }: { items: { label: string; to?: string }[]
           <li key={`${item.label}-${i}`} className="flex items-center gap-1.5">
             {i > 0 && <ChevronRight size={13} className="text-fog/60" aria-hidden="true" />}
             {item.to ? (
-              <Link to={item.to} className="rounded transition hover:text-cream">{item.label}</Link>
+              <Link to={item.to} className="-my-2 inline-flex min-h-[44px] items-center rounded px-1 transition hover:text-cream">{item.label}</Link>
             ) : (
-              <span aria-current="page" className="max-w-[220px] truncate text-cream">{item.label}</span>
+              <span aria-current="page" className="max-w-[46vw] truncate py-2 text-cream sm:max-w-[220px]">{item.label}</span>
             )}
           </li>
         ))}

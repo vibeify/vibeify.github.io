@@ -15,6 +15,8 @@ interface ArtistAvatarProps {
   className?: string
   /** Extra classes for the photo itself, e.g. a hover scale. */
   imgClassName?: string
+  /** Hero avatars should not lazy-load (they are the LCP element). */
+  eager?: boolean
 }
 
 /**
@@ -22,7 +24,7 @@ interface ArtistAvatarProps {
  * the real photo loads, and a premium cobalt/ink monogram when no exact
  * artist photo exists. Never falls back to a song poster.
  */
-export function ArtistAvatar({ name, className = '', imgClassName = '' }: ArtistAvatarProps) {
+export function ArtistAvatar({ name, className = '', imgClassName = '', eager = false }: ArtistAvatarProps) {
   const image = useArtistImage(name)
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
@@ -45,7 +47,7 @@ export function ArtistAvatar({ name, className = '', imgClassName = '' }: Artist
         <img
           src={src}
           alt=""
-          loading="lazy"
+          loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           referrerPolicy="no-referrer"
           draggable={false}

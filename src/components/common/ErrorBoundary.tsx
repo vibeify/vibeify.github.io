@@ -25,7 +25,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   render() {
     if (!this.state.failed) return this.props.children
     return (
-      <div className="grid min-h-dvh place-items-center bg-ink px-5 text-cream">
+      <div role="alert" className="grid min-h-dvh place-items-center bg-ink px-5 text-cream">
         <div className="w-full max-w-md rounded-[28px] border border-line bg-panel p-8 text-center shadow-2xl shadow-black/60">
           <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-cobalt/[0.18] text-cobalt-bright">
             <Disc3 size={30} />

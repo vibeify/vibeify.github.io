@@ -13,7 +13,7 @@ export function LogoMark({ size = 36 }: { size?: number }) {
 
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
-    <Link to="/" className="flex items-center gap-3" aria-label="VIBEIFY home">
+    <Link to="/" className="flex min-h-[44px] items-center gap-3" aria-label="VIBEIFY home">
       <LogoMark />
       {!compact && (
         <span className="leading-none">

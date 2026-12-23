@@ -39,6 +39,7 @@ export function Artwork({
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
       referrerPolicy="no-referrer"
+      draggable={false}
       fetchPriority={eager ? 'high' : 'low'}
       ref={(el) => {
         if (el?.complete && el.naturalWidth > 0) setLoaded(true)
