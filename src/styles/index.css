@@ -530,7 +530,7 @@ img, canvas, video { max-width: 100%; }
 }
 .lyr-line {
   font-family: var(--font-sans);
-  font-size: clamp(29px, 4.6vw, 40px);
+  font-size: clamp(24px, 7vw, 30px);
   font-weight: 800;
   line-height: 1.45;
   letter-spacing: -0.012em;
@@ -691,3 +691,25 @@ html[data-reduce-motion="true"] .lyr-bounce { animation: lyr-bounce 0.55s cubic-
 html[data-reduce-motion="true"] .lyr-wave-letter { animation: lyr-wave-letter 0.65s cubic-bezier(0.22,1,0.36,1) both !important; }
 html[data-reduce-motion="true"] .lyr-letter { animation: lyr-letter 0.5s cubic-bezier(0.22,1,0.36,1) both !important; }
 html[data-reduce-motion="true"] .lyr-fill-loop { animation: lyr-fill-loop 2.3s cubic-bezier(0.22,1,0.36,1) infinite !important; }
+
+/* --- Mobile phone layer (<=767px): tap targets, type, sheets --- */
+@media (max-width: 767px) {
+  .eyebrow { font-size: 10px; letter-spacing: 0.2em; }
+  .icon-btn { min-width: 44px; min-height: 44px; }
+  /* Queue reorder steps: 44px wide, stacked pair fits the row height. */
+  .queue-step { min-width: 44px; min-height: 26px; height: 26px; width: 44px; }
+  .lyr-controls { padding: 0.6rem 0.75rem 0.8rem; border-radius: 26px; }
+  .lyrics-btn { min-height: 44px; padding: 4px 14px 4px 5px; font-size: 13px; gap: 6px; }
+  .lyrics-btn .lyrics-btn-icon { width: 32px; height: 32px; }
+  .toggle-btn.lg { width: 44px; height: 44px; }
+  .footer-link { display: inline-flex; align-items: center; min-height: 44px; }
+  input[type="range"] { height: 32px; }
+  .lyr-controls input[type="range"] { height: 26px; }
+}
+/* Bottom-sheet grab handle (mobile modals). */
+.sheet-handle {
+  width: 44px; height: 5px; border-radius: 99px;
+  background: rgba(242,240,233,0.22);
+  margin: 0 auto 14px;
+}
+@media (min-width: 640px) { .sheet-handle { display: none; } }
