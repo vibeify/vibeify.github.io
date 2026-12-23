@@ -1,6 +1,6 @@
 import {
   Cloud, Compass, Download, Heart, Home, Library, ListMusic, Plus, Search,
-  Settings, Sparkles, User,
+  Settings, ShieldCheck, Sparkles, User,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -15,6 +15,7 @@ import { CreatePlaylistModal, PlaylistPicker, Toasts } from '../modals/Modals'
 import { SettingsModal } from '../modals/SettingsModal'
 import { preloadRoute } from '../../app/routes'
 import { usePwa } from '../../services/pwa'
+import { isAdminEmail, startPresence, updatePresencePage } from '../../services/admin'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -67,7 +68,7 @@ export function Layout() {
   }, [initAuth])
   useEffect(() => {
     const toast = useUi.getState().toast
-    const onOffline = () => toast('You are offline — downloaded & cached music still works')
+    const onOffline = () => toast('You are offline — cached music still works')
     const onOnline = () => toast('Back online')
     window.addEventListener('offline', onOffline)
     window.addEventListener('online', onOnline)
@@ -99,6 +100,15 @@ export function Layout() {
     main.scrollTo({ top: scrollPositions.current.get(location.pathname) || 0 })
   }, [location.pathname])
 
+  // Presence for admin dashboard (guests too; heartbeat in service).
+  useEffect(() => {
+    startPresence(location.pathname)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    updatePresencePage(location.pathname)
+  }, [location.pathname])
+
   return (
     <div className="flex h-dvh flex-col bg-ink text-cream">
       <div className="flex min-h-0 flex-1">
@@ -110,7 +120,7 @@ export function Layout() {
         >
           <Logo />
 
-          <nav className="mt-10 space-y-1" aria-label="Main">
+          <nav className="sidebar-nav mt-10 space-y-1" aria-label="Main">
             {NAV.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
@@ -132,6 +142,23 @@ export function Layout() {
                 <span className="leading-tight">{label}</span>
               </NavLink>
             ))}
+            {isAdminEmail(authUser?.email) && (
+              <NavLink
+                to="/admin"
+                title="Admin"
+                aria-label="Admin"
+                className={({ isActive }) =>
+                  `flex min-h-[48px] items-center gap-3.5 rounded-xl px-3.5 text-[14px] font-semibold transition ${
+                    isActive
+                      ? 'bg-cobalt/[0.18] text-cream shadow-[inset_0_0_0_1px_rgba(74,111,196,0.4)]'
+                      : 'text-cobalt-bright hover:bg-white/[0.04] hover:text-cream'
+                  }`
+                }
+              >
+                <ShieldCheck size={20} className="flex-none" />
+                <span className="leading-tight">Admin</span>
+              </NavLink>
+            )}
           </nav>
 
           <div className="mt-8 hidden min-h-0 flex-1 flex-col lg:flex">
@@ -238,7 +265,7 @@ export function Layout() {
 
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex flex-none items-center justify-between gap-3 px-5 pb-2 pt-5 md:px-8 md:pt-6">
+          <header className="flex flex-none items-center justify-between gap-3 px-5 pb-2 pt-[calc(1.25rem+env(safe-area-inset-top))] md:px-8 md:pt-6">
             <div className="md:hidden"><Logo /></div>
             <p className="eyebrow hidden md:block">VIBEIFY · Feel the music</p>
             <button
@@ -252,6 +279,15 @@ export function Layout() {
               Search songs, artists…
               <kbd className="rounded-md border border-line bg-ink px-1.5 py-0.5 text-[10px] font-semibold">Ctrl K</kbd>
             </button>
+            {isAdminEmail(authUser?.email) && (
+              <button
+                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright transition hover:text-cream lg:hidden"
+                onClick={() => navigate('/admin')}
+                aria-label="Admin dashboard"
+              >
+                <ShieldCheck size={19} />
+              </button>
+            )}
             <button
               className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream lg:hidden"
               onClick={() => setSettingsOpen(true)}
@@ -284,7 +320,7 @@ export function Layout() {
           <main
             id="main-scroll"
             className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${
-              hasPlayer ? 'pb-40 md:pb-32' : 'pb-24 md:pb-10'
+              hasPlayer ? 'pb-[calc(10.5rem+env(safe-area-inset-bottom))] md:pb-32' : 'pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10'
             }`}
           >
             <Outlet />
@@ -302,7 +338,7 @@ export function Layout() {
 
       {/* Mobile bottom nav */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink/95 backdrop-blur-xl md:hidden"
+        className="bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink/95 backdrop-blur-xl md:hidden"
         aria-label="Mobile"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -321,7 +357,7 @@ export function Layout() {
               }
             >
               <Icon size={21} />
-              <span>{label === 'Discover Your Vibe' ? 'Vibe' : label}</span>
+              <span className="w-full truncate px-1 text-center">{label === 'Discover Your Vibe' ? 'Vibe' : label}</span>
             </NavLink>
           ))}
         </div>
