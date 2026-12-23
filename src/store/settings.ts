@@ -122,10 +122,16 @@ export const useSettings = create<SettingsState>()(
         set({ crossfadeSec: Number.isFinite(v) ? Math.min(8, Math.max(0, v)) : 0 }),
       setSpeed: (v) =>
         set({ speed: (SPEEDS as readonly number[]).includes(v) ? v : 1 }),
-      setLyricsFlashStyle: (v) =>
+      setLyricsFlashStyle: (v) => {
+        // Explicitly picking an animation style must actually show it:
+        // turn the calm/reduce-motion override off, otherwise every style
+        // silently collapsed to the same plain highlight in live lyrics.
+        applyReduceMotion(false)
         set({
           lyricsFlashStyle: LYRICS_FLASH_STYLES.some((x) => x.id === v) ? v : 'light-sweep',
-        }),
+          reduceMotion: false,
+        })
+      },
       setAudioQuality: (v) =>
         set({ audioQuality: AUDIO_QUALITIES.some((q) => q.id === v) ? v : 'high' }),
       setAccentTheme: (v) => {
