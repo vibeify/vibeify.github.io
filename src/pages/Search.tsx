@@ -214,7 +214,7 @@ export default function SearchPage() {
         </h1>
 
         <form
-          className="mt-7 flex max-w-2xl items-center gap-3 rounded-full border border-line bg-panel px-5 py-1.5 transition focus-within:border-cobalt-bright"
+          className="sticky top-2 z-30 mt-6 flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel/95 px-4 py-1.5 shadow-lg shadow-black/40 backdrop-blur-xl transition focus-within:border-cobalt-bright sm:mt-7 sm:gap-3 sm:px-5"
           onSubmit={(e) => {
             e.preventDefault()
             submit(input)
@@ -235,7 +235,7 @@ export default function SearchPage() {
           {voiceSupported && (
             <button
               type="button"
-              className={`icon-btn h-10 w-10 ${listening ? 'animate-pulse text-cobalt-bright' : ''}`}
+              className={`icon-btn h-11 w-11 flex-none ${listening ? 'animate-pulse text-cobalt-bright' : ''}`}
               aria-label={listening ? 'Listening… tap to stop' : 'Voice search'}
               title={listening ? 'Listening…' : 'Voice search'}
               onClick={() => (listening ? recognitionRef.current?.stop() : startVoice())}
@@ -246,7 +246,7 @@ export default function SearchPage() {
           {input && (
             <button
               type="button"
-              className="icon-btn h-10 w-10"
+              className="icon-btn h-11 w-11 flex-none"
               aria-label="Clear search" title="Clear search"
               onClick={() => submit('')}
             >
@@ -295,7 +295,7 @@ export default function SearchPage() {
                     </button>
                     <button
                       onClick={() => removeSearch(h)}
-                      className="icon-btn h-8 w-8 flex-none"
+                      className="icon-btn h-11 w-11 flex-none"
                       aria-label={`Remove ${h} from recent searches`}
                       title="Remove"
                     >
@@ -334,7 +334,7 @@ export default function SearchPage() {
                   ? 'Based on your likes, recent plays and favourite artists'
                   : 'A smart mix from the charts — like songs to personalize it'}
               </p>
-              <div className="mt-4">
+              <div className="-mx-3 mt-4 sm:mx-0">
                 {recoLoading && !reco ? (
                   <div className="space-y-2" aria-hidden="true">
                     {Array.from({ length: 5 }).map((_, i) => (
@@ -391,7 +391,7 @@ export default function SearchPage() {
                   aria-selected={tab === t}
                   tabIndex={tab === t ? 0 : -1}
                   onClick={() => setTab(t)}
-                  className={`min-h-[44px] rounded-full px-5 text-sm font-bold capitalize transition ${
+                  className={`flex min-h-[44px] flex-1 items-center justify-center rounded-full px-2 text-sm font-bold capitalize transition sm:flex-none sm:px-5 ${
                     tab === t
                       ? 'bg-cream text-ink'
                       : 'border border-line bg-panel text-fog hover:text-cream'
@@ -430,7 +430,7 @@ export default function SearchPage() {
             ) : tab === 'songs' ? (
               <>
                 {topArtist && (
-                  <div className="mx-3 mb-5 flex flex-wrap items-center gap-4 rounded-[24px] border border-line bg-[linear-gradient(140deg,rgba(52,84,161,0.35),#20211f_70%)] p-5 sm:gap-5 md:p-6">
+                  <div className="mx-3 mb-5 flex flex-wrap items-center gap-4 rounded-[24px] border border-line bg-[linear-gradient(140deg,rgba(52,84,161,0.35),#20211f_70%)] p-4 sm:gap-5 sm:p-5 md:p-6">
                     <Link to={`/artist/${encodeURIComponent(topArtist.name)}`} aria-label={topArtist.name}>
                       <ArtistAvatar name={topArtist.name} className="h-20 w-20 shadow-2xl shadow-black/60 ring-4 ring-ink/40 sm:h-24 sm:w-24 md:h-32 md:w-32" />
                     </Link>
@@ -446,15 +446,15 @@ export default function SearchPage() {
                         Artist · {topArtist.tracks.length} songs
                         {topArtist.tracks[0] && ` · ${cleanTitle(topArtist.tracks[0].title)}`}
                       </p>
-                      <div className="mt-4 flex flex-wrap gap-2.5 max-sm:-ml-[96px] max-sm:w-[calc(100%+96px)]">
+                      <div className="mt-4 flex gap-2.5 max-sm:-ml-[96px] max-sm:w-[calc(100%+96px)] sm:flex-wrap">
                         <button
-                          className="btn-primary flex min-h-[46px] items-center gap-2 rounded-full px-6 text-sm font-bold"
+                          className="btn-primary flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-sm font-bold sm:flex-none sm:px-6"
                           onClick={() => void playQueue(topArtist.tracks.map((t) => ({ ...t, primaryArtist: topArtist.name })))}
                         >
                           <Play size={16} className="fill-current" /> Play
                         </button>
                         <button
-                          className={`flex min-h-[46px] items-center gap-2 rounded-full px-6 text-sm font-bold transition ${
+                          className={`flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-sm font-bold transition sm:flex-none sm:px-6 ${
                             followedArtists.includes(topArtist.name)
                               ? 'bg-cobalt text-cream'
                               : 'border border-cream/25 bg-ink/40 text-cream hover:bg-ink/70'
@@ -473,7 +473,7 @@ export default function SearchPage() {
                         </button>
                         <Link
                           to={`/artist/${encodeURIComponent(topArtist.name)}`}
-                          className="btn-glass flex min-h-[46px] items-center rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                          className="btn-glass hidden min-h-[46px] items-center rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright sm:flex"
                         >
                           View artist
                         </Link>

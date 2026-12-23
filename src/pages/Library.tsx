@@ -188,19 +188,19 @@ export default function Library() {
             Made by <em className="text-cobalt-bright">you.</em>
           </h1>
         </div>
-        <div className="flex flex-wrap gap-2.5">
+        <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap">
           <input ref={importRef} type="file" accept="application/json,.json" className="hidden" aria-label="Import playlists JSON"
             onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = '' }} />
-          <button className="btn-glass flex min-h-[50px] items-center gap-2 rounded-full px-5 text-sm font-bold text-cream" onClick={() => importRef.current?.click()}>
+          <button className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-4 text-sm font-bold text-cream sm:px-5" onClick={() => importRef.current?.click()}>
             <Upload size={16} /> Import
           </button>
-          <button className="btn-glass flex min-h-[50px] items-center gap-2 rounded-full px-5 text-sm font-bold text-cream disabled:opacity-50"
+          <button className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-4 text-sm font-bold text-cream disabled:opacity-50 sm:px-5"
             disabled={!library.playlists.length}
             onClick={() => { exportAllPlaylists(library.playlists); toast('Playlists exported') }}>
             <Download size={16} /> Export
           </button>
           <button
-            className="btn-cobalt flex min-h-[50px] items-center gap-2.5 rounded-full px-6 text-sm font-bold"
+            className="btn-cobalt col-span-2 flex min-h-[50px] items-center justify-center gap-2.5 rounded-full px-6 text-sm font-bold sm:col-span-1"
             onClick={() => setCreateOpen(true)}
           >
             <Plus size={17} /> New playlist
@@ -231,15 +231,15 @@ export default function Library() {
       <Section eyebrow="Favorites" title="Liked Songs">
         {library.liked.length ? (
           <>
-            <div className="mb-3 flex flex-wrap gap-3 px-5 md:px-8">
+            <div className="mb-3 flex gap-2.5 px-5 sm:flex-wrap sm:gap-3 md:px-8">
               <button
-                className="btn-primary flex min-h-[48px] items-center gap-2.5 rounded-full px-6 text-sm font-bold"
+                className="btn-primary flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold sm:flex-none sm:px-6"
                 onClick={() => void player.playQueue(library.liked)}
               >
                 <Play size={17} className="fill-current" /> Play liked
               </button>
               <button
-                className="btn-glass flex min-h-[48px] items-center gap-2.5 rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                className="btn-glass flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold text-cream transition hover:border-cobalt-bright sm:flex-none sm:px-6"
                 onClick={() =>
                   void player.playQueue(
                     library.liked,

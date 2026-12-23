@@ -118,11 +118,11 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
     <button
       onClick={() => (isCurrent ? void toggle() : void playTrack(track, queue))}
       aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
-      className={`group flex min-h-[64px] items-center gap-3 overflow-hidden rounded-2xl border text-left backdrop-blur transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/50 active:scale-[0.99] ${
+      className={`group flex min-h-[60px] items-center gap-2.5 overflow-hidden sm:min-h-[64px] sm:gap-3 rounded-2xl border text-left backdrop-blur transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/50 active:scale-[0.99] ${
         isCurrent ? 'border-cobalt/60 bg-cobalt/[0.16]' : 'border-line bg-panel/80 hover:border-cream/20 hover:bg-panel2'
       }`}
     >
-      <span className="relative h-16 w-16 flex-none overflow-hidden bg-panel2 md:h-[72px] md:w-[72px]">
+      <span className="relative h-[60px] w-[52px] flex-none overflow-hidden bg-panel2 sm:h-16 sm:w-16 md:h-[72px] md:w-[72px]">
         {track.artwork ? (
           <Artwork src={track.artwork} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.07]" />
         ) : (
@@ -139,7 +139,7 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
         <span className="mt-0.5 block truncate text-[12px] text-fog">{creditLine(track)}</span>
         <span className="mt-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-fog/80 sm:block">{tag}</span>
       </span>
-      <span className="flex-none pr-3">
+      <span className="hidden flex-none pr-3 sm:block">
         {playing ? (
           <EqBars />
         ) : (
@@ -165,7 +165,7 @@ function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
     <button
       onClick={() => (isCurrent ? void toggle() : void playTrack(track, queue))}
       aria-label={`${playing ? 'Pause' : 'Resume'} ${cleanTitle(track.title)}`}
-      className={`group w-[248px] flex-none snap-start overflow-hidden rounded-2xl border text-left transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60 md:w-[280px] ${
+      className={`group w-[232px] flex-none snap-start sm:w-[248px] overflow-hidden rounded-2xl border text-left transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60 md:w-[280px] ${
         isCurrent ? 'border-cobalt/60 bg-cobalt/[0.14]' : 'border-line bg-panel hover:border-cream/20'
       }`}
     >
@@ -228,7 +228,7 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
   return (
     <Link
       to={`/collection/${slug}`}
-      className="group relative h-[118px] overflow-hidden rounded-2xl border border-line transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60 md:h-[132px]"
+      className="group relative h-[108px] overflow-hidden rounded-2xl border border-line transition duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60 sm:h-[118px] md:h-[132px]"
       style={{ background: `linear-gradient(140deg, ${tone}, #20211f 82%)` }}
     >
       {artwork && (
@@ -241,11 +241,11 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
       <span aria-hidden="true" className="absolute -right-4 -top-9 font-display text-[104px] italic leading-none text-cream/[0.08] transition duration-500 group-hover:scale-110">
         {c.title.charAt(0)}
       </span>
-      <span className="absolute inset-x-0 bottom-0 p-4 md:p-5">
-        <span className="block truncate font-display text-[22px] font-semibold leading-tight text-cream md:text-[24px]">
+      <span className="absolute inset-x-0 bottom-0 p-3.5 md:p-5">
+        <span className="block truncate font-display text-[20px] font-semibold leading-tight text-cream md:text-[24px]">
           {c.title}
         </span>
-        <span className="mt-0.5 block truncate text-[12px] text-silver">{c.blurb}</span>
+        <span className="mt-0.5 line-clamp-1 block text-[12px] text-silver">{c.blurb}</span>
       </span>
       <span aria-hidden="true" className="absolute bottom-4 right-4 grid h-10 w-10 translate-y-1 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-lg shadow-black/50 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
         <Play size={16} className="ml-0.5 fill-current" />
@@ -309,15 +309,15 @@ function DailyMixCard({ tracks, label, loading }: { tracks: Track[]; label: stri
         <Artwork src={covers[0]} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl" />
       )}
       <div className="absolute inset-0 bg-gradient-to-br from-cobalt/45 via-ink/80 to-ink" />
-      <div className="relative flex flex-col gap-6 p-6 sm:flex-row sm:items-center md:gap-8 md:p-8">
+      <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-6 sm:p-6 md:gap-8 md:p-8">
         <PlaylistCover
           tracks={tracks}
           iconSize={56}
-          className="w-40 flex-none rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-cream/15 md:w-48"
+          className="w-32 flex-none rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-cream/15 sm:w-40 md:w-48"
         />
         <div className="min-w-0 flex-1">
           <p className="eyebrow">Made for today</p>
-          <h3 className="mt-2 font-display text-[34px] font-semibold leading-none text-cream md:text-[42px]">
+          <h3 className="mt-2 font-display text-[30px] font-semibold leading-none text-cream sm:text-[34px] md:text-[42px]">
             Today&apos;s <em className="text-cobalt-bright">Mix</em>
           </h3>
           <p className="mt-3 max-w-md text-[14px] leading-relaxed text-silver">
@@ -331,15 +331,15 @@ function DailyMixCard({ tracks, label, loading }: { tracks: Track[]; label: stri
               </p>
             ))}
           </div>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-5 flex gap-2.5 sm:mt-6 sm:flex-wrap sm:gap-3">
             <button
-              className="btn-primary flex min-h-[52px] items-center gap-2.5 rounded-full px-7 text-sm font-bold"
+              className="btn-primary flex min-h-[50px] flex-1 items-center justify-center gap-2.5 rounded-full px-5 text-sm font-bold sm:flex-none sm:px-7"
               onClick={() => void playQueue(tracks)}
             >
               <Play size={18} className="fill-current" /> Play mix
             </button>
             <button
-              className="flex min-h-[52px] items-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70"
+              className="flex min-h-[50px] flex-1 items-center justify-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-5 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 sm:flex-none sm:px-7"
               onClick={() => void playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
             >
               <Shuffle size={17} /> Shuffle
@@ -494,7 +494,7 @@ export default function Home() {
           variants={heroAnim}
           initial="hidden"
           animate="show"
-          className="relative max-w-2xl px-5 py-8 sm:px-6 sm:py-10 md:px-12 md:py-16"
+          className="relative max-w-2xl px-5 py-7 sm:px-6 sm:py-10 md:px-12 md:py-16"
         >
           <motion.p variants={heroItem} className="eyebrow">
             {greeting}
@@ -502,23 +502,23 @@ export default function Home() {
           </motion.p>
           <motion.h1
             variants={heroItem}
-            className="mt-4 font-display text-[38px] font-semibold leading-[1.02] text-cream sm:text-[44px] md:text-[72px]"
+            className="mt-3 font-display text-[36px] font-semibold leading-[1.02] text-cream sm:mt-4 sm:text-[44px] md:text-[72px]"
           >
             Feel the <em className="text-cobalt-bright">music.</em>
           </motion.h1>
           <motion.p variants={heroItem} className="mt-4 max-w-lg text-[15px] leading-relaxed text-silver">
             Music has a new feeling. {heroLine}
           </motion.p>
-          <motion.div variants={heroItem} className="mt-7 flex flex-wrap gap-3">
+          <motion.div variants={heroItem} className="mt-6 grid grid-cols-2 gap-2.5 sm:mt-7 sm:flex sm:flex-wrap sm:gap-3">
             <button
-              className="btn-primary flex min-h-[52px] items-center gap-2.5 rounded-full px-6 text-sm font-bold disabled:opacity-50 sm:px-7"
+              className="btn-primary flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold disabled:opacity-50 sm:min-h-[52px] sm:px-7 sm:text-sm"
               disabled={!trendingTracks.length}
               onClick={() => trendingTracks.length && void playQueue(trendingTracks)}
             >
               <Play size={18} className="fill-current" /> Play trending
             </button>
             <button
-              className="flex min-h-[52px] items-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-6 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50 sm:px-7"
+              className="flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-cream/25 bg-ink/40 px-3 text-[13px] font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50 sm:min-h-[52px] sm:px-7 sm:text-sm"
               disabled={!trendingTracks.length}
               onClick={() =>
                 trendingTracks.length &&
@@ -529,7 +529,7 @@ export default function Home() {
             </button>
             <Link
               to="/vibe"
-              className="btn-cobalt flex min-h-[52px] items-center gap-2.5 rounded-full px-6 text-sm font-bold sm:px-7"
+              className="btn-cobalt col-span-2 flex min-h-[50px] items-center justify-center gap-2.5 rounded-full px-6 text-sm font-bold sm:col-span-1 sm:min-h-[52px] sm:px-7"
             >
               <Sparkles size={17} /> Discover your vibe
             </Link>

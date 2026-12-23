@@ -107,14 +107,14 @@ export default function TrackPage() {
             <Artwork
               src={track.artwork}
               eager
-              className="mt-6 aspect-square w-64 max-w-[80vw] rounded-[28px] object-cover shadow-2xl shadow-black/70 sm:w-80"
+              className="mt-5 aspect-square w-60 max-w-[78vw] rounded-[28px] object-cover shadow-2xl shadow-black/70 sm:mt-6 sm:w-80"
             />
           ) : (
             <div className="mt-6 grid aspect-square w-64 max-w-[80vw] place-items-center rounded-[28px] bg-panel font-display text-7xl text-fog sm:w-80">
               V
             </div>
           )}
-          <h1 className="mt-7 max-w-2xl font-display text-[34px] font-semibold leading-[1.05] text-cream sm:text-[46px]">
+          <h1 className="mt-6 max-w-2xl break-words font-display text-[30px] font-semibold leading-[1.08] text-cream sm:mt-7 sm:text-[46px]">
             {track.title}
           </h1>
           <p className="mt-2 text-[15px] text-fog">

@@ -100,10 +100,10 @@ export default function Explore() {
           ))}
           <Link
             to="/vibe"
-            className="grid h-[132px] place-items-center rounded-2xl bg-cobalt p-5 text-center transition hover:-translate-y-1 focus-visible:-translate-y-1"
+            className="grid h-[118px] place-items-center rounded-2xl bg-cobalt p-4 text-center transition hover:-translate-y-1 focus-visible:-translate-y-1 sm:h-[132px] sm:p-5"
           >
             <span>
-              <span className="block font-display text-[24px] font-semibold text-cream">
+              <span className="block font-display text-[21px] font-semibold leading-tight text-cream sm:text-[24px]">
                 Discover Your Vibe
               </span>
               <span className="text-[13px] text-cream/80">Music for every mood</span>

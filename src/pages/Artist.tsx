@@ -46,16 +46,16 @@ export default function ArtistPage() {
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/55 to-transparent" />
-        <div className="relative px-5 pb-8 pt-8 sm:px-6 md:px-10 md:pt-14">
-          <div className="flex flex-wrap items-end gap-5 md:gap-7">
+        <div className="relative px-5 pb-6 pt-6 sm:px-6 sm:pb-8 sm:pt-8 md:px-10 md:pt-14">
+          <div className="flex items-end gap-4 sm:gap-5 md:gap-7">
             <ArtistAvatar
               name={decoded}
               eager
-              className="h-24 w-24 flex-none shadow-2xl sm:h-28 sm:w-28 shadow-black/60 ring-4 ring-ink/40 md:h-44 md:w-44"
+              className="h-20 w-20 flex-none shadow-2xl shadow-black/60 ring-4 ring-ink/40 sm:h-28 sm:w-28 md:h-44 md:w-44"
             />
-            <div className="min-w-0 pb-1">
+            <div className="min-w-0 flex-1 pb-1">
               <p className="eyebrow">Artist</p>
-              <h1 className="mt-2 break-words font-display text-[34px] font-semibold leading-[1.02] text-cream sm:text-[40px] md:text-[68px]">
+              <h1 className="mt-2 break-words font-display text-[30px] font-semibold leading-[1.02] text-cream sm:text-[40px] md:text-[68px]">
                 {decoded || 'Artist'}
               </h1>
               {!loading && !error && tracks.length > 0 && (
@@ -66,23 +66,23 @@ export default function ArtistPage() {
               )}
             </div>
           </div>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-5 grid grid-cols-2 gap-2.5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-3">
             <button
-              className="btn-primary flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold disabled:opacity-50"
+              className="btn-primary flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm disabled:opacity-50"
               disabled={!tracks.length}
               onClick={() => void player.playQueue(tracks)}
             >
               <Play size={18} className="fill-current" /> Play popular
             </button>
             <button
-              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
               disabled={!tracks.length}
               onClick={() => void player.playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
             >
               <Shuffle size={17} /> Shuffle
             </button>
             <button
-              className={`flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold transition ${
+              className={`flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm transition ${
                 following ? 'bg-cobalt text-cream' : 'border border-cream/25 bg-ink/40 text-cream backdrop-blur hover:bg-ink/70'
               }`}
               aria-pressed={following}
@@ -95,7 +95,7 @@ export default function ArtistPage() {
               {following ? 'Following' : 'Follow'}
             </button>
             <button
-              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
               disabled={!decoded}
               onClick={() => void player.startArtistRadio(decoded)}
             >

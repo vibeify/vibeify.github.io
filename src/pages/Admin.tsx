@@ -275,7 +275,7 @@ export default function Admin() {
       </div>
 
       <Section eyebrow="Live" title="Overview">
-        <div className="grid grid-cols-2 gap-4 px-5 md:px-8 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 px-5 sm:gap-4 md:px-8 lg:grid-cols-4">
           <StatCard icon={Activity} label="Active now" value={presence.length}
             sub={`${presence.length - guests} logged in · ${guests} guests`} />
           <StatCard icon={Users} label="Registered users" value={users.length} />
@@ -307,7 +307,7 @@ export default function Admin() {
                       {p.page} · {p.device ?? p.ua ?? 'Web'}
                     </span>
                   </span>
-                  <span className="flex-none text-right text-[12px] text-fog">
+                  <span className="flex-none whitespace-nowrap text-right text-[11px] text-fog sm:text-[12px]">
                     since {ago(p.startedAt)}
                   </span>
                 </li>
@@ -348,7 +348,7 @@ export default function Admin() {
       <Section eyebrow="Accounts" title="Registered users">
         <div className="px-5 md:px-8">
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-full border border-line bg-panel px-4 py-2.5">
+            <label className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-panel px-4 py-2">
               <Search size={16} className="flex-none text-fog" />
               <input
                 value={query}
@@ -358,13 +358,13 @@ export default function Admin() {
                 className="w-full bg-transparent text-[16px] text-cream outline-none placeholder:text-fog sm:text-[14px]"
               />
             </label>
-            <button onClick={exportCsv} className="btn-glass flex items-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-semibold text-cream">
+            <button onClick={exportCsv} className="btn-glass flex min-h-[44px] flex-none items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-cream">
               <Download size={15} /> Export CSV
             </button>
           </div>
 
           {users.length > 0 && (
-            <p className="mb-3 flex items-center gap-1.5 text-[13px] text-fog">
+            <p className="mb-3 flex flex-wrap items-center gap-1.5 break-all text-[13px] text-fog">
               <UserPlus size={14} className="text-cobalt-bright" />
               Latest registration: {users[0].name} ({users[0].email}) · {ago(users[0].createdAt)}
             </p>
@@ -377,7 +377,35 @@ export default function Admin() {
                 : 'No users match your search.'}
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-3xl border border-line bg-panel">
+            <>
+            <ul className="divide-y divide-line rounded-3xl border border-line bg-panel sm:hidden">
+              {filtered.map((u) => (
+                <li key={u.uid} className="flex items-center gap-3 px-4 py-3">
+                  {u.photoURL ? (
+                    <img src={u.photoURL} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                      className="h-10 w-10 flex-none rounded-full object-cover" />
+                  ) : (
+                    <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-cobalt font-display text-[14px] font-bold text-cream">
+                      {u.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-semibold text-cream">
+                      {u.name}
+                      {isAdminEmail(u.email) && (
+                        <span className="ml-2 rounded-full bg-cobalt px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cream">Admin</span>
+                      )}
+                    </span>
+                    <span className="block truncate text-[12px] text-fog">{u.email}</span>
+                    <span className="block text-[12px] capitalize text-fog">
+                      {u.provider} · joined {fmtDate(u.createdAt)} · {u.loginCount} logins
+                    </span>
+                  </span>
+                  <span className="flex-none whitespace-nowrap text-right text-[11px] text-fog">{ago(u.lastSeen)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto overscroll-x-contain rounded-3xl border border-line bg-panel sm:block">
               <table className="w-full min-w-[640px] text-left text-[13px]">
                 <thead>
                   <tr className="border-b border-line text-[11px] uppercase tracking-[0.16em] text-fog">
@@ -423,6 +451,7 @@ export default function Admin() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       </Section>

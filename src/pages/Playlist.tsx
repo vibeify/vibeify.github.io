@@ -42,11 +42,11 @@ export default function PlaylistPage() {
   return (
     <PageShell>
       <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Library', to: '/library' }, { label: playlist.name }]} />
-      <div className="flex flex-col gap-6 px-5 pt-4 sm:flex-row sm:items-end md:px-8">
+      <div className="flex flex-col gap-5 px-5 pt-4 sm:flex-row sm:items-end sm:gap-6 md:px-8">
         <PlaylistCover
           tracks={playlist.tracks}
           iconSize={56}
-          className="w-44 flex-none rounded-[24px] sm:w-52 shadow-2xl shadow-black/60 md:w-64"
+          className="mx-auto w-40 flex-none rounded-[24px] shadow-2xl shadow-black/60 sm:mx-0 sm:w-52 md:w-64"
         />
         <div className="min-w-0 flex-1">
           <p className="eyebrow">Playlist</p>
@@ -105,16 +105,16 @@ export default function PlaylistPage() {
                 {playlist.tracks.length} {playlist.tracks.length === 1 ? 'song' : 'songs'}
                 {total > 0 && ` · ${fmtTotal(total)}`}
               </p>
-              <div className="mt-5 flex flex-wrap gap-3">
+              <div className="mt-5 grid grid-cols-4 gap-2.5 sm:flex sm:flex-wrap sm:gap-3">
                 <button
-                  className="btn-primary flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold disabled:opacity-50"
+                  className="btn-primary col-span-2 flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm disabled:opacity-50"
                   disabled={!playlist.tracks.length}
                   onClick={() => void player.playQueue(playlist.tracks)}
                 >
                   <Play size={18} className="fill-current" /> Play
                 </button>
                 <button
-                  className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
+                  className="btn-glass col-span-2 flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50 sm:gap-2.5 sm:px-7 sm:text-sm"
                   disabled={!playlist.tracks.length}
                   onClick={() =>
                     void player.playQueue(
@@ -127,13 +127,13 @@ export default function PlaylistPage() {
                   <Shuffle size={17} /> Shuffle
                 </button>
                 <button
-                  className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                  className="btn-glass col-span-2 flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:col-span-1 sm:gap-2.5 sm:px-6 sm:text-sm text-cream transition hover:border-cobalt-bright"
                   onClick={() => { exportPlaylist(playlist); toast('Playlist exported as JSON') }}
                 >
                   <Download size={16} /> Export
                 </button>
                 <button
-                  className="icon-btn h-[50px] w-[50px] border border-line bg-panel"
+                  className="icon-btn h-[50px] w-full border border-line bg-panel sm:w-[50px]"
                   aria-label="Edit playlist" title="Edit playlist"
                   onClick={() => {
                     setName(playlist.name)
@@ -144,7 +144,7 @@ export default function PlaylistPage() {
                   <Pencil size={18} />
                 </button>
                 <button
-                  className="icon-btn h-[50px] w-[50px] border border-line bg-panel"
+                  className="icon-btn h-[50px] w-full border border-line bg-panel sm:w-[50px]"
                   aria-label="Delete playlist" title="Delete playlist"
                   onClick={() => setConfirmDelete(true)}
                 >

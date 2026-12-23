@@ -34,8 +34,8 @@ export default function AlbumPage() {
   return (
     <PageShell>
       <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Explore', to: '/explore' }, { label: decoded }]} />
-      <div className="flex flex-col gap-6 px-5 pt-4 sm:flex-row sm:items-end md:px-8">
-        <div className="aspect-square w-44 flex-none sm:w-52 overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 md:w-64">
+      <div className="flex flex-col gap-5 px-5 pt-4 sm:flex-row sm:items-end sm:gap-6 md:px-8">
+        <div className="mx-auto aspect-square w-40 flex-none overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 sm:mx-0 sm:w-52 md:w-64">
           {album?.artwork ? (
             <Artwork src={album.artwork} eager className="h-full w-full object-cover" />
           ) : loading ? (
@@ -65,16 +65,16 @@ export default function AlbumPage() {
               </span>
             )}
           </div>
-          <div className="mt-5 flex flex-wrap gap-3">
+          <div className="mt-5 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:gap-3">
             <button
-              className="btn-primary flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold disabled:opacity-50"
+              className="btn-primary flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm disabled:opacity-50"
               disabled={!list.length}
               onClick={() => void player.playQueue(list)}
             >
               <Play size={18} className="fill-current" /> Play album
             </button>
             <button
-              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream transition hover:border-cobalt-bright disabled:opacity-50"
               disabled={!list.length}
               onClick={() => void player.playQueue(list, Math.floor(Math.random() * list.length), true)}
             >
@@ -82,7 +82,7 @@ export default function AlbumPage() {
             </button>
             {album && (
               <button
-                className={`flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold transition ${
+                className={`col-span-2 flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold transition sm:col-span-1 sm:gap-2.5 sm:px-7 sm:text-sm ${
                   saved ? 'bg-cobalt text-cream' : 'border border-line bg-panel text-cream hover:border-cobalt-bright'
                 }`}
                 onClick={() =>
