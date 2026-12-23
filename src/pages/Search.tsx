@@ -148,6 +148,8 @@ export default function SearchPage() {
             className="min-h-[48px] min-w-0 flex-1 bg-transparent text-[16px] text-cream outline-none placeholder:text-fog/70"
             aria-label="Search music"
             autoComplete="off"
+            maxLength={120}
+            enterKeyHint="search"
           />
           {input && (
             <button

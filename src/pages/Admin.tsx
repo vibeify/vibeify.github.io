@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { PageShell, Section } from '../components/common/ui'
 import { loadFirebase } from '../services/firebase'
 import {
-  ADMIN_EMAIL, dayKey, isAdminEmail,
+  ADMIN_EMAIL, dayKey, isAdminEmail, isAdminUser,
   type PresenceEntry, type UserProfile,
 } from '../services/admin'
 import { useAuth } from '../store/auth'
@@ -52,7 +52,7 @@ function StatCard({
 export default function Admin() {
   const user = useAuth((s) => s.user)
   const loading = useAuth((s) => s.loading)
-  const isAdmin = isAdminEmail(user?.email)
+  const isAdmin = isAdminUser(user)
 
   const [presence, setPresence] = useState<PresenceEntry[]>([])
   const [users, setUsers] = useState<UserProfile[]>([])
@@ -300,6 +300,7 @@ export default function Admin() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                maxLength={120}
                 placeholder="Search name or email…"
                 className="w-full bg-transparent text-[16px] text-cream outline-none placeholder:text-fog sm:text-[14px]"
               />

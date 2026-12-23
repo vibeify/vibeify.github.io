@@ -62,6 +62,7 @@ export default function PlaylistPage() {
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                maxLength={80}
                 className="w-full max-w-md rounded-xl border border-line bg-panel px-4 py-3 text-lg font-semibold text-cream outline-none focus:border-cobalt-bright"
                 aria-label="Playlist name"
               />
@@ -69,6 +70,7 @@ export default function PlaylistPage() {
                 value={desc}
                 onChange={(e) => setDesc(e.target.value)}
                 placeholder="Description"
+                maxLength={300}
                 className="w-full max-w-md rounded-xl border border-line bg-panel px-4 py-3 text-[16px] text-cream outline-none focus:border-cobalt-bright"
                 aria-label="Playlist description"
               />
