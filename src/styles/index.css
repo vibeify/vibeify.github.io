@@ -7,7 +7,7 @@
   --color-cream: #f2f0e9;
   --color-fog: #a7a8a3;
   --color-cobalt: #3454a1;
-  --color-cobalt-bright: #4a6fc4;
+  --color-cobalt-bright: #7ea2e0;
   --color-line: #30312e;
   --color-silver: #b9bab6;
   --font-display: "Fraunces", Georgia, serif;
@@ -503,34 +503,104 @@ img, canvas, video { max-width: 100%; }
 .lyrics-btn.compact { min-height: 42px; padding: 4px 14px 4px 5px; font-size: 13px; }
 .lyrics-btn.compact .lyrics-btn-icon { width: 32px; height: 32px; }
 
-/* --- Full-player ambient background: slow artwork drift + vignette --- */
+/* --- Lyrics immersive look (Apple-Music style, cobalt/ink identity) --- */
 @keyframes lyr-bg-drift {
-  0% { transform: scale(1.14) translate3d(-1.5%, -1%, 0); filter: blur(46px) saturate(1.35) hue-rotate(0deg); }
-  50% { transform: scale(1.22) translate3d(1.5%, 1.5%, 0); filter: blur(54px) saturate(1.5) hue-rotate(12deg); }
-  100% { transform: scale(1.16) translate3d(0, -1.5%, 0); filter: blur(46px) saturate(1.4) hue-rotate(-8deg); }
+  0% { transform: scale(1.18) translate3d(-2%, -1.5%, 0); filter: blur(58px) saturate(1.75) brightness(0.82) hue-rotate(0deg); }
+  50% { transform: scale(1.28) translate3d(2%, 2%, 0); filter: blur(68px) saturate(1.95) brightness(0.9) hue-rotate(10deg); }
+  100% { transform: scale(1.2) translate3d(0, -2%, 0); filter: blur(58px) saturate(1.8) brightness(0.84) hue-rotate(-7deg); }
 }
-.lyr-bg-drift { animation: lyr-bg-drift 30s ease-in-out infinite alternate; will-change: transform, filter; }
+.lyr-bg-drift { animation: lyr-bg-drift 34s ease-in-out infinite alternate; will-change: transform, filter; }
 .lyr-vignette {
-  /* Rich artwork colour up top, deep ink below — lyrics stay readable. */
   background:
-    radial-gradient(90% 60% at 50% 30%, rgba(52,84,161,0.14), transparent 70%),
-    radial-gradient(125% 95% at 50% 38%, transparent 36%, rgba(8,8,8,0.62) 100%),
-    linear-gradient(to bottom, rgba(23,24,23,0.42), rgba(23,24,23,0.8) 58%, #121312);
+    radial-gradient(85% 58% at 68% 26%, rgba(52,84,161,0.2), transparent 72%),
+    radial-gradient(70% 52% at 18% 82%, rgba(52,84,161,0.14), transparent 70%),
+    radial-gradient(130% 100% at 50% 40%, transparent 30%, rgba(5,5,6,0.68) 100%),
+    linear-gradient(to bottom, rgba(18,19,18,0.34), rgba(18,19,18,0.62) 52%, rgba(10,11,10,0.94));
 }
-
-/* --- Instrumental gap: elegant pulsing dots --- */
-.lyr-gap-dots { display: inline-flex; gap: 8px; padding: 16px 12px; }
+.lyr-atmosphere {
+  background-image: radial-gradient(rgba(242,240,233,0.05) 0.6px, transparent 0.7px);
+  background-size: 3px 3px;
+  opacity: 0.35;
+  mix-blend-mode: overlay;
+}
+/* Huge bold Inter lyrics, left-aligned, no boxes/borders anywhere. */
+.lyr-list {
+  mask-image: linear-gradient(to bottom, transparent, black 11%, black 86%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 11%, black 86%, transparent);
+}
+.lyr-line {
+  font-family: var(--font-sans);
+  font-size: clamp(29px, 4.6vw, 40px);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+  transition: opacity 0.58s cubic-bezier(0.22,1,0.36,1), transform 0.58s cubic-bezier(0.22,1,0.36,1),
+    filter 0.58s cubic-bezier(0.22,1,0.36,1), color 0.4s ease;
+}
+@media (min-width: 768px) { .lyr-line { font-size: clamp(34px, 3.4vw, 42px); } }
+.lyr-line-active {
+  text-shadow: 0 0 34px rgba(143,176,236,0.32), 0 3px 22px rgba(0,0,0,0.5);
+}
+/* Floating artwork: deep shadow, colour glow, floor reflection. */
+.lyr-artwork {
+  box-shadow: 0 44px 90px -28px rgba(0,0,0,0.92), 0 18px 44px -18px rgba(52,84,161,0.55),
+    inset 0 0 0 1px rgba(255,255,255,0.14);
+}
+.lyr-art-glow { filter: blur(42px) saturate(1.7); opacity: 0.55; transform: translateY(9%) scale(0.94); }
+.lyr-art-reflection {
+  aspect-ratio: 1;
+  height: 19%;
+  transform: scaleY(-1);
+  opacity: 0.17;
+  filter: blur(3px) saturate(1.3);
+  mask-image: linear-gradient(to top, rgba(0,0,0,0.9), transparent 88%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0.9), transparent 88%);
+}
+/* Glass pill control bar (lyrics mode) + thin progress. */
+.lyr-controls {
+  margin-top: 0.65rem;
+  border-radius: 30px;
+  border: 1px solid rgba(242,240,233,0.11);
+  background: linear-gradient(165deg, rgba(242,240,233,0.09), rgba(12,13,12,0.34));
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 26px 54px -24px rgba(0,0,0,0.9);
+  padding: 0.7rem 1rem 0.95rem;
+}
+.lyr-controls input[type="range"] {
+  height: 22px;
+  background: linear-gradient(to right, #ffffff var(--fill, 0%), rgba(242,240,233,0.22) var(--fill, 0%)) center / 100% 3px no-repeat;
+}
+.lyr-controls input[type="range"]::-webkit-slider-thumb { width: 13px; height: 13px; }
+.lyr-controls input[type="range"]::-moz-range-thumb { width: 13px; height: 13px; }
+/* Minimal sync pill + empty-state glass orb. */
+.lyr-sync {
+  border: 1px solid rgba(242,240,233,0.1);
+  background: rgba(10,11,10,0.3);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.09);
+}
+.lyr-empty-icon {
+  background: radial-gradient(120% 120% at 30% 22%, rgba(143,176,236,0.4), rgba(52,84,161,0.18) 55%, rgba(12,13,12,0.35));
+  border: 1px solid rgba(179,198,238,0.3);
+  box-shadow: 0 24px 48px -20px rgba(52,84,161,0.8), inset 0 1px 0 rgba(255,255,255,0.25);
+  backdrop-filter: blur(14px);
+}
+/* Instrumental gap: elegant pulsing dots. */
+.lyr-gap-dots { display: inline-flex; gap: 10px; padding: 20px 2px; }
 .lyr-gap-dots span {
-  width: 7px; height: 7px; border-radius: 999px;
-  background: #c7d6f4;
-  box-shadow: 0 0 10px rgba(143,176,236,0.5);
+  width: 9px; height: 9px; border-radius: 999px;
+  background: #e6eeff;
+  box-shadow: 0 0 14px rgba(143,176,236,0.65);
   animation: lyr-dot 1.8s ease-in-out infinite;
 }
 .lyr-gap-dots span:nth-child(2) { animation-delay: 0.18s; }
 .lyr-gap-dots span:nth-child(3) { animation-delay: 0.36s; }
 @keyframes lyr-dot {
-  0%, 100% { transform: translateY(0) scale(0.72); opacity: 0.35; }
-  40% { transform: translateY(-5px) scale(1.12); opacity: 1; }
+  0%, 100% { transform: translateY(0) scale(0.7); opacity: 0.32; }
+  40% { transform: translateY(-6px) scale(1.15); opacity: 1; }
 }
 
 /* --- Professional consistency layer --- */
@@ -579,3 +649,30 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   transition: top var(--dur-base) var(--ease-out);
 }
 .skip-link:focus { top: 14px; }
+
+/* --- Audit layer: reduce-motion setting, range track, tap feedback --- */
+/* Settings → Reduce motion (mirrors the OS media query above). */
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-reduce-motion="true"] .skeleton::after { animation: none; }
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 99px;
+  background: #30312e;
+}
+input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 99px;
+  background: #f2f0e9;
+}
+button, a, [role="tab"], [role="switch"], [role="radio"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
