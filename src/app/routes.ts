@@ -9,6 +9,7 @@ export const routeLoaders = {
   ArtistPage: () => import('../pages/Artist'),
   Library: () => import('../pages/Library'),
   PlaylistPage: () => import('../pages/Playlist'),
+  TrackPage: () => import('../pages/Track'),
   AdminPage: () => import('../pages/Admin'),
   NotFound: () => import('../pages/NotFound'),
 }

@@ -13,6 +13,7 @@ const AlbumPage = lazy(loaders.AlbumPage)
 const ArtistPage = lazy(loaders.ArtistPage)
 const Library = lazy(loaders.Library)
 const PlaylistPage = lazy(loaders.PlaylistPage)
+const TrackPage = lazy(loaders.TrackPage)
 const AdminPage = lazy(loaders.AdminPage)
 const NotFound = lazy(loaders.NotFound)
 
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="artist/:name" element={<ArtistPage />} />
             <Route path="library" element={<Library />} />
             <Route path="playlist/:id" element={<PlaylistPage />} />
+            <Route path="track/:id" element={<TrackPage />} />
             <Route path="admin" element={<AdminPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
