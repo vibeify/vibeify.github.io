@@ -70,9 +70,12 @@ export function TrackMenu({
           // open upward only when there is room, never off-screen on mobile.
           const menuH = Math.min(470, window.innerHeight - 16)
           const up = r.top > menuH && window.innerHeight - r.bottom < menuH
+          const top = up
+            ? Math.max(8, r.top - menuH - 6)
+            : Math.min(r.bottom + 6, window.innerHeight - menuH - 8)
           setPos({
             x: Math.min(Math.max(r.right, 232), window.innerWidth - 8),
-            y: up ? r.top : r.bottom,
+            y: Math.max(8, top),
             up,
           })
           setOpen((v) => !v)
@@ -84,10 +87,10 @@ export function TrackMenu({
         <div
           role="menu"
           aria-label={`Options for ${cleanTitle(track.title)}`}
-          className={`fixed z-[95] max-h-[calc(100dvh-1rem)] w-56 -translate-x-full overflow-y-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl shadow-black/70 ${
-            pos?.up ? '-translate-y-full' : ''
+          className={`fixed z-[95] max-h-[calc(100dvh-1rem)] w-[min(14rem,calc(100vw-1rem))] -translate-x-full overflow-y-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl shadow-black/70 ${
+            ''
           }`}
-          style={pos ? { left: pos.x, top: pos.up ? pos.y - 6 : pos.y + 6 } : undefined}
+          style={pos ? { left: pos.x, top: pos.y } : undefined}
         >
           <button role="menuitem" className={item} onClick={() => { void player.playTrack(track, queue); setOpen(false) }}>
             <Play size={16} /> Play
@@ -229,7 +232,7 @@ export function TrackCard({ track, queue, reason }: { track: Track; queue?: Trac
             to={`/artist/${encodeURIComponent(leadArtist(track))}`}
             onMouseEnter={() => prefetchArtist(leadArtist(track))}
             onFocus={() => prefetchArtist(leadArtist(track))}
-            className="block truncate text-[13px] text-fog transition hover:text-cream"
+            className="block truncate py-1 text-[13px] text-fog transition hover:text-cream"
           >
             {creditLine(track)}
           </Link>
@@ -267,10 +270,10 @@ export function TrackRow({
   return (
     <div
       onMouseEnter={() => prefetchStream(track)}
-      className={`group flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-white/[0.04] ${isCurrent ? 'bg-cobalt/[0.14]' : ''}`}
+      className={`group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition sm:gap-3 sm:px-3 hover:bg-white/[0.04] ${isCurrent ? 'bg-cobalt/[0.14]' : ''}`}
     >
       {index != null && (
-        <span className="w-6 flex-none text-center text-[13px] font-medium text-fog">
+        <span className="hidden w-6 flex-none text-center text-[13px] font-medium text-fog sm:block">
           {isCurrent && player.playing ? <EqBars /> : index + 1}
         </span>
       )}

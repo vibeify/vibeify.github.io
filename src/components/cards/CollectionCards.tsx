@@ -69,14 +69,14 @@ export function MoodCard({ slug, title, blurb }: { slug: string; title: string; 
   return (
     <Link
       to={`/collection/${slug}`}
-      className="group relative h-[132px] overflow-hidden rounded-2xl border border-line p-5 transition hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60"
+      className="group relative h-[118px] overflow-hidden rounded-2xl border border-line p-4 transition sm:h-[132px] sm:p-5 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60"
       style={{ background: `linear-gradient(140deg, ${MOOD_TONES[slug] || '#2c3444'}, #20211f 78%)` }}
     >
       <span aria-hidden="true" className="absolute -right-5 -top-8 font-display text-[110px] italic leading-none text-cream/[0.07] transition group-hover:scale-110">
         {title.charAt(0)}
       </span>
       <span className="relative block font-display text-[21px] font-semibold leading-tight text-cream sm:text-[24px]">{title}</span>
-      <span className="relative mt-1 block text-[13px] text-silver">{blurb}</span>
+      <span className="relative mt-1 line-clamp-2 block text-[12px] leading-snug text-silver sm:text-[13px]">{blurb}</span>
       <span aria-hidden="true" className="play-fab absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-cream text-ink opacity-0 transition group-hover:opacity-100">
         <Play size={16} className="ml-0.5 fill-current" />
       </span>
