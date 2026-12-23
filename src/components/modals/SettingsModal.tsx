@@ -287,6 +287,41 @@ export function SettingsModal() {
                       )
                     })}
                   </div>
+                  <div className="mt-5 border-t border-line/70 pt-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[13px] font-bold text-cream">Lyrics sync</span>
+                      <span className="rounded-full bg-cobalt/[0.2] px-3 py-1 text-[12px] font-bold text-cream">
+                        {settings.lyricsSyncOffsetSec > 0 ? '+' : ''}
+                        {settings.lyricsSyncOffsetSec.toFixed(2).replace(/0$/, '')}s
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12px] leading-relaxed text-fog">
+                      Lyrics late lagte hain to + karo, aage hain to −. Ye sab gaano ke liye hai;
+                      ek gaane ke liye lyrics view mein − / + se adjust karo.
+                    </p>
+                    <div className="mt-3 flex items-center gap-3">
+                      <span className="text-[11px] font-bold text-fog">−2s</span>
+                      <input
+                        type="range"
+                        min={-2}
+                        max={2}
+                        step={0.25}
+                        value={settings.lyricsSyncOffsetSec}
+                        onChange={(e) => settings.setLyricsSyncOffsetSec(Number(e.target.value))}
+                        aria-label="Lyrics sync offset in seconds"
+                        className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-line accent-[#3454A1] [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-cream [&::-webkit-slider-thumb]:shadow-lg"
+                      />
+                      <span className="text-[11px] font-bold text-fog">+2s</span>
+                      {settings.lyricsSyncOffsetSec !== 0 && (
+                        <button
+                          onClick={() => settings.setLyricsSyncOffsetSec(0)}
+                          className="flex-none rounded-full border border-line px-3 py-1.5 text-[11px] font-bold text-cream/85 transition hover:border-cobalt/60 active:scale-95"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 {!installed && (
