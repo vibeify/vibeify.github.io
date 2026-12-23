@@ -43,6 +43,14 @@ export const LYRICS_FLASH_STYLES: { id: LyricsFlashStyle; label: string; hint: s
   { id: 'minimal', label: 'Minimal', hint: 'Just bright and bold' },
 ]
 
+export const LYRICS_SYNC_MIN = -3
+export const LYRICS_SYNC_MAX = 3
+/** Round to 0.25s steps and clamp — the granularity users can actually feel. */
+export const clampSync = (v: number) =>
+  Number.isFinite(v)
+    ? Math.min(LYRICS_SYNC_MAX, Math.max(LYRICS_SYNC_MIN, Math.round(v * 4) / 4))
+    : 0
+
 interface SettingsState {
   /** When the queue ends, keep playing similar songs automatically. */
   autoplaySimilar: boolean
@@ -54,11 +62,17 @@ interface SettingsState {
   lyricsFlashStyle: LyricsFlashStyle
   /** Streaming audio quality. */
   audioQuality: AudioQuality
+  /** Global lyrics timing offset in seconds (+ = lyrics shown earlier). */
+  lyricsSyncOffsetSec: number
+  /** Per-song lyrics timing offset in seconds, keyed by track id. */
+  lyricsSyncBySong: Record<string, number>
   setAutoplaySimilar: (v: boolean) => void
   setCrossfadeSec: (v: number) => void
   setSpeed: (v: number) => void
   setLyricsFlashStyle: (v: LyricsFlashStyle) => void
   setAudioQuality: (v: AudioQuality) => void
+  setLyricsSyncOffsetSec: (v: number) => void
+  setLyricsSyncForSong: (trackId: string, v: number) => void
 }
 
 export const useSettings = create<SettingsState>()(
@@ -69,11 +83,26 @@ export const useSettings = create<SettingsState>()(
       speed: 1,
       lyricsFlashStyle: 'light-sweep',
       audioQuality: 'high',
+      lyricsSyncOffsetSec: 0,
+      lyricsSyncBySong: {},
       setAutoplaySimilar: (v) => set({ autoplaySimilar: v }),
       setCrossfadeSec: (v) => set({ crossfadeSec: Math.min(8, Math.max(0, v)) }),
       setSpeed: (v) => set({ speed: v }),
       setLyricsFlashStyle: (v) => set({ lyricsFlashStyle: v }),
       setAudioQuality: (v) => set({ audioQuality: v }),
+      setLyricsSyncOffsetSec: (v) =>
+        set({ lyricsSyncOffsetSec: clampSync(v) }),
+      setLyricsSyncForSong: (trackId, v) =>
+        set((s) => {
+          const next = { ...s.lyricsSyncBySong }
+          const value = clampSync(v)
+          if (value === 0) delete next[trackId]
+          else next[trackId] = value
+          // Keep storage bounded: only the most recent 200 songs.
+          const keys = Object.keys(next)
+          if (keys.length > 200) for (const k of keys.slice(0, keys.length - 200)) delete next[k]
+          return { lyricsSyncBySong: next }
+        }),
     }),
     {
       name: 'vibeify-settings',
@@ -96,6 +125,16 @@ export const useSettings = create<SettingsState>()(
           audioQuality: AUDIO_QUALITIES.some((q) => q.id === p.audioQuality)
             ? (p.audioQuality as AudioQuality)
             : current.audioQuality,
+          lyricsSyncOffsetSec: clampSync(p.lyricsSyncOffsetSec as number),
+          lyricsSyncBySong:
+            p.lyricsSyncBySong && typeof p.lyricsSyncBySong === 'object'
+              ? Object.fromEntries(
+                  Object.entries(p.lyricsSyncBySong as Record<string, unknown>)
+                    .filter(([, v]) => Number.isFinite(v) && clampSync(v as number) !== 0)
+                    .slice(-200)
+                    .map(([k, v]) => [k, clampSync(v as number)]),
+                )
+              : {},
         }
       },
     },
