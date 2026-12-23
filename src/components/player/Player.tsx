@@ -1,20 +1,20 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  ChevronDown, Download, Gauge, Heart, ListMusic, ListPlus, Loader2, Maximize2,
-  Mic2, Moon, Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack,
+  AudioLines, ChevronDown, Download, Gauge, Heart, ListMusic, ListPlus, Loader2, Maximize2,
+  Moon, Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack,
   SkipForward, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
-import { SPEEDS, useSettings } from '../../store/settings'
+import { QUALITY_KBPS, SPEEDS, useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { cleanTitle, creditLine, fmtTime, fmtTotal } from '../../utils/format'
 import { Artwork } from '../common/Artwork'
 import { EqBars } from '../common/ui'
 import { LyricsPanel } from './LyricsPanel'
 import { useAuth } from '../../store/auth'
-import { isAdminEmail } from '../../services/admin'
+import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
 
 function useFill(value: number, max: number) {
@@ -160,6 +160,31 @@ function LikeButton({ size = 19 }: { size?: number }) {
   )
 }
 
+/** Premium pill lyrics toggle — glass when off, cobalt gradient + glow when on. */
+export function LyricsButton({ compact = false, onToggle }: { compact?: boolean; onToggle?: () => void }) {
+  const lyricsOpen = usePlayer((s) => s.lyricsOpen)
+  const setLyricsOpen = usePlayer((s) => s.setLyricsOpen)
+  const setExpanded = usePlayer((s) => s.setExpanded)
+  return (
+    <button
+      className={`lyrics-btn ${compact ? 'compact' : ''}`}
+      data-active={lyricsOpen}
+      aria-pressed={lyricsOpen}
+      aria-label={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
+      title="Lyrics"
+      onClick={() => {
+        if (onToggle) onToggle()
+        else { setLyricsOpen(!lyricsOpen); setExpanded(true) }
+      }}
+    >
+      <span className="lyrics-btn-icon">
+        <AudioLines size={compact ? 17 : 19} strokeWidth={2.3} />
+      </span>
+      Lyrics
+    </button>
+  )
+}
+
 export function PlayerBar() {
   const current = usePlayer((s) => s.current)
   const playing = usePlayer((s) => s.playing)
@@ -223,7 +248,8 @@ export function PlayerBar() {
             </div>
           </div>
 
-          <div className="hidden flex-none items-center gap-1 md:flex">
+          <div className="hidden flex-none items-center gap-2 md:flex">
+            <LyricsButton compact />
             <LikeButton />
             <VolumeControl />
             <button className="icon-btn h-11 w-11" onClick={() => setExpanded(true)} aria-label="Full screen player">
@@ -249,9 +275,11 @@ export function FullPlayer() {
   const setSpeed = usePlayer((s) => s.setSpeed)
   const startRadio = usePlayer((s) => s.startRadio)
   const speed = useSettings((s) => s.speed)
-  const isAdmin = useAuth((s) => isAdminEmail(s.user?.email))
+  const audioQuality = useSettings((s) => s.audioQuality)
+  const isAdmin = useAuth((s) => isAdminUser(s.user))
   const [sleepOpen, setSleepOpen] = useState(false)
-  const [lyricsOpen, setLyricsOpen] = useState(false)
+  const lyricsOpen = usePlayer((s) => s.lyricsOpen)
+  const setLyricsOpen = usePlayer((s) => s.setLyricsOpen)
   const [speedOpen, setSpeedOpen] = useState(false)
 
   return (
@@ -271,10 +299,11 @@ export function FullPlayer() {
             <img
               src={current.artwork}
               alt=""
-              className="pointer-events-none fixed inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl [transform:translateZ(0)]"
+              className="lyr-bg-drift pointer-events-none fixed inset-0 h-full w-full object-cover opacity-30"
             />
           )}
-          <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-ink/40 via-ink/70 to-ink" />
+          <div className="lyr-vignette pointer-events-none fixed inset-0" />
+          <div aria-hidden className="pointer-events-none fixed left-1/2 top-[16%] h-72 w-72 -translate-x-1/2 rounded-full bg-cobalt/25 blur-[110px]" />
           <div
             className={`relative z-10 mx-auto flex w-full flex-col px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-6 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-10 ${
               lyricsOpen ? 'h-[100dvh] max-h-[100dvh] max-w-6xl overflow-hidden' : 'min-h-[100dvh] max-w-2xl'
@@ -404,17 +433,8 @@ export function FullPlayer() {
               </button>
             </div>
             {/* Action row: lyrics / speed / radio */}
-            <div className="relative mt-4 flex items-center justify-center gap-1.5 sm:mt-5">
-              <button
-                className={`toggle-btn lg ${lyricsOpen ? '' : ''}`}
-                data-active={lyricsOpen}
-                aria-pressed={lyricsOpen}
-                aria-label="Lyrics"
-                title="Lyrics"
-                onClick={() => setLyricsOpen((v) => !v)}
-              >
-                <Mic2 size={21} strokeWidth={2.1} />
-              </button>
+            <div className="relative mt-4 flex items-center justify-center gap-2.5 sm:mt-5">
+              <LyricsButton onToggle={() => setLyricsOpen(!lyricsOpen)} />
               <div className="relative">
                 <button
                   className="toggle-btn lg"
@@ -466,7 +486,7 @@ export function FullPlayer() {
             </div>
             </div>
             <p className="mt-4 hidden text-center text-[11px] tracking-[0.3em] text-fog [@media(min-height:681px)]:block">
-              VIBEIFY · 320 KBPS
+              VIBEIFY · {QUALITY_KBPS[audioQuality]} KBPS
             </p>
           </div>
         </motion.div>

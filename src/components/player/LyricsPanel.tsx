@@ -20,9 +20,9 @@ import { cleanTitle } from '../../utils/format'
  *  - Prefetched lyrics render instantly from cache (no skeleton flash).
  */
 
-const LEAD = 0.06 // highlight a hair early so it feels locked to the vocal
+const LEAD = 0.08 // highlight a hair early so it feels locked to the vocal
 const HOLD_MS = 2500 // manual-scroll hold before auto-scroll resumes
-const SCROLL_MS = 740
+const ANCHOR = 0.42 // active line held at 42% height (Apple-Music style)
 
 const reducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -46,7 +46,7 @@ function buildWordTimings(lines: LyricLine[]): WordTiming[][] {
     if (!words.length) return []
     const next = lines[i + 1]?.time
     const gap = next != null ? next - line.time : 4
-    const span = Math.max(0.6, Math.min(gap, Math.max(2.2, words.length * 0.55), 9))
+    const span = Math.max(0.6, Math.min(gap - 0.18, Math.max(2.4, words.length * 0.52), 8.5))
     // sqrt length: long words held a bit longer without starving short
     // ones; punctuation adds a breath, like the singer pausing.
     const weights = words.map((w) => {
@@ -102,6 +102,8 @@ export function LyricsPanel({ track }: { track: Track }) {
   const [lyrics, setLyrics] = useState<Lyrics | null | undefined>(() => peekLyrics(track))
   const [activeIndex, setActiveIndex] = useState(-1)
   const [activeWord, setActiveWord] = useState(-1)
+  const [inGap, setInGap] = useState(false)
+  const gapRef = useRef(false)
 
   const listRef = useRef<HTMLDivElement>(null)
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -148,7 +150,7 @@ export function LyricsPanel({ track }: { track: Track }) {
       if (!box || !line) return
       const target = Math.max(
         0,
-        line.offsetTop + line.offsetHeight / 2 - box.clientHeight * 0.4,
+        line.offsetTop + line.offsetHeight / 2 - box.clientHeight * ANCHOR,
       )
       cancelScrollAnim()
       programmaticRef.current = true
@@ -169,10 +171,12 @@ export function LyricsPanel({ track }: { track: Track }) {
       const from = box.scrollTop
       const delta = target - from
       const started = performance.now()
+      // Spring-like glide: duration scales with distance (short hop = snappy,
+      // long jump = unhurried), easeOutQuint feather-soft landing.
+      const dur = Math.min(980, Math.max(560, 520 + Math.abs(delta) * 0.55))
       const step = (now: number) => {
-        const p = Math.min(1, (now - started) / SCROLL_MS)
-        // easeOutQuart — gentle start, feather-soft landing, no overshoot
-        const eased = 1 - Math.pow(1 - p, 4)
+        const p = Math.min(1, (now - started) / dur)
+        const eased = 1 - Math.pow(1 - p, 5)
         box.scrollTop = from + delta * eased
         if (p < 1) animRef.current = requestAnimationFrame(step)
         else {
@@ -190,6 +194,8 @@ export function LyricsPanel({ track }: { track: Track }) {
     if (!synced) return
     let raf = 0
     const tick = () => {
+      raf = requestAnimationFrame(tick)
+      if (document.hidden) return // no work while tab is backgrounded
       const t = engine.audio.currentTime
       const idx = activeAt(synced, t)
       if (idx !== activeRef.current) {
@@ -215,6 +221,17 @@ export function LyricsPanel({ track }: { track: Track }) {
         wordRef.current = word
         setActiveWord(word)
       }
+      // Instrumental gap: line finished (or not started) and next vocal is
+      // far away -> elegant pulsing dots instead of a stuck line.
+      const nextTime = synced[idx + 1]?.time
+      const lineEnd = idx >= 0 ? (wordTimings[idx]?.at(-1)?.end ?? synced[idx].time) : 0
+      const gapNow =
+        (idx < 0 && (synced[0]?.time ?? 0) - t > 2.2) ||
+        (idx >= 0 && nextTime != null && t > lineEnd + 0.35 && nextTime - t > 2.2)
+      if (gapNow !== gapRef.current) {
+        gapRef.current = gapNow
+        setInGap(gapNow)
+      }
       // Karaoke/underline fill: write progress vars straight on the active
       // word element — smooth sweep, zero React re-renders per frame.
       const el = nowWordRef.current
@@ -232,14 +249,13 @@ export function LyricsPanel({ track }: { track: Track }) {
         const box = listRef.current
         const line = lineRefs.current[idx]
         if (box && line && box.scrollHeight > box.clientHeight + 4) {
-          const target = line.offsetTop + line.offsetHeight / 2 - box.clientHeight * 0.4
+          const target = line.offsetTop + line.offsetHeight / 2 - box.clientHeight * ANCHOR
           if (Math.abs(box.scrollTop - target) > box.clientHeight * 0.35) {
             scrollToLine(idx, !positionedRef.current)
             positionedRef.current = true
           }
         }
       }
-      raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
@@ -350,24 +366,27 @@ export function LyricsPanel({ track }: { track: Track }) {
         {synced.map((line, i) => {
           const dist = activeIndex < 0 ? i + 1 : Math.abs(i - activeIndex)
           const isActive = i === activeIndex
-          const opacity = isActive ? 1 : dist === 1 ? 0.5 : dist === 2 ? 0.34 : 0.22
-          const blur = isActive || reducedMotion() ? 0 : Math.min(1.6, dist * 0.55)
+          const opacity = isActive ? 1 : dist === 1 ? 0.55 : dist === 2 ? 0.36 : 0.24
+          const blur = isActive || reducedMotion() ? 0 : Math.min(2, dist * 0.6)
           return (
+            <div key={`${line.time}-${i}`}>
+            {inGap && activeIndex < 0 && i === 0 && (
+              <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
+            )}
             <button
-              key={`${line.time}-${i}`}
               ref={(el) => {
                 lineRefs.current[i] = el
               }}
               onClick={() => onTapLine(line, i)}
               aria-current={isActive ? 'true' : undefined}
-              className={`block w-full origin-left rounded-xl px-3 py-2.5 text-left font-display text-[21px] font-semibold leading-[1.38] tracking-[-0.01em] transition-[opacity,transform,filter,color] duration-[440ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-[24px] md:text-[27px] ${
+              className={`block w-full origin-left rounded-xl px-3 py-3 text-left font-display text-[23px] font-semibold leading-[1.34] tracking-[-0.015em] transition-[opacity,transform,filter,color] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-[27px] md:text-[31px] ${
                 isActive ? 'text-cream' : 'text-fog hover:text-cream'
               }`}
               style={{
                 opacity,
-                transform: `scale(${isActive ? 1.02 : 0.985}) translateY(${isActive ? 0 : 2}px) translateZ(0)`,
+                transform: `scale(${isActive ? 1.025 : 0.982}) translateY(${isActive ? 0 : 3}px) translateZ(0)`,
                 filter: blur ? `blur(${blur}px)` : undefined,
-                willChange: dist <= 1 ? 'transform, opacity, filter' : undefined,
+                willChange: isActive ? 'transform, opacity, filter' : undefined,
               }}
             >
               {isActive && wordTimings[i]?.length ? (
@@ -398,6 +417,10 @@ export function LyricsPanel({ track }: { track: Track }) {
                 line.text || '♪'
               )}
             </button>
+            {inGap && isActive && (
+              <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
+            )}
+            </div>
           )
         })}
         <p className="px-3 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-fog/60">

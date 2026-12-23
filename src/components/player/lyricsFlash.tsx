@@ -25,7 +25,7 @@ interface FlashWordProps {
 }
 
 const BASE =
-  'relative inline-block origin-bottom rounded-lg transition-[opacity,transform,color,text-shadow,background-color,box-shadow] duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+  'relative inline-block origin-bottom rounded-lg transition-[opacity,transform,color,text-shadow,background-color,box-shadow,filter] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 function letters(word: string, cls: string, delayFor: (i: number) => number, dur?: number) {
   return word.split('').map((ch, i) => (
@@ -81,11 +81,11 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           style={{
             transform: 'scale(1.02)',
             backgroundImage:
-              'linear-gradient(90deg,#b3c6ee 0%,#c9d8f6 calc(var(--fill-pct,0%) * 1.4 - 30%),#ffffff calc(var(--fill-pct,0%) * 1.4 - 21%),#eef3ff calc(var(--fill-pct,0%) * 1.4 - 17%),rgba(242,240,233,0.42) calc(var(--fill-pct,0%) * 1.4 - 6%))',
+              'linear-gradient(90deg,#b3c6ee 0%,#c9d8f6 calc(var(--fill-pct,0%) * 1.4 - 34%),#e8efff calc(var(--fill-pct,0%) * 1.4 - 26%),#ffffff calc(var(--fill-pct,0%) * 1.4 - 21%),#f4f8ff calc(var(--fill-pct,0%) * 1.4 - 16%),rgba(242,240,233,0.55) calc(var(--fill-pct,0%) * 1.4 - 8%),rgba(242,240,233,0.4) calc(var(--fill-pct,0%) * 1.4 - 2%))',
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',
-            filter: 'drop-shadow(0 0 9px rgba(143,176,236,0.32))',
+            filter: 'drop-shadow(0 0 12px rgba(143,176,236,0.38))',
           }}
         >
           {word}
@@ -97,7 +97,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         <span
           ref={ref}
           onClick={onClick}
-          className={`${BASE} ${className} bg-gradient-to-r from-[#3454A1]/90 to-[#4A6FC4]/85 px-[0.18em] font-bold text-white shadow-[0_2px_14px_rgba(52,84,161,0.38)]`}
+          className={`${BASE} ${className} bg-gradient-to-br from-[#5b82d6] via-[#3454A1] to-[#2a4484] px-[0.2em] font-bold text-white shadow-[0_6px_22px_-4px_rgba(52,84,161,0.75),inset_0_1px_0_rgba(255,255,255,0.35)]`}
           style={{ transform: 'scale(1.04) translateY(-1px)' }}
         >
           {word}
@@ -113,7 +113,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           style={{
             transform: 'scale(1.02)',
             backgroundImage:
-              'linear-gradient(90deg,#ffffff 0%,#c3d4f5 calc(var(--fill-pct,0%) - 7%),rgba(195,212,245,0.55) calc(var(--fill-pct,0%) + 1%),rgba(242,240,233,0.38) calc(var(--fill-pct,0%) + 9%))',
+              'linear-gradient(90deg,#ffffff 0%,#dbe7ff calc(var(--fill-pct,0%) - 12%),#c3d4f5 calc(var(--fill-pct,0%) - 4%),rgba(195,212,245,0.6) calc(var(--fill-pct,0%) + 3%),rgba(242,240,233,0.38) calc(var(--fill-pct,0%) + 13%))',
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',
@@ -150,7 +150,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           {word}
           <span
             aria-hidden
-            className="absolute -bottom-[0.08em] left-0 h-[0.09em] w-full origin-left rounded-full bg-gradient-to-r from-[#3454A1] to-[#8fb0ec] opacity-90"
+            className="absolute -bottom-[0.08em] left-0 h-[0.09em] w-full origin-left rounded-full bg-gradient-to-r from-[#3454A1] via-[#8fb0ec] to-[#dbe7ff] opacity-95 shadow-[0_0_10px_rgba(143,176,236,0.7)]"
             style={{ transform: 'scaleX(var(--fill-num,0))' }}
           />
         </span>
