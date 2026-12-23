@@ -1,6 +1,6 @@
 import {
   Cloud, Compass, Download, Code2, Heart, Home, Keyboard, Library, ListMusic, Plus, Search,
-  Settings, ShieldCheck, Sparkles, User, WifiOff,
+  Settings, ShieldCheck, Sparkles, User, WifiOff, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -92,6 +92,10 @@ export function Layout() {
   const setSettingsOpen = useUi((s) => s.setSettingsOpen)
   const installEvent = usePwa((s) => s.installEvent)
   const promptInstall = usePwa((s) => s.promptInstall)
+  const installDismissed = usePwa((s) => s.installDismissed)
+  const dismissInstall = usePwa((s) => s.dismissInstall)
+  const pwaInstalled = usePwa((s) => s.installed)
+  const showInstallBanner = !!installEvent && !installDismissed && !pwaInstalled
   const hasPlayer = usePlayer((s) => !!s.current)
   const navigate = useNavigate()
 
@@ -452,6 +456,34 @@ export function Layout() {
         </div>
       </nav>
 
+      {showInstallBanner && (
+        <div
+          role="region"
+          aria-label="Install VIBEIFY"
+          className={`fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-cobalt/40 bg-panel/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl md:left-auto md:right-6 md:mx-0 ${
+            hasPlayer
+              ? 'bottom-[calc(9.75rem+env(safe-area-inset-bottom))] md:bottom-32'
+              : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6'
+          }`}
+        >
+          <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt text-cream">
+            <Download size={19} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-bold text-cream">Install VIBEIFY</span>
+            <span className="block truncate text-[12px] text-fog">Full-screen app, faster launch, offline shell.</span>
+          </span>
+          <button
+            onClick={() => void promptInstall()}
+            className="btn-primary flex-none rounded-full px-4 py-2.5 text-[12px] font-bold"
+          >
+            Install
+          </button>
+          <button className="icon-btn h-9 w-9 flex-none" onClick={dismissInstall} aria-label="Dismiss install prompt" title="Not now">
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <PlayerBar />
       <FullPlayer />
       <QueueDrawer />
