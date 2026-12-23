@@ -1,0 +1,657 @@
+import type { Album, Playlist, Track } from '../types'
+import { cleanTitle, dedupe, leadArtist, normTitle } from '../utils/format'
+import { searchTracks } from './api/saavn'
+
+/**
+ * VIBEIFY recommendation engine — fully client-side.
+ *
+ * The catalog API only offers /api/search + /api/stream, so taste is
+ * modelled locally (liked / recent / stats / follows / playlists),
+ * candidates come from a small set of parallel seed searches, and every
+ * candidate is scored, deduped and diversity-filtered here. Nothing is
+ * invented: every recommended track is a real search result.
+ */
+
+// ---------------------------------------------------------------- taste ---
+
+export type Language = 'hindi' | 'punjabi' | 'english' | 'bhojpuri' | 'other'
+export type Mood = 'romantic' | 'sad' | 'party' | 'chill' | 'energetic' | 'devotional' | 'nostalgic'
+
+export interface TasteInput {
+  liked: Track[]
+  recent: Track[]
+  followedArtists: string[]
+  playlists: Playlist[]
+  savedAlbums: Album[]
+  /** From listening stats: lead-artist name -> plays/seconds. */
+  artistStats: { name: string; plays: number; seconds: number }[]
+  /** From listening stats: track id -> play count. */
+  trackPlays: Record<string, number>
+}
+
+export interface TasteProfile {
+  /** Normalised artist key -> affinity weight (higher = stronger taste). */
+  artistWeights: Record<string, number>
+  /** Normalised artist key -> display name as credited. */
+  artistNames: Record<string, string>
+  topArtists: { name: string; key: string; weight: number }[]
+  languages: Record<Language, number>
+  moods: Partial<Record<Mood, number>>
+  /** Liked track ids + normalised titles (never recommend these back). */
+  likedIds: Set<string>
+  likedTitles: Set<string>
+  /** Recently played, most recent first (ids + titles). */
+  recentIds: string[]
+  recentTitles: Set<string>
+  trackPlays: Record<string, number>
+  hasHistory: boolean
+  /** Most recent meaningful seed track ("Because you listened to …"). */
+  seedTrack: Track | null
+  fingerprint: string
+}
+
+export const artistKey = (name: string) =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+const creditsOf = (t: Track): string[] =>
+  t.artist.split(',').map((p) => p.trim()).filter(Boolean).slice(0, 4)
+
+// ------------------------------------------------------- similar artists ---
+// Curated clusters of Indian/global music. Artists in one cluster are
+// treated as similar to each other (first entries = closest neighbours).
+
+const CLUSTERS: string[][] = [
+  // Hindi romantic male playback
+  ['Arijit Singh', 'Atif Aslam', 'Armaan Malik', 'Jubin Nautiyal', 'Darshan Raval', 'Vishal Mishra', 'B Praak', 'Stebin Ben', 'Ankit Tiwari', 'Mohammed Irfan', 'Akhil Sachdeva', 'Papon'],
+  // Hindi female playback
+  ['Shreya Ghoshal', 'Sunidhi Chauhan', 'Palak Muchhal', 'Tulsi Kumar', 'Asees Kaur', 'Jonita Gandhi', 'Shilpa Rao', 'Neha Kakkar', 'Alka Yagnik', 'Kavita Krishnamurthy', 'Monali Thakur'],
+  // Punjabi pop
+  ['Diljit Dosanjh', 'AP Dhillon', 'Karan Aujla', 'Shubh', 'Guru Randhawa', 'Harrdy Sandhu', 'Jass Manak', 'Parmish Verma', 'Ammy Virk', 'Mankirt Aulakh', 'Ninja', 'Jazzy B', 'Sidhu Moose Wala', 'Bohemia', 'Singga'],
+  // Desi hip-hop / rap-pop
+  ['Yo Yo Honey Singh', 'Badshah', 'Divine', 'Raftaar', 'Ikka', 'King', 'Emiway Bantai', 'MC Stan', 'Seedhe Maut', 'Kr$na', 'Fotty Seven'],
+  // Indie / acoustic Hindi
+  ['Prateek Kuhad', 'Anuv Jain', 'Aditya Rikhari', 'Zaeden', 'Ritviz', 'The Local Train', 'Ankur Tewari', 'Osho Jain', 'When Chai Met Toast', 'Arpit Bala', 'Faheem Abdullah'],
+  // Composers / music directors
+  ['A.R. Rahman', 'Pritam', 'Amit Trivedi', 'Vishal-Shekhar', 'Shankar-Ehsaan-Loy', 'Mithoon', 'Tanishk Bagchi', 'Sachet-Parampara', 'Himesh Reshammiya', 'Anirudh Ravichander', 'Jaani'],
+  // Sufi / ghazal / soulful
+  ['Nusrat Fateh Ali Khan', 'Rahat Fateh Ali Khan', 'Kailash Kher', 'Jagjit Singh', 'Pankaj Udhas', 'Ghulam Ali', 'Mehdi Hassan', 'Hariharan', 'Suresh Wadkar'],
+  // Golden era / 90s classics
+  ['Kishore Kumar', 'Mohammed Rafi', 'Lata Mangeshkar', 'Asha Bhosle', 'Mukesh', 'Kumar Sanu', 'Udit Narayan', 'Sonu Nigam', 'Abhijeet Bhattacharya', 'Manna Dey', 'S.P. Balasubrahmanyam'],
+  // English pop
+  ['Ed Sheeran', 'Justin Bieber', 'Shawn Mendes', 'Charlie Puth', 'Bruno Mars', 'Dua Lipa', 'Ariana Grande', 'Taylor Swift', 'Billie Eilish', 'The Weeknd', 'Post Malone', 'Selena Gomez'],
+  // English bands / EDM
+  ['Imagine Dragons', 'Coldplay', 'OneRepublic', 'Maroon 5', 'Alan Walker', 'Marshmello', 'The Chainsmokers', 'Avicii', 'Linkin Park'],
+  // Bhojpuri
+  ['Pawan Singh', 'Khesari Lal Yadav', 'Ritesh Pandey', 'Pramod Premi Yadav', 'Neelkamal Singh', 'Shilpi Raj', 'Antara Singh Priyanka', 'Arvind Akela Kallu'],
+  // Devotional
+  ['Anup Jalota', 'Anuradha Paudwal', 'Narendra Chanchal', 'Gulshan Kumar', 'Lakhbir Singh Lakkha'],
+]
+
+const SIMILAR = new Map<string, string[]>()
+for (const cluster of CLUSTERS) {
+  cluster.forEach((name, i) => {
+    // Neighbours first (closest in the list), then the rest of the cluster.
+    const others = cluster
+      .filter((_, j) => j !== i)
+      .sort((a, b) => Math.abs(cluster.indexOf(a) - i) - Math.abs(cluster.indexOf(b) - i))
+    SIMILAR.set(artistKey(name), others)
+  })
+}
+
+export const similarArtistsFor = (name: string): string[] => SIMILAR.get(artistKey(name)) || []
+
+const PUNJABI_ARTISTS = new Set(CLUSTERS[2].map(artistKey))
+const ENGLISH_ARTISTS = new Set([...CLUSTERS[8], ...CLUSTERS[9]].map(artistKey))
+const BHOJPURI_ARTISTS = new Set(CLUSTERS[10].map(artistKey))
+const CLASSIC_ARTISTS = new Set(CLUSTERS[7].map(artistKey))
+
+const HINDI_WORDS = /\b(dil|ishq|pyaar|pyar|mohabbat|tere|tera|meri|mera|tum|tumhi|hai|ho|na|naina|sajna|sanam|jaan|zindagi|raat|chand|baarish|aashiqui|deewana|bewafa|dard|judai|tanhai|khuda|rab|soniye|heer|ranjha|gal|kudi|mundya|nach|bhangra)\b/i
+const ENGLISH_WORDS = /\b(love|you|me|my|the|night|heart|dance|baby|forever|stay|perfect|beautiful|someone|without|never|always|fire|light|dream|young|free)\b/i
+
+export function detectLanguage(t: Track): Language {
+  const lead = artistKey(leadArtist(t))
+  if (PUNJABI_ARTISTS.has(lead)) return 'punjabi'
+  if (BHOJPURI_ARTISTS.has(lead)) return 'bhojpuri'
+  if (ENGLISH_ARTISTS.has(lead)) return 'english'
+  const text = `${cleanTitle(t.title)} ${t.artist}`
+  if (/\bpunjabi\b/i.test(text)) return 'punjabi'
+  if (/\bbhojpuri\b/i.test(text)) return 'bhojpuri'
+  const hindi = HINDI_WORDS.test(text)
+  const english = ENGLISH_WORDS.test(text)
+  if (english && !hindi) return 'english'
+  return 'hindi'
+}
+
+const MOOD_WORDS: Record<Mood, RegExp> = {
+  romantic: /\b(ishq|pyaar|pyar|mohabbat|dil|sanam|sajna|naina|aashiqui|deewana|romantic|love|heer|soniye|jaan)\b/i,
+  sad: /\b(dard|judai|tanhai|bewafa|rona|aansoo|gam|gham|adhura|toota|bichhad|sad|alone|broken)\b/i,
+  party: /\b(party|dance|nach|dj|bhangra|club|groove|swag|bottle|daaru|peg)\b/i,
+  chill: /\b(lofi|lo-fi|chill|slow|acoustic|unplugged|sukoon|raat|baarish|coffee|midnight)\b/i,
+  energetic: /\b(workout|gym|power|boss|king|attitude|motivation|zinda|josh|fire|beast)\b/i,
+  devotional: /\b(bhajan|aarti|shiv|krishna|ram|hanuman|mata|devi|bhakti|chalisa|mantra)\b/i,
+  nostalgic: /\b(90s|80s|old|classic|retro|evergreen|golden|purane)\b/i,
+}
+
+export function detectMoods(t: Track): Mood[] {
+  const text = `${cleanTitle(t.title)} ${t.artist}`
+  const moods = (Object.keys(MOOD_WORDS) as Mood[]).filter((m) => MOOD_WORDS[m].test(text))
+  if (CLASSIC_ARTISTS.has(artistKey(leadArtist(t))) && !moods.includes('nostalgic')) moods.push('nostalgic')
+  return moods
+}
+
+const MOOD_QUERY: Record<Mood, string> = {
+  romantic: 'romantic hindi songs',
+  sad: 'sad hindi songs',
+  party: 'punjabi party songs',
+  chill: 'chill lofi hindi',
+  energetic: 'energetic dance songs',
+  devotional: 'bhajan devotional songs',
+  nostalgic: '90s hindi classics',
+}
+
+const LANGUAGE_QUERY: Record<Language, string> = {
+  hindi: 'trending hindi songs',
+  punjabi: 'punjabi hits',
+  english: 'english hits',
+  bhojpuri: 'bhojpuri hits songs',
+  other: 'trending hindi songs',
+}
+
+// ------------------------------------------------------------ profile ---
+
+export function buildTasteProfile(input: TasteInput): TasteProfile {
+  const weights: Record<string, number> = {}
+  const names: Record<string, string> = {}
+  const languages: Record<Language, number> = { hindi: 0, punjabi: 0, english: 0, bhojpuri: 0, other: 0 }
+  const moods: Partial<Record<Mood, number>> = {}
+
+  const addArtist = (name: string, w: number) => {
+    const key = artistKey(name)
+    if (!key || key.length < 3) return
+    weights[key] = (weights[key] || 0) + w
+    if (!names[key]) names[key] = name
+  }
+  const addTrack = (t: Track, w: number) => {
+    creditsOf(t).forEach((c, i) => addArtist(c, i === 0 ? w : w * 0.45))
+    languages[detectLanguage(t)] += w
+    for (const m of detectMoods(t)) moods[m] = (moods[m] || 0) + w * 0.6
+  }
+
+  input.liked.forEach((t) => addTrack(t, 3))
+  input.recent.forEach((t, i) => addTrack(t, 2.6 * Math.pow(0.93, i)))
+  input.followedArtists.forEach((name) => addArtist(name, 4))
+  input.savedAlbums.forEach((a) => addArtist(a.artist, 2))
+  // Playlists: real taste, but capped per artist so one big playlist
+  // cannot drown out likes/recent.
+  const playlistPerArtist: Record<string, number> = {}
+  for (const p of input.playlists) {
+    for (const t of p.tracks) {
+      const lead = artistKey(leadArtist(t))
+      if ((playlistPerArtist[lead] || 0) >= 4) continue
+      playlistPerArtist[lead] = (playlistPerArtist[lead] || 0) + 1
+      addTrack(t, 1.1)
+    }
+  }
+  for (const s of input.artistStats) {
+    addArtist(s.name, Math.min(8, 1.6 * Math.log1p(s.plays) + s.seconds / 900))
+  }
+
+  const topArtists = Object.entries(weights)
+    .map(([key, weight]) => ({ key, weight, name: names[key] || key }))
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 12)
+
+  const hasHistory =
+    input.liked.length + input.recent.length + input.followedArtists.length > 0 ||
+    input.artistStats.some((s) => s.plays > 0)
+
+  const seedTrack = input.recent[0] || input.liked[0] || null
+  const fingerprint = [
+    topArtists.slice(0, 5).map((a) => a.key).join('|'),
+    input.liked.length,
+    input.recent[0]?.id || '',
+    input.followedArtists.length,
+  ].join('::')
+
+  return {
+    artistWeights: weights,
+    artistNames: names,
+    topArtists,
+    languages,
+    moods,
+    likedIds: new Set(input.liked.map((t) => t.id)),
+    likedTitles: new Set(input.liked.map((t) => normTitle(t.title))),
+    recentIds: input.recent.map((t) => t.id),
+    recentTitles: new Set(input.recent.slice(0, 12).map((t) => normTitle(t.title))),
+    trackPlays: input.trackPlays,
+    hasHistory,
+    seedTrack,
+    fingerprint,
+  }
+}
+
+// ------------------------------------------------------------ scoring ---
+
+export interface RecoTrack {
+  track: Track
+  score: number
+  reason: string
+  /** 'taste' = from the user's own artists; 'explore' = new/trending. */
+  kind: 'taste' | 'explore'
+}
+
+interface Candidate {
+  track: Track
+  /** Best (lowest) position across source pools — popularity proxy. */
+  bestPos: number
+  /** How many pools surfaced it — cross-pool popularity proxy. */
+  pools: number
+  source: string
+}
+
+const JUNK_TITLE = /\b(cover|karaoke|instrumental version|ringtone|status|whatsapp|slowed|sped up|bass boosted|8d audio|nightcore|reverb version|trending version|lofi version|remix)\b/i
+const FRESH_TITLE = /\b(202[56]|new song|latest)\b/i
+
+export function scoreCandidate(
+  c: Candidate,
+  profile: TasteProfile,
+  opts: { seedArtistKey?: string; excludeTitles?: Set<string> } = {},
+): RecoTrack | null {
+  const t = c.track
+  const titleKey = normTitle(t.title)
+  if (!titleKey) return null
+  // Hard filters: short clips, already liked, explicitly excluded.
+  if (t.duration > 0 && t.duration < 100) return null
+  if (profile.likedIds.has(t.id) || profile.likedTitles.has(titleKey)) return null
+  if (opts.excludeTitles?.has(titleKey)) return null
+
+  const credits = creditsOf(t)
+  const leadKey = artistKey(leadArtist(t))
+  const maxWeight = profile.topArtists[0]?.weight || 1
+  let score = 0
+  let reason = ''
+  let kind: 'taste' | 'explore' = 'explore'
+
+  // Artist affinity (lead credit full, featured credits partial).
+  let affinity = 0
+  let affinityName = ''
+  credits.forEach((name, i) => {
+    const w = (profile.artistWeights[artistKey(name)] || 0) / maxWeight
+    const v = i === 0 ? w : w * 0.5
+    if (v > affinity) {
+      affinity = v
+      affinityName = name
+    }
+  })
+  if (affinity > 0.04) {
+    score += affinity * 46
+    kind = 'taste'
+    reason = `Because you like ${affinityName}`
+  }
+
+  // Similar to a top artist (but not already a favourite) = exploration.
+  if (!reason && profile.hasHistory) {
+    for (const top of profile.topArtists.slice(0, 4)) {
+      if (similarArtistsFor(top.name).some((s) => artistKey(s) === leadKey)) {
+        score += 20
+        reason = `Similar to ${top.name}`
+        break
+      }
+    }
+  }
+
+  // Seed similarity (radio / "because you listened").
+  if (opts.seedArtistKey) {
+    if (leadKey === opts.seedArtistKey) score += 26
+    else if (similarArtistsFor(profile.artistNames[opts.seedArtistKey] || opts.seedArtistKey)
+      .some((s) => artistKey(s) === leadKey)) score += 16
+  }
+
+  // Language + mood fit.
+  const lang = detectLanguage(t)
+  const totalLang = Object.values(profile.languages).reduce((a, b) => a + b, 0) || 1
+  score += (profile.languages[lang] / totalLang) * 14
+  const trackMoods = detectMoods(t)
+  const topMood = (Object.entries(profile.moods) as [Mood, number][])
+    .sort((a, b) => b[1] - a[1])[0]?.[0]
+  if (topMood && trackMoods.includes(topMood)) {
+    score += 7
+    if (!reason) reason = `Your ${topMood} vibe`
+  }
+
+  // Popularity proxy: early position + surfaced by several pools.
+  score += Math.max(0, 12 - c.bestPos * 0.7) + Math.min(8, (c.pools - 1) * 3)
+  // Freshness.
+  if (FRESH_TITLE.test(t.title)) score += 4
+  if (c.source === 'trending' || c.source === 'new') score += 5
+
+  // Penalties: heard a lot already, junk variants, no artwork.
+  const plays = profile.trackPlays[t.id] || 0
+  if (plays >= 5) score -= 22
+  else if (plays >= 3) score -= 12
+  else if (plays >= 1) score -= 5
+  if (profile.recentTitles.has(titleKey)) score -= 26
+  if (JUNK_TITLE.test(cleanTitle(t.title))) score -= 18
+  if (!t.artwork) score -= 4
+
+  if (!reason) reason = c.source === 'trending' ? 'Trending now' : 'New for you'
+  return { track: t, score, reason, kind }
+}
+
+/** Greedy diversity pick: artist caps + 70% taste / 30% exploration. */
+export function selectDiverse(
+  scored: RecoTrack[],
+  count: number,
+  opts: { maxPerArtist?: number; exploreRatio?: number; usedTitles?: Set<string> } = {},
+): RecoTrack[] {
+  const maxPerArtist = opts.maxPerArtist ?? 2
+  const exploreTarget = Math.round(count * (opts.exploreRatio ?? 0.3))
+  const sorted = [...scored].sort((a, b) => b.score - a.score)
+  const picked: RecoTrack[] = []
+  const perArtist: Record<string, number> = {}
+  const seenTitles = new Set<string>(opts.usedTitles || [])
+  let explorePicked = 0
+
+  const tryPick = (r: RecoTrack, respectMix: boolean): boolean => {
+    const titleKey = normTitle(r.track.title)
+    if (seenTitles.has(titleKey)) return false
+    const lead = artistKey(leadArtist(r.track))
+    if ((perArtist[lead] || 0) >= maxPerArtist) return false
+    if (respectMix) {
+      if (r.kind === 'explore' && explorePicked >= exploreTarget) return false
+      if (r.kind === 'taste' && picked.length - explorePicked >= count - exploreTarget) return false
+    }
+    picked.push(r)
+    seenTitles.add(titleKey)
+    perArtist[lead] = (perArtist[lead] || 0) + 1
+    if (r.kind === 'explore') explorePicked++
+    return true
+  }
+
+  for (const r of sorted) {
+    if (picked.length >= count) break
+    tryPick(r, true)
+  }
+  // Fill any gaps (e.g. not enough exploration candidates) ignoring mix.
+  for (const r of sorted) {
+    if (picked.length >= count) break
+    if (!picked.includes(r)) tryPick(r, false)
+  }
+  // Last resort: relax the artist cap so rows never come back thin.
+  for (const r of sorted) {
+    if (picked.length >= count) break
+    const titleKey = normTitle(r.track.title)
+    if (seenTitles.has(titleKey) || picked.includes(r)) continue
+    picked.push(r)
+    seenTitles.add(titleKey)
+  }
+  return interleaveArtists(picked)
+}
+
+/** Reorder so the same lead artist never plays back-to-back if avoidable. */
+function interleaveArtists(list: RecoTrack[]): RecoTrack[] {
+  const out: RecoTrack[] = []
+  const rest = [...list]
+  while (rest.length) {
+    const prevLead = out.length ? artistKey(leadArtist(out[out.length - 1].track)) : ''
+    let idx = rest.findIndex((r) => artistKey(leadArtist(r.track)) !== prevLead)
+    if (idx < 0) idx = 0
+    out.push(rest.splice(idx, 1)[0])
+  }
+  return out
+}
+
+// ------------------------------------------------------------- fetching ---
+
+const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+  Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))])
+
+interface Pool {
+  source: string
+  tracks: Track[]
+}
+
+/** Limited parallel seed searches; a slow pool never blocks the rest. */
+async function fetchPools(queries: { q: string; source: string }[]): Promise<Pool[]> {
+  const seen = new Set<string>()
+  const unique = queries.filter(({ q }) => {
+    const k = q.toLowerCase()
+    if (!q.trim() || seen.has(k)) return false
+    seen.add(k)
+    return true
+  }).slice(0, 9)
+  const results = await Promise.all(
+    unique.map(async ({ q, source }) => ({
+      source,
+      tracks: await withTimeout(searchTracks(q), 6500, [] as Track[]),
+    })),
+  )
+  return results.filter((p) => p.tracks.length)
+}
+
+function toCandidates(pools: Pool[]): Candidate[] {
+  const map = new Map<string, Candidate>()
+  for (const pool of pools) {
+    pool.tracks.forEach((track, pos) => {
+      const key = normTitle(track.title)
+      if (!key) return
+      const existing = map.get(key)
+      if (existing) {
+        existing.pools++
+        existing.bestPos = Math.min(existing.bestPos, pos)
+        // Keep the fuller-length / artwork-bearing copy.
+        if ((track.duration >= 100 && existing.track.duration < 100) ||
+            (!existing.track.artwork && track.artwork)) existing.track = track
+      } else {
+        map.set(key, { track, bestPos: pos, pools: 1, source: pool.source })
+      }
+    })
+  }
+  return [...map.values()]
+}
+
+const scoreAll = (
+  pools: Pool[],
+  profile: TasteProfile,
+  opts: { seedArtistKey?: string; excludeTitles?: Set<string> } = {},
+): RecoTrack[] =>
+  toCandidates(pools)
+    .map((c) => scoreCandidate(c, profile, opts))
+    .filter((r): r is RecoTrack => r !== null)
+
+// Deterministic RNG so the Daily Mix is stable within a day.
+function seededRng(seedText: string) {
+  let h = 2166136261
+  for (let i = 0; i < seedText.length; i++) {
+    h ^= seedText.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507)
+    h = Math.imul(h ^ (h >>> 13), 3266489909)
+    return ((h ^= h >>> 16) >>> 0) / 4294967296
+  }
+}
+
+const dayKey = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// --------------------------------------------------------------- bundle ---
+
+export interface RecoBundle {
+  personalized: boolean
+  madeForYou: RecoTrack[]
+  becauseYouListened: { seed: Track; tracks: RecoTrack[] } | null
+  moreLikeFavourites: RecoTrack[]
+  dailyMix: RecoTrack[]
+  dailyLabel: string
+  topArtistName: string | null
+}
+
+let bundleCache: { key: string; at: number; bundle: RecoBundle } | null = null
+let bundleInflight: { key: string; promise: Promise<RecoBundle> } | null = null
+const BUNDLE_TTL = 10 * 60 * 1000
+
+/** Cached bundle for instant revisit; stale entries refresh in background. */
+export function getCachedBundle(profile: TasteProfile): RecoBundle | null {
+  if (!bundleCache) return null
+  const key = `${profile.fingerprint}::${dayKey()}`
+  return bundleCache.key === key ? bundleCache.bundle : null
+}
+
+export function fetchRecommendations(profile: TasteProfile): Promise<RecoBundle> {
+  const key = `${profile.fingerprint}::${dayKey()}`
+  if (bundleCache?.key === key && Date.now() - bundleCache.at < BUNDLE_TTL) {
+    return Promise.resolve(bundleCache.bundle)
+  }
+  if (bundleInflight?.key === key) return bundleInflight.promise
+  const promise = buildBundle(profile)
+    .then((bundle) => {
+      bundleCache = { key, at: Date.now(), bundle }
+      return bundle
+    })
+    .finally(() => {
+      if (bundleInflight?.key === key) bundleInflight = null
+    })
+  bundleInflight = { key, promise }
+  return promise
+}
+
+async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
+  const top = profile.topArtists
+  const topLang = (Object.entries(profile.languages) as [Language, number][])
+    .sort((a, b) => b[1] - a[1])[0]?.[0] || 'hindi'
+  const topMood = (Object.entries(profile.moods) as [Mood, number][])
+    .sort((a, b) => b[1] - a[1])[0]?.[0]
+
+  const queries: { q: string; source: string }[] = []
+  if (profile.hasHistory && top.length) {
+    queries.push({ q: top[0].name, source: 'taste' })
+    if (top[1]) queries.push({ q: `best of ${top[1].name}`, source: 'taste' })
+    if (top[2]) queries.push({ q: top[2].name, source: 'taste' })
+    // Similar artists of the top two = exploration seeds.
+    const sims = [
+      ...similarArtistsFor(top[0].name).slice(0, 2),
+      ...(top[1] ? similarArtistsFor(top[1].name).slice(0, 1) : []),
+    ]
+    sims.forEach((name) => queries.push({ q: name, source: 'similar' }))
+    if (topMood) queries.push({ q: MOOD_QUERY[topMood], source: 'mood' })
+    queries.push({ q: LANGUAGE_QUERY[topLang], source: 'trending' })
+    queries.push({ q: 'new hindi songs 2026', source: 'new' })
+  } else {
+    // Guest / no history: smart trending mix across the big lanes.
+    queries.push(
+      { q: 'trending hindi songs', source: 'trending' },
+      { q: 'punjabi hits', source: 'trending' },
+      { q: 'romantic hindi songs', source: 'mood' },
+      { q: 'new hindi songs 2026', source: 'new' },
+      { q: 'bollywood hits', source: 'trending' },
+      { q: 'arijit singh', source: 'taste' },
+    )
+  }
+
+  const pools = await fetchPools(queries)
+  const scored = scoreAll(pools, profile)
+  const used = new Set<string>()
+  const take = (list: RecoTrack[], n: number, maxPerArtist = 2) => {
+    const picked = selectDiverse(list, n, { maxPerArtist, usedTitles: used })
+    picked.forEach((r) => used.add(normTitle(r.track.title)))
+    return picked
+  }
+
+  const madeForYou = take(scored, 14)
+
+  // "Because you listened to X" — seed artist + similar, fresh titles.
+  let becauseYouListened: RecoBundle['becauseYouListened'] = null
+  if (profile.seedTrack) {
+    const seed = profile.seedTrack
+    const seedKey = artistKey(leadArtist(seed))
+    const seedScored = scoreAll(pools, profile, {
+      seedArtistKey: seedKey,
+      excludeTitles: new Set([normTitle(seed.title)]),
+    }).map((r) => ({
+      ...r,
+      reason: `Because you listened to ${cleanTitle(seed.title)}`,
+    }))
+    const tracks = take(seedScored, 12)
+    if (tracks.length >= 4) becauseYouListened = { seed, tracks }
+  }
+
+  // "More like your favourites" — similar-artist leaning exploration.
+  const favScored = scored
+    .filter((r) => r.reason.startsWith('Similar to') || r.kind === 'explore')
+    .map((r) => ({ ...r, score: r.score + (r.reason.startsWith('Similar to') ? 10 : 0) }))
+  const moreLikeFavourites = profile.hasHistory ? take(favScored, 12) : []
+
+  // Daily Mix — seeded by date + taste so it refreshes daily, stable today.
+  const rng = seededRng(`${dayKey()}::${profile.fingerprint}`)
+  const dailyScored = scored.map((r) => ({ ...r, score: r.score + rng() * 18 }))
+  const dailyMix = selectDiverse(dailyScored, 20, { maxPerArtist: 3 })
+  const dailyArtists = [...new Set(dailyMix.map((r) => leadArtist(r.track)))].slice(0, 3)
+  const dailyLabel = dailyArtists.length
+    ? `${dailyArtists.join(', ')} & more, picked for your taste`
+    : 'A fresh mix for today'
+
+  return {
+    personalized: profile.hasHistory,
+    madeForYou,
+    becauseYouListened,
+    moreLikeFavourites,
+    dailyMix,
+    dailyLabel,
+    topArtistName: top[0]?.name || null,
+  }
+}
+
+// ---------------------------------------------------------------- radio ---
+
+/**
+ * Radio / autoplay-next: similar to the seed track AND the user's taste,
+ * instead of a plain artist search. Used by services/radio.ts.
+ */
+export async function recommendForSeed(
+  seed: Track,
+  profile: TasteProfile,
+  exclude: Track[] = [],
+  count = 20,
+): Promise<Track[]> {
+  const artist = leadArtist(seed)
+  const sims = similarArtistsFor(artist).slice(0, 3)
+  const lang = detectLanguage(seed)
+  const mood = detectMoods(seed)[0]
+  const queries = [
+    { q: artist, source: 'taste' },
+    ...sims.map((name) => ({ q: name, source: 'similar' })),
+    ...(mood ? [{ q: MOOD_QUERY[mood], source: 'mood' }] : [{ q: LANGUAGE_QUERY[lang], source: 'trending' }]),
+    ...(profile.topArtists[0] && artistKey(profile.topArtists[0].name) !== artistKey(artist)
+      ? [{ q: profile.topArtists[0].name, source: 'taste' }]
+      : []),
+  ]
+  const pools = await fetchPools(queries)
+  const excludeTitles = new Set([seed, ...exclude].map((t) => normTitle(t.title)))
+  const scored = scoreAll(pools, profile, {
+    seedArtistKey: artistKey(artist),
+    excludeTitles,
+  })
+  const picked = selectDiverse(scored, count, { maxPerArtist: 3, exploreRatio: 0.35 })
+  return dedupe(picked.map((r) => r.track)).slice(0, count)
+}
+
+export async function recommendForArtist(
+  name: string,
+  profile: TasteProfile,
+  count = 25,
+): Promise<Track[]> {
+  const sims = similarArtistsFor(name).slice(0, 3)
+  const pools = await fetchPools([
+    { q: name, source: 'taste' },
+    { q: `best of ${name}`, source: 'taste' },
+    ...sims.map((s) => ({ q: s, source: 'similar' })),
+  ])
+  const scored = scoreAll(pools, profile, { seedArtistKey: artistKey(name) })
+  // Artist radio stays artist-led: boost the seed artist's own tracks.
+  const boosted = scored.map((r) =>
+    artistKey(leadArtist(r.track)) === artistKey(name) ? { ...r, score: r.score + 14 } : r,
+  )
+  return selectDiverse(boosted, count, { maxPerArtist: 6, exploreRatio: 0.3 }).map((r) => r.track)
+}
