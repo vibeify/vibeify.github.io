@@ -38,27 +38,23 @@ export function useRecommendations() {
     [liked, recent, followedArtists, playlists, savedAlbums, byArtist, byTrack],
   )
 
-  const [bundle, setBundle] = useState<RecoBundle | null>(() => getCachedBundle(profile))
-  const [loading, setLoading] = useState(!bundle)
+  const fingerprint = profile.fingerprint
+  const [fetched, setFetched] = useState<{ fingerprint: string; bundle: RecoBundle } | null>(
+    null,
+  )
+  const [settledFingerprint, setSettledFingerprint] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
-    const cached = getCachedBundle(profile)
-    if (cached) {
-      setBundle(cached)
-      setLoading(false)
-    } else {
-      setLoading(true)
-    }
     fetchRecommendations(profile)
       .then((b) => {
-        if (alive) setBundle(b)
+        if (alive) setFetched({ fingerprint, bundle: b })
       })
       .catch(() => {
         /* sections simply stay hidden; trending rows still carry Home */
       })
       .finally(() => {
-        if (alive) setLoading(false)
+        if (alive) setSettledFingerprint(fingerprint)
       })
     return () => {
       alive = false
@@ -66,7 +62,13 @@ export function useRecommendations() {
     // Fingerprint is the real dependency: profile object identity changes
     // on every stats tick, the fingerprint only when taste meaningfully does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile.fingerprint])
+  }, [fingerprint])
 
+  // Session cache renders instantly; fetched bundle only counts for the
+  // fingerprint it was fetched for (no stale personalization flash).
+  const bundle =
+    getCachedBundle(profile) ??
+    (fetched?.fingerprint === fingerprint ? fetched.bundle : null)
+  const loading = !bundle && settledFingerprint !== fingerprint
   return { bundle, loading, profile }
 }

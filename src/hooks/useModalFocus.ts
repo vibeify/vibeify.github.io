@@ -11,7 +11,9 @@ const FOCUSABLE =
 export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () => void) {
   const ref = useRef<T>(null)
   const closeRef = useRef(onClose)
-  closeRef.current = onClose
+  useEffect(() => {
+    closeRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     if (!open) return
@@ -45,7 +47,7 @@ export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () 
     document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('keydown', onKey, true)
-      opener?.focus?.({ preventScroll: true })
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
   }, [open])
 

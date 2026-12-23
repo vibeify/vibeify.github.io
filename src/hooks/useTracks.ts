@@ -1,29 +1,54 @@
 import { useEffect, useState } from 'react'
 import type { Track } from '../types'
-import { searchRich } from '../services/api/saavn'
+import { friendlyApiError, isAbortError, searchRich } from '../services/api/saavn'
+
+interface TracksState {
+  key: string
+  tracks: Track[]
+  loading: boolean
+  error: string | null
+}
 
 export function useTracks(query: string, min = 14) {
-  const [tracks, setTracks] = useState<Track[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
+  const key = `${query}|${min}|${nonce}`
+  const [state, setState] = useState<TracksState>({
+    key,
+    tracks: [],
+    loading: true,
+    error: null,
+  })
 
   useEffect(() => {
     const ctrl = new AbortController()
-    setLoading(true)
-    setError(null)
     searchRich(query, min, ctrl.signal)
       .then((t) => {
-        if (!ctrl.signal.aborted) setTracks(t)
+        if (!ctrl.signal.aborted) {
+          setState({ key, tracks: t, loading: false, error: null })
+        }
       })
       .catch((e) => {
-        if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : 'Failed to load')
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false)
+        // Aborts (navigation/new query) are not errors — never show them.
+        if (!ctrl.signal.aborted && !isAbortError(e)) {
+          setState((prev) => ({
+            key,
+            tracks: prev.key === key ? prev.tracks : [],
+            loading: false,
+            error: friendlyApiError(e),
+          }))
+        }
       })
     return () => ctrl.abort()
-  }, [query, min, nonce])
+  }, [query, min, nonce, key])
 
-  return { tracks, loading, error, retry: () => setNonce((n) => n + 1) }
+  // Derive loading from key mismatch instead of setState-in-effect:
+  // a new query is "loading" until its own request settles.
+  const current =
+    state.key === key ? state : { key, tracks: state.tracks, loading: true, error: null }
+  return {
+    tracks: current.tracks,
+    loading: current.loading,
+    error: current.error,
+    retry: () => setNonce((n) => n + 1),
+  }
 }
