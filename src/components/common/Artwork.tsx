@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { hiResArtwork } from '../../utils/format'
 
 /**
@@ -18,12 +18,17 @@ export function Artwork({
   className?: string
   eager?: boolean
 }) {
-  const [loaded, setLoaded] = useState(false)
-  const [failed, setFailed] = useState(0) // 0 = hi-res, 1 = original, 2 = give up
-  useEffect(() => {
-    setLoaded(false)
-    setFailed(0)
-  }, [src])
+  // State is tagged with its src: a new src derives fresh defaults
+  // during render instead of resetting via an effect.
+  const [state, setState] = useState({ src, loaded: false, failed: 0 })
+  const loaded = state.src === src ? state.loaded : false
+  const failed = state.src === src ? state.failed : 0 // 0 hi-res, 1 original, 2 give up
+  const setLoaded = (v: boolean) =>
+    setState((prev) =>
+      prev.src === src && prev.loaded === v ? prev : { src, loaded: v, failed },
+    )
+  const setFailed = (fn: (f: number) => number) =>
+    setState({ src, loaded: false, failed: fn(failed) })
   if (!src || failed >= 2) return null
   const hiRes = hiResArtwork(src)
   const current = failed === 0 ? hiRes : src
@@ -33,6 +38,7 @@ export function Artwork({
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
+      referrerPolicy="no-referrer"
       fetchPriority={eager ? 'high' : 'low'}
       ref={(el) => {
         if (el?.complete && el.naturalWidth > 0) setLoaded(true)

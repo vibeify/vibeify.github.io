@@ -46,6 +46,8 @@ export function ArtistAvatar({ name, className = '', imgClassName = '' }: Artist
           src={src}
           alt=""
           loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
           draggable={false}
           onLoad={() => setLoadedSrc(src)}
           onError={() => setFailedSrc(src)}

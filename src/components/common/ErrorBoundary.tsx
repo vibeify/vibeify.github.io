@@ -17,9 +17,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     return { failed: true }
   }
 
-  componentDidCatch(error: unknown) {
-    // Keep the console useful for debugging; never surface raw errors in UI.
-    console.error('[VIBEIFY] render error', error)
+  componentDidCatch() {
+    // Never log/surface the raw error — it can embed user data or
+    // internal paths. The recovery UI below is all anyone sees.
   }
 
   render() {
