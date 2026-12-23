@@ -119,8 +119,9 @@ export function LyricsPanel({ track }: { track: Track }) {
   useEffect(() => {
     offsetRef.current = offset
   }, [offset])
-  // Reduced motion: calm bright-bold only, no flash effects.
-  const effectiveStyle = reducedMotion() ? 'minimal' : flashStyle
+  // The style Krishna explicitly picked in Settings always wins. Forcing
+  // 'minimal' under OS reduced-motion made every choice look identical.
+  const effectiveStyle = flashStyle
   // Instant first paint when lyrics were prefetched.
   const [fetched, setFetched] = useState<{ id: string; lyrics: Lyrics | null } | null>(null)
   // Prefetched lyrics render instantly (derived); fetched state is tagged
@@ -442,7 +443,7 @@ export function LyricsPanel({ track }: { track: Track }) {
                   const state = k === activeWord ? 'now' : k < activeWord ? 'sung' : 'next'
                   return (
                     <FlashWord
-                      key={`${k}-${effectiveStyle}`}
+                      key={`${k}-${effectiveStyle}-${state === 'now' ? 'now' : 'idle'}`}
                       ref={
                         state === 'now'
                           ? (el) => {

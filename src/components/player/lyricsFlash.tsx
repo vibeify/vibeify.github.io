@@ -27,8 +27,18 @@ interface FlashWordProps {
 const BASE =
   'relative inline-block origin-bottom rounded-lg transition-[opacity,transform,color,text-shadow,background-color,box-shadow,filter] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
 
+/** Grapheme clusters, so Devanagari conjuncts/matras never split apart. */
+function graphemes(word: string): string[] {
+  try {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    return [...seg.segment(word)].map((s) => s.segment)
+  } catch {
+    return Array.from(word)
+  }
+}
+
 function letters(word: string, cls: string, delayFor: (i: number) => number, dur?: number) {
-  return word.split('').map((ch, i) => (
+  return graphemes(word).map((ch, i) => (
     <span
       key={i}
       className={`inline-block ${cls}`}
@@ -99,8 +109,12 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         <span
           ref={ref}
           onClick={onClick}
-          className={`${BASE} ${className} bg-gradient-to-br from-[#5b82d6] via-[#3454A1] to-[#2a4484] px-[0.2em] font-bold text-white shadow-[0_6px_22px_-4px_rgba(52,84,161,0.75),inset_0_1px_0_rgba(255,255,255,0.35)]`}
-          style={{ transform: 'scale(1.04) translateY(-1px)' }}
+          className={`${BASE} ${className} px-[0.22em] py-[0.02em] font-bold text-white`}
+          style={{
+            transform: 'scale(1.06) translateY(-1px)',
+            background: 'linear-gradient(145deg, var(--color-cobalt-bright), var(--color-cobalt) 55%, var(--accent-deep, #2a4484))',
+            boxShadow: '0 8px 26px -4px var(--color-cobalt), inset 0 1px 0 rgba(255,255,255,0.4)',
+          }}
         >
           {word}
         </span>
@@ -115,7 +129,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           style={{
             transform: 'scale(1.02)',
             backgroundImage:
-              'linear-gradient(90deg,#ffffff 0%,#dbe7ff calc(var(--fill-pct,0%) - 12%),#c3d4f5 calc(var(--fill-pct,0%) - 4%),rgba(195,212,245,0.6) calc(var(--fill-pct,0%) + 3%),rgba(242,240,233,0.38) calc(var(--fill-pct,0%) + 13%))',
+              'linear-gradient(90deg,var(--color-cobalt-bright) 0%,var(--color-cobalt-bright) calc(var(--fill-pct,0%) - 2%),#ffffff var(--fill-pct,0%),rgba(242,240,233,0.32) calc(var(--fill-pct,0%) + 2%))',
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',
@@ -152,8 +166,12 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           {word}
           <span
             aria-hidden
-            className="absolute -bottom-[0.08em] left-0 h-[0.09em] w-full origin-left rounded-full bg-gradient-to-r from-[#3454A1] via-[#8fb0ec] to-[#dbe7ff] opacity-95 shadow-[0_0_10px_rgba(143,176,236,0.7)]"
-            style={{ transform: 'scaleX(var(--fill-num,0))' }}
+            className="absolute -bottom-[0.06em] left-0 h-[0.13em] w-full origin-left rounded-full opacity-100"
+            style={{
+              transform: 'scaleX(var(--fill-num,0))',
+              background: 'linear-gradient(90deg, var(--color-cobalt), var(--color-cobalt-bright))',
+              boxShadow: '0 0 14px var(--color-cobalt-bright)',
+            }}
           />
         </span>
       )
