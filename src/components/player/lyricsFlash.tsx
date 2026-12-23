@@ -57,7 +57,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         className={`${BASE} ${className} ${
           sung
             ? style === 'light-sweep' || style === 'karaoke' || style === 'letter'
-              ? 'text-[#b3c6ee]'
+              ? 'text-[#d7e3fa]'
               : 'text-cream/85'
             : 'text-cream/40'
         }`}
@@ -79,15 +79,15 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           onClick={onClick}
           className={`${BASE} ${className} lyr-sweep font-bold ${preview ? 'lyr-fill-loop' : ''}`}
           style={{
-            transform: 'scale(1.015)',
+            transform: 'scale(1.008)',
             // Silky thin light: a narrow bright core with feathered edges,
             // sung part settles to soft cream-blue, upcoming stays dim.
             backgroundImage:
-              'linear-gradient(90deg,#c7d6f4 0%,#d9e4f9 calc(var(--fill-pct,0%) * 1.3 - 24%),#ffffff calc(var(--fill-pct,0%) * 1.3 - 17%),#eef3ff calc(var(--fill-pct,0%) * 1.3 - 11%),rgba(242,240,233,0.5) calc(var(--fill-pct,0%) * 1.3 - 4%),rgba(242,240,233,0.36) calc(var(--fill-pct,0%) * 1.3 + 2%))',
+              'linear-gradient(90deg,#dbe7ff 0%,#eaf1ff calc(var(--fill-pct,0%) * 1.3 - 22%),#ffffff calc(var(--fill-pct,0%) * 1.3 - 16%),#f4f8ff calc(var(--fill-pct,0%) * 1.3 - 10%),rgba(255,255,255,0.42) calc(var(--fill-pct,0%) * 1.3 - 3%),rgba(255,255,255,0.3) calc(var(--fill-pct,0%) * 1.3 + 3%))',
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',
-            filter: 'drop-shadow(0 0 7px rgba(143,176,236,0.3))',
+            filter: 'drop-shadow(0 0 10px rgba(143,176,236,0.34))',
           }}
         >
           {word}
@@ -225,7 +225,7 @@ export function FlashPreview({ style }: { style: LyricsFlashStyle }) {
     return () => clearInterval(id)
   }, [])
   return (
-    <span className="font-display text-[21px] font-semibold leading-none" aria-hidden>
+    <span className="text-[22px] font-extrabold leading-none tracking-[-0.02em]" aria-hidden>
       <FlashWord
         key={cycle}
         word="Vibeify"

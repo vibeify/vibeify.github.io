@@ -362,15 +362,15 @@ export function LyricsPanel({ track }: { track: Track }) {
   /* ---------- states (fixed height: player controls never shift) ---------- */
   if (lyrics === undefined) {
     return (
-      <div className="flex h-full min-h-0 flex-1 flex-col justify-center gap-4 px-4" aria-label="Loading lyrics">
+      <div className="flex h-full min-h-0 flex-1 flex-col justify-center gap-5" aria-label="Loading lyrics">
         {[72, 88, 60, 80, 52].map((w, i) => (
           <div
             key={i}
-            className="h-6 animate-pulse rounded-full bg-white/[0.07]"
-            style={{ width: `${w}%`, animationDelay: `${i * 120}ms` }}
+            className="h-8 animate-pulse rounded-full bg-white/[0.08] sm:h-10"
+            style={{ width: `${w}%`, animationDelay: `${i * 130}ms`, opacity: 1 - i * 0.14 }}
           />
         ))}
-        <p className="pt-2 text-sm font-medium text-fog">Finding lyrics…</p>
+        <p className="pt-3 text-[11px] font-bold uppercase tracking-[0.28em] text-cream/45">Finding lyrics</p>
       </div>
     )
   }
@@ -378,10 +378,10 @@ export function LyricsPanel({ track }: { track: Track }) {
   if (!lyrics || lyrics.instrumental) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center">
-        <span className="grid h-14 w-14 place-items-center rounded-full border border-line bg-panel text-fog">
-          <Mic2 size={22} />
+        <span className="lyr-empty-icon grid h-16 w-16 place-items-center rounded-full text-cream/85">
+          <Mic2 size={24} />
         </span>
-        <p className="font-display text-xl text-cream">
+        <p className="text-[26px] font-extrabold tracking-[-0.02em] text-cream">
           {lyrics?.instrumental ? 'Instrumental track' : 'Lyrics not available'}
         </p>
         <p className="max-w-xs text-sm leading-relaxed text-fog">
@@ -399,7 +399,7 @@ export function LyricsPanel({ track }: { track: Track }) {
       <div className="flex h-full min-h-0 flex-1 flex-col">
       <div
         ref={listRef}
-        className="no-scrollbar relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 [-webkit-overflow-scrolling:touch] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
+        className="lyr-list no-scrollbar relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
         aria-label="Synced lyrics"
       >
         {/* Spacers let the first/last lines reach the 40% anchor point. */}
@@ -413,9 +413,9 @@ export function LyricsPanel({ track }: { track: Track }) {
           const opacity = isActive
             ? 1
             : signed < 0
-              ? dist === 1 ? 0.4 : dist === 2 ? 0.26 : 0.16
-              : dist === 1 ? 0.62 : dist === 2 ? 0.42 : 0.28
-          const blur = isActive || reducedMotion() ? 0 : Math.min(2.4, dist * 0.7)
+              ? dist === 1 ? 0.34 : dist === 2 ? 0.22 : 0.14
+              : dist === 1 ? 0.46 : dist === 2 ? 0.3 : 0.2
+          const blur = isActive || reducedMotion() ? 0 : Math.min(1.6, dist * 0.45)
           return (
             <div key={`${line.time}-${i}`}>
             {inGap && activeIndex < 0 && i === 0 && (
@@ -427,14 +427,11 @@ export function LyricsPanel({ track }: { track: Track }) {
               }}
               onClick={() => onTapLine(line, i)}
               aria-current={isActive ? 'true' : undefined}
-              className={`block w-full origin-left rounded-xl px-3 py-4 text-left font-display text-[26px] font-semibold leading-[1.3] tracking-[-0.015em] transition-[opacity,transform,filter,color] duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-[32px] md:text-[36px] ${
-                isActive ? 'text-cream' : 'text-fog hover:text-cream'
-              }`}
+              className={`lyr-line block w-full origin-left py-[0.42em] text-left ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
               style={{
                 opacity,
-                transform: `scale(${isActive ? 1.02 : 0.978}) translateY(${isActive ? 0 : signed < 0 ? -3 : 4}px) translateZ(0)`,
+                transform: `scale(${isActive ? 1 : 0.985}) translateY(${isActive ? 0 : signed < 0 ? -2 : 5}px) translateZ(0)`,
                 filter: blur ? `blur(${blur}px)` : undefined,
-                textShadow: isActive ? '0 0 26px rgba(179,198,238,0.28), 0 2px 18px rgba(0,0,0,0.45)' : undefined,
                 willChange: isActive ? 'transform, opacity, filter' : undefined,
               }}
             >
@@ -472,7 +469,7 @@ export function LyricsPanel({ track }: { track: Track }) {
             </div>
           )
         })}
-        <p className="px-3 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-fog/60">
+        <p className="pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.3em] text-cream/35">
           Lyrics via LRCLIB · tap a line to jump
         </p>
         <div className="h-[36dvh]" aria-hidden />
@@ -480,8 +477,8 @@ export function LyricsPanel({ track }: { track: Track }) {
       {/* Sync adjust: LRCLIB timing vs this stream version can drift.
           + shows lyrics earlier (lyrics feel late), − delays them.
           Saved per song; global default lives in Settings. */}
-      <div className="flex flex-none items-center justify-center gap-1 pb-1 pt-2">
-        <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-black/35 px-1.5 py-1 backdrop-blur-md">
+      <div className="flex flex-none items-center justify-start gap-1 pb-1 pt-1.5 opacity-70 transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100">
+        <div className="lyr-sync flex items-center gap-0.5 rounded-full px-1 py-0.5">
           <button
             onClick={() => setSongOffset(track.id, songOffset - 0.25)}
             className="grid h-8 w-8 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
@@ -490,7 +487,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           >
             <Minus size={15} />
           </button>
-          <span className="min-w-[86px] text-center text-[11px] font-bold tracking-wide text-cream/85">
+          <span className="min-w-[76px] text-center text-[10px] font-bold uppercase tracking-[0.14em] text-cream/75">
             Sync {offset === 0 ? '0s' : fmtOffset(offset)}
           </span>
           <button
@@ -522,20 +519,20 @@ export function LyricsPanel({ track }: { track: Track }) {
       initial={{ opacity: 0, y: reducedMotion() ? 0 : 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-      className="no-scrollbar h-full min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-6 [mask-image:linear-gradient(to_bottom,transparent,black_10%,black_90%,transparent)]"
+      className="lyr-list no-scrollbar h-full min-h-0 flex-1 overflow-y-auto overscroll-contain py-8"
       aria-label="Lyrics"
     >
       {lyrics.plain?.split('\n').map((line, i) => (
         <p
           key={i}
-          className={`px-3 py-1 font-display text-[19px] font-medium leading-snug text-cream/85 sm:text-[21px] ${
+          className={`py-[0.3em] text-[24px] font-bold leading-[1.28] tracking-[-0.02em] text-white/80 sm:text-[28px] ${
             line.trim() ? '' : 'py-3'
           }`}
         >
           {line}
         </p>
       ))}
-      <p className="px-3 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-fog/60">
+      <p className="pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.3em] text-cream/35">
         Lyrics via LRCLIB
       </p>
     </motion.div>

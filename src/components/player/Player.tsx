@@ -354,6 +354,8 @@ export function FullPlayer() {
   const prev = usePlayer((s) => s.prev)
   const setQueueOpen = usePlayer((s) => s.setQueueOpen)
   const sleepEndsAt = usePlayer((s) => s.sleepEndsAt)
+  const sleepAtTrackEnd = usePlayer((s) => s.sleepAtTrackEnd)
+  const setSleepAtTrackEnd = usePlayer((s) => s.setSleepAtTrackEnd)
   const setSleepTimer = usePlayer((s) => s.setSleepTimer)
   const setSpeed = usePlayer((s) => s.setSpeed)
   const startRadio = usePlayer((s) => s.startRadio)
@@ -382,24 +384,26 @@ export function FullPlayer() {
             <img
               src={current.artwork}
               alt=""
-              className={`lyr-bg-drift pointer-events-none fixed inset-0 h-full w-full object-cover transition-opacity duration-700 ${lyricsOpen ? 'opacity-45' : 'opacity-30'}`}
+              className={`lyr-bg-drift pointer-events-none fixed inset-0 h-full w-full object-cover transition-opacity duration-700 ${lyricsOpen ? 'opacity-[0.62]' : 'opacity-30'}`}
             />
           )}
           <div className="lyr-vignette pointer-events-none fixed inset-0" />
-          <div aria-hidden className="pointer-events-none fixed left-1/2 top-[16%] h-72 w-72 -translate-x-1/2 rounded-full bg-cobalt/25 blur-[110px]" />
+          <div aria-hidden className="lyr-atmosphere pointer-events-none fixed inset-0" />
+          <div aria-hidden className="pointer-events-none fixed -left-32 top-[8%] h-96 w-96 rounded-full bg-cobalt/30 blur-[130px]" />
+          <div aria-hidden className="pointer-events-none fixed -right-24 bottom-[4%] h-80 w-80 rounded-full bg-cobalt-bright/20 blur-[120px]" />
           <div
             className={`relative z-10 mx-auto flex w-full flex-col px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-6 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-10 ${
-              lyricsOpen ? 'h-[100dvh] max-h-[100dvh] max-w-6xl overflow-hidden' : 'min-h-[100dvh] max-w-2xl'
+              lyricsOpen ? 'h-[100dvh] max-h-[100dvh] max-w-7xl overflow-hidden md:px-10 lg:px-14' : 'min-h-[100dvh] max-w-2xl'
             }`}
           >
             <div className="flex items-center justify-between">
               <button className="icon-btn h-11 w-11" onClick={() => setExpanded(false)} aria-label="Close player">
                 <ChevronDown size={24} />
               </button>
-              <p className="eyebrow">Now Playing</p>
+              <p className="eyebrow">{lyricsOpen ? 'Lyrics' : 'Now Playing'}</p>
               <div className="relative">
                 <button
-                  className={`icon-btn h-11 w-11 ${sleepEndsAt ? 'text-cobalt-bright' : ''}`}
+                  className={`icon-btn h-11 w-11 ${sleepEndsAt || sleepAtTrackEnd ? 'text-cobalt-bright' : ''}`}
                   onClick={() => setSleepOpen((v) => !v)}
                   aria-label="Sleep timer"
                 >
@@ -418,6 +422,12 @@ export function FullPlayer() {
                     ))}
                     <button
                       className="block min-h-[44px] w-full rounded-lg px-3 text-left text-sm font-medium text-cream hover:bg-white/[0.06]"
+                      onClick={() => { setSleepAtTrackEnd(true); setSleepOpen(false) }}
+                    >
+                      End of track
+                    </button>
+                    <button
+                      className="block min-h-[44px] w-full rounded-lg px-3 text-left text-sm font-medium text-cream hover:bg-white/[0.06]"
                       onClick={() => { setSleepTimer(null); setSleepOpen(false) }}
                     >
                       Off
@@ -432,40 +442,50 @@ export function FullPlayer() {
             <div
               className={
                 lyricsOpen
-                  ? 'grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] [grid-template-areas:"card"_"lyrics"_"controls"] md:grid-cols-[minmax(300px,400px)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-12 md:[grid-template-areas:"card_lyrics"_"controls_lyrics"]'
+                  ? 'grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] [grid-template-areas:"card"_"lyrics"_"controls"] md:grid-cols-[minmax(320px,430px)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-14 lg:gap-x-20 md:[grid-template-areas:"card_lyrics"_"controls_lyrics"]'
                   : 'flex flex-1 flex-col'
               }
             >
             <div
               className={
                 lyricsOpen
-                  ? 'flex items-center gap-4 [grid-area:card] md:flex-col md:items-stretch md:gap-0'
+                  ? 'flex items-center gap-4 [grid-area:card] md:flex-col md:items-stretch md:justify-center md:gap-0'
                   : 'flex flex-col'
               }
             >
-            <motion.img
-              key={current.id}
-              initial={{ opacity: 0, scale: 0.94, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              src={current.artwork}
-              alt=""
-              className={`aspect-square flex-none rounded-[28px] object-cover shadow-2xl shadow-black/80 transition-[width,border-radius,margin] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                lyricsOpen
-                  ? 'mt-3 w-16 rounded-[16px] md:mx-auto md:mt-6 md:w-[min(400px,100%,38dvh)] md:rounded-[28px]'
-                  : 'mx-auto mt-4 w-[min(440px,86vw,46dvh)] sm:mt-6'
-              }`}
-            />
+            <div className={`relative flex-none ${lyricsOpen ? 'mt-3 md:mx-auto md:mt-2 md:w-[min(430px,100%,42dvh)]' : 'mx-auto mt-4 w-[min(440px,86vw,46dvh)] sm:mt-6'}`}>
+              {lyricsOpen && current.artwork && (
+                <img src={current.artwork} alt="" aria-hidden className="lyr-art-glow pointer-events-none absolute inset-0 hidden h-full w-full rounded-[32px] object-cover md:block" />
+              )}
+              <motion.img
+                key={current.id}
+                initial={{ opacity: 0, scale: 0.94, y: 16 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                src={current.artwork}
+                alt=""
+                className={`relative aspect-square object-cover transition-[width,border-radius] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  lyricsOpen
+                    ? 'lyr-artwork w-16 rounded-[16px] md:w-full md:rounded-[32px]'
+                    : 'w-full rounded-[28px] shadow-2xl shadow-black/80'
+                }`}
+              />
+              {lyricsOpen && current.artwork && (
+                <img src={current.artwork} alt="" aria-hidden className="lyr-art-reflection pointer-events-none absolute left-0 top-full hidden w-full rounded-[32px] object-cover md:block" />
+              )}
+            </div>
 
             <div
               className={`flex min-w-0 flex-1 items-start justify-between gap-4 ${
-                lyricsOpen ? 'mt-3 md:mt-7 md:w-full' : 'mt-4 sm:mt-7'
+                lyricsOpen ? 'mt-3 md:mt-16 md:w-full' : 'mt-4 sm:mt-7'
               }`}
             >
               <div className="min-w-0">
                 <h2
-                  className={`line-clamp-2 font-display font-semibold leading-tight text-cream ${
-                    lyricsOpen ? 'text-[19px] md:text-[30px]' : 'text-[24px] sm:text-[30px]'
+                  className={`line-clamp-2 leading-[1.12] text-cream ${
+                    lyricsOpen
+                      ? 'text-[20px] font-extrabold tracking-[-0.02em] md:mt-2 md:text-[32px]'
+                      : 'font-display text-[24px] font-semibold sm:text-[30px]'
                   }`}
                 >
                   {cleanTitle(current.title)}
@@ -481,19 +501,19 @@ export function FullPlayer() {
               {lyricsOpen && (
                 <motion.div
                   key={`lyrics-${current.id}`}
-                  initial={{ opacity: 0, x: 24 }}
-                  animate={{ opacity: 1, x: 0 }}
+                  initial={{ opacity: 0, x: 32, y: 12 }}
+                  animate={{ opacity: 1, x: 0, y: 0 }}
                   exit={{ opacity: 0, transition: { duration: 0.18 } }}
                   transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-                  className="flex min-h-0 flex-col overflow-hidden pt-2 [grid-area:lyrics] md:pt-6"
+                  className="flex min-h-0 flex-col overflow-hidden pt-1 [grid-area:lyrics] md:pt-2"
                 >
                   <LyricsPanel track={current} />
                 </motion.div>
               )}
             </AnimatePresence>
 
-            <div className={lyricsOpen ? '[grid-area:controls]' : ''}>
-            <div className="mt-3 sm:mt-2">
+            <div className={lyricsOpen ? 'lyr-controls [grid-area:controls]' : ''}>
+            <div className={lyricsOpen ? 'mt-0' : 'mt-3 sm:mt-2'}>
               <SeekBar />
             </div>
 
@@ -516,7 +536,7 @@ export function FullPlayer() {
               </button>
             </div>
             {/* Action row: lyrics / speed / radio */}
-            <div className="relative mt-4 flex items-center justify-center gap-2.5 sm:mt-5">
+            <div className={`relative flex items-center justify-center gap-2.5 ${lyricsOpen ? 'mt-2.5' : 'mt-4 sm:mt-5'}`}>
               <LyricsButton onToggle={() => setLyricsOpen(!lyricsOpen)} />
               <button className="toggle-btn lg" aria-label="Share song" title="Share song"
                 onClick={() => current && void shareTrack(current, useUi.getState().toast)}>
