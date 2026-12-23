@@ -1,6 +1,7 @@
 import { loadFirebase } from './firebase'
 import { sameSong, useLibrary } from '../store/library'
 import type { Album, Playlist, Track } from '../types'
+import { sanitizeTracks } from '../utils/format'
 
 /**
  * Library sync to Firebase Realtime Database.
@@ -29,28 +30,32 @@ function toArray<T>(v: unknown): T[] {
   return []
 }
 
-function isTrack(t: unknown): t is Track {
-  const x = t as Track
-  return !!x && typeof x.id === 'string' && typeof x.title === 'string'
-}
-
 function sanitize(remote: Partial<RemoteLibrary> | null): RemoteLibrary {
   const playlists = toArray<Playlist>(remote?.playlists)
-    .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+    .filter((p) => p && typeof p.id === 'string' && p.id)
     .map((p) => ({
-      ...p,
-      description: p.description ?? '',
-      tracks: toArray<Track>(p.tracks).filter(isTrack),
+      id: p.id,
+      name: typeof p.name === 'string' && p.name.trim() ? p.name.slice(0, 80) : 'Untitled playlist',
+      description: typeof p.description === 'string' ? p.description.slice(0, 300) : '',
+      // RTDB may hand arrays back as numeric-keyed objects.
+      tracks: sanitizeTracks(toArray(p.tracks)),
+      createdAt: Number.isFinite(p.createdAt) ? p.createdAt : Date.now(),
     }))
   return {
-    liked: toArray<Track>(remote?.liked).filter(isTrack),
+    liked: sanitizeTracks(toArray(remote?.liked)),
     playlists,
     followedArtists: toArray<string>(remote?.followedArtists).filter(
-      (s) => typeof s === 'string',
+      (s) => typeof s === 'string' && s.trim(),
     ),
-    savedAlbums: toArray<Album>(remote?.savedAlbums).filter(
-      (a) => a && typeof a.key === 'string',
-    ),
+    savedAlbums: toArray<Album>(remote?.savedAlbums)
+      .filter((a) => a && typeof a.key === 'string' && typeof a.title === 'string')
+      .map((a) => ({
+        key: a.key,
+        title: a.title,
+        artist: typeof a.artist === 'string' ? a.artist : '',
+        artwork: typeof a.artwork === 'string' ? a.artwork : '',
+        tracks: sanitizeTracks(toArray(a.tracks)),
+      })),
   }
 }
 
@@ -112,7 +117,7 @@ async function pushNow(uid: string) {
     if (!syncErrorNotified) {
       syncErrorNotified = true
       onSyncError?.(
-        'Library sync failed — check Realtime Database rules in Firebase console. Your music is still saved on this device.',
+        'Library sync failed. Your music is still saved on this device.',
       )
     }
   }
@@ -130,7 +135,7 @@ export async function pullAndMerge(uid: string): Promise<void> {
     remote = sanitize(snap.exists() ? (snap.val() as Partial<RemoteLibrary>) : null)
   } catch {
     onSyncError?.(
-      'Could not load your cloud library — check Realtime Database rules. Continuing with this device’s library.',
+      'Could not load your cloud library. Continuing with this device’s library.',
     )
     return
   }

@@ -166,7 +166,8 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
   const moods: Partial<Record<Mood, number>> = {}
 
   const addArtist = (name: string, w: number) => {
-    const key = artistKey(name)
+    if (!Number.isFinite(w) || w <= 0) return
+    const key = artistKey(typeof name === 'string' ? name : '')
     if (!key || key.length < 3) return
     weights[key] = (weights[key] || 0) + w
     if (!names[key]) names[key] = name
@@ -193,7 +194,7 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     }
   }
   for (const s of input.artistStats) {
-    addArtist(s.name, Math.min(8, 1.6 * Math.log1p(s.plays) + s.seconds / 900))
+    addArtist(s.name, Math.min(8, 1.6 * Math.log1p(Math.max(0, s.plays || 0)) + Math.max(0, s.seconds || 0) / 900))
   }
 
   const topArtists = Object.entries(weights)

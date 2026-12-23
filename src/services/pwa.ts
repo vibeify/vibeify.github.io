@@ -20,10 +20,15 @@ export const usePwa = create<PwaState>((set, get) => ({
   promptInstall: async () => {
     const event = get().installEvent
     if (!event) return false
-    await event.prompt()
-    const choice = await event.userChoice
-    set({ installEvent: null, installed: choice.outcome === 'accepted' })
-    return choice.outcome === 'accepted'
+    try {
+      await event.prompt()
+      const choice = await event.userChoice
+      set({ installEvent: null, installed: choice.outcome === 'accepted' })
+      return choice.outcome === 'accepted'
+    } catch {
+      set({ installEvent: null })
+      return false
+    }
   },
 }))
 
@@ -46,7 +51,7 @@ export function initPwa() {
   // BASE_URL is / — the app is served from the root of vibeify.github.io,
   // so the SW scope is the whole origin. Hash routing means every route is the same document.
   const swUrl = `${import.meta.env.BASE_URL}sw.js`
-  window.addEventListener('load', () => {
+  const register = () => {
     navigator.serviceWorker
       .register(swUrl, { scope: import.meta.env.BASE_URL })
       .then((reg) => {
@@ -56,5 +61,7 @@ export function initPwa() {
       .catch(() => {
         /* PWA is progressive enhancement — never break the app */
       })
-  })
+  }
+  if (document.readyState === 'complete') register()
+  else window.addEventListener('load', register, { once: true })
 }

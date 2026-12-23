@@ -13,6 +13,9 @@ import type { Database } from 'firebase/database'
  * Every value can be overridden at build time with VITE_FIREBASE_* env
  * vars (see .env.example).
  *
+ * No Analytics/tracking SDK is loaded — presence/stats in admin.ts
+ * are the only usage signals, and they carry no guest identity.
+ *
  * The SDK is loaded lazily (dynamic import) so it stays out of the main
  * bundle — playback/search never wait on Firebase.
  */
@@ -51,24 +54,12 @@ export function loadFirebase(): Promise<FirebaseServices> {
         ])
       const app = initializeApp(firebaseConfig)
       return { app, auth: getAuth(app), db: getDatabase(app) }
-    })()
+    })().catch((err) => {
+      // Don't cache a rejected promise forever: a transient chunk/network
+      // failure must be retryable on the next login attempt.
+      servicesPromise = null
+      throw err
+    })
   }
   return servicesPromise
-}
-
-/**
- * Analytics is optional and only starts where the browser supports it
- * (it needs cookies/IndexedDB and a measurementId; failures are ignored
- * so playback/library never depend on it).
- */
-export async function initAnalytics(): Promise<void> {
-  try {
-    const [{ app }, { getAnalytics, isSupported }] = await Promise.all([
-      loadFirebase(),
-      import('firebase/analytics'),
-    ])
-    if (await isSupported()) getAnalytics(app)
-  } catch {
-    /* analytics unavailable — app works fine without it */
-  }
 }

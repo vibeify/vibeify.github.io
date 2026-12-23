@@ -5,14 +5,17 @@ import { cleanTitle, creditLine } from '../utils/format'
 /**
  * Admin + presence + global stats (Firebase RTDB).
  *
- * Admin is exactly one account: work06731@gmail.com. The client-side
+ * Admin is exactly one account (ADMIN_EMAIL below — the single place
+ * it appears in code; a client gate cannot hide it, rules enforce it).
+ * The client-side
  * gate only hides UI — real protection is the RTDB rules in README
  * ("Admin section"), which let only that email read users/presence/stats.
  *
- * Data:
- *   presence/{sessionId}  live sessions (guests too), onDisconnect removed
+ * Data (minimised — nothing here should identify a guest):
+ *   presence/{ephemeralSessionId}  {name, guest, page-section, device,
+ *     startedAt, lastSeen} — no uid/email/raw-UA, onDisconnect removed
  *   users/{uid}/profile   registered user profile (written on login)
- *   stats/plays           global play counter
+ *   stats/plays           global play counter (no user data)
  *   stats/days/{yyyy-mm-dd}/plays + songs/{trackId} {title,artist,count}
  */
 export const ADMIN_EMAIL = 'work06731@gmail.com'
@@ -31,13 +34,19 @@ export const isAdminUser = (
 ) => isAdminEmail(user?.email) && user?.emailVerified === true
 
 export interface PresenceEntry {
-  uid: string
+  /** Display name only — no uid/email in presence (data minimisation). */
   name: string
-  email: string
+  guest: boolean
+  /** Coarse route section only (e.g. "/artist"), never the full path. */
   page: string
   startedAt: number
   lastSeen: number
-  ua: string
+  /** Coarse "Android · Chrome" style label, never the raw user-agent. */
+  device: string
+  // Legacy fields from older builds; new writes never set them.
+  uid?: string
+  email?: string
+  ua?: string
 }
 
 export interface UserProfile {
@@ -51,29 +60,42 @@ export interface UserProfile {
   loginCount: number
 }
 
-const SESSION_KEY = 'vibeify-session-id'
 let sessionId: string | null = null
 let heartbeat: ReturnType<typeof setInterval> | null = null
 let currentPage = '/'
-let identity: { uid: string; name: string; email: string } = {
-  uid: 'guest',
+let presenceStartedAt = Date.now()
+let identity: { name: string; guest: boolean } = {
   name: 'Guest',
-  email: '',
+  guest: true,
 }
 
+/**
+ * Ephemeral per-tab session id: kept in memory + sessionStorage only,
+ * never localStorage — it must not become a cross-visit tracking id.
+ * Also purge the legacy persistent id older builds stored.
+ */
 function getSessionId(): string {
   if (sessionId) return sessionId
   try {
-    sessionId = localStorage.getItem(SESSION_KEY)
+    localStorage.removeItem('vibeify-session-id')
+    sessionId = sessionStorage.getItem('vibeify-session-id')
+    if (sessionId && !/^[A-Za-z0-9_-]{8,64}$/.test(sessionId)) sessionId = null
     if (!sessionId) {
       sessionId =
-        Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
-      localStorage.setItem(SESSION_KEY, sessionId)
+        crypto.randomUUID?.() ??
+        Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
+      sessionStorage.setItem('vibeify-session-id', sessionId)
     }
   } catch {
-    sessionId = Math.random().toString(36).slice(2, 12)
+    sessionId = Math.random().toString(36).slice(2, 14)
   }
   return sessionId
+}
+
+/** "/artist/Arijit%20Singh" -> "/artist" (section only, no names/queries). */
+const coarsePage = (page: string) => {
+  const seg = page.split('/').filter(Boolean)[0]
+  return seg ? `/${seg.slice(0, 24)}` : '/'
 }
 
 const shortUa = () => {
@@ -109,18 +131,22 @@ async function writePresence(started: boolean) {
     void onDisconnect(node).remove()
     const base: PresenceEntry = {
       ...identity,
-      page: currentPage,
-      startedAt: Date.now(),
+      page: coarsePage(currentPage),
+      startedAt: presenceStartedAt,
       lastSeen: Date.now(),
-      ua: shortUa(),
+      device: shortUa(),
     }
     if (started) await set(node, base)
     else
       await update(node, {
         ...identity,
-        page: currentPage,
+        page: coarsePage(currentPage),
         lastSeen: Date.now(),
-        ua: shortUa(),
+        device: shortUa(),
+        // Scrub legacy identity fields if an older build wrote them here.
+        uid: null,
+        email: null,
+        ua: null,
       })
   } catch {
     /* presence is best-effort — never break the app */
@@ -144,13 +170,17 @@ export function updatePresencePage(page: string) {
   void writePresence(false)
 }
 
-/** Called on auth change so presence shows name/email when logged in. */
+/**
+ * Called on auth change. Only the display name is kept for presence —
+ * uid/email are deliberately NOT written to the presence node (the
+ * registered-users table already holds them under admin-only rules).
+ */
 export function setPresenceIdentity(
-  user: { uid: string; displayName: string; email: string } | null,
+  user: { displayName: string } | null,
 ) {
   identity = user
-    ? { uid: user.uid, name: user.displayName, email: user.email }
-    : { uid: 'guest', name: 'Guest', email: '' }
+    ? { name: (user.displayName || 'Listener').slice(0, 60), guest: false }
+    : { name: 'Guest', guest: true }
   void writePresence(false)
 }
 
@@ -176,9 +206,15 @@ export async function recordUserProfile(user: {
       email: user.email,
       photoURL: user.photoURL,
       provider: user.provider,
-      createdAt: prev?.createdAt ?? now,
+      createdAt:
+        Number.isFinite(prev?.createdAt) && (prev?.createdAt as number) > 0
+          ? (prev?.createdAt as number)
+          : now,
       lastSeen: now,
-      loginCount: (prev?.loginCount ?? 0) + 1,
+      loginCount:
+        (Number.isFinite(prev?.loginCount) && (prev?.loginCount as number) > 0
+          ? Math.floor(prev?.loginCount as number)
+          : 0) + 1,
     })
   } catch {
     /* best-effort */
@@ -194,6 +230,7 @@ const dayKey = () => {
 let lastPlayWrite = 0
 /** Global play counter + today's top songs. Throttled, best-effort. */
 export function recordGlobalPlay(track: Track) {
+  if (!track?.id || /[.$#[\]/]/.test(track.id)) return
   const now = Date.now()
   if (now - lastPlayWrite < 3000) return
   lastPlayWrite = now
@@ -203,7 +240,8 @@ export function recordGlobalPlay(track: Track) {
         loadFirebase(),
         import('firebase/database'),
       ])
-      const inc = (v: unknown) => (typeof v === 'number' ? v : 0) + 1
+      const inc = (v: unknown) =>
+        (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0) + 1
       const day = dayKey()
       await Promise.all([
         runTransaction(ref(db, 'stats/plays'), inc),

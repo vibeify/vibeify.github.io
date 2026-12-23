@@ -39,14 +39,14 @@ let stored: Record<string, CacheEntry> | null = null
 
 /** "Arijit  Singh!" / "arijit singh" / "Beyoncé" compare equal where sensible. */
 export const normalizeArtistName = (name: string) =>
-  name
+  (typeof name === 'string' ? name : '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
 
-const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim()
+const cleanName = (name: string) => (typeof name === 'string' ? name : '').replace(/\s+/g, ' ').trim()
 
 function loadStored(): Record<string, CacheEntry> {
   if (stored) return stored
@@ -55,7 +55,18 @@ function loadStored(): Record<string, CacheEntry> {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, CacheEntry>
-      if (parsed && typeof parsed === 'object') stored = parsed
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        // Drop corrupt entries (wrong types) instead of trusting them.
+        stored = Object.fromEntries(
+          Object.entries(parsed).filter(
+            ([, e]) =>
+              e &&
+              typeof e === 'object' &&
+              (typeof e.url === 'string' || e.url === null) &&
+              Number.isFinite(e.expires),
+          ),
+        )
+      }
     }
   } catch {
     stored = {}
@@ -110,7 +121,10 @@ export function peekArtistImage(name: string): string | null | undefined {
 }
 
 const isUsablePicture = (url?: string): url is string =>
-  !!url && !url.includes('/artist//') && !/\/0{32}\//.test(url)
+  typeof url === 'string' &&
+  /^https:\/\//i.test(url) &&
+  !url.includes('/artist//') &&
+  !/\/0{32}\//.test(url)
 
 function pickPicture(artists: DeezerArtist[], name: string): string | null {
   const wanted = normalizeArtistName(name)
@@ -167,7 +181,7 @@ async function deezerFetch(name: string): Promise<DeezerArtist[]> {
   try {
     const res = await fetch(
       `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=10`,
-      { signal: ctrl.signal },
+      { signal: ctrl.signal, referrerPolicy: 'no-referrer' },
     )
     if (!res.ok) throw new Error(`Deezer ${res.status}`)
     const json = (await res.json()) as { data?: DeezerArtist[] }
