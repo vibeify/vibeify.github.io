@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { AudioLines, Download, Gauge, Mic2, Radio, Timer, Trash2, X } from 'lucide-react'
+import { AudioLines, Check, Download, Gauge, Mic2, Palette, Radio, Timer, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { usePwa } from '../../services/pwa'
-import { AUDIO_QUALITIES, LYRICS_FLASH_STYLES, SPEEDS, useSettings } from '../../store/settings'
+import { ACCENT_THEMES, AUDIO_QUALITIES, LYRICS_FLASH_STYLES, SPEEDS, useSettings } from '../../store/settings'
 import { FlashPreview } from '../player/lyricsFlash'
 import { useStats } from '../../store/stats'
 import { useUi } from '../../store/ui'
@@ -123,7 +123,33 @@ export function SettingsModal() {
               </div>
 
               <div className="mt-5 space-y-3">
-                <Row
+                                <div className="rounded-2xl border border-line bg-ink/60 px-4 py-4">
+                  <div className="flex items-center gap-4">
+                    <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt/[0.18] text-cobalt-bright">
+                      <Palette size={19} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold text-cream">Accent theme</span>
+                      <span className="block text-[12px] leading-relaxed text-fog">Buttons, highlights and glows follow your colour.</span>
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-5 gap-2" role="radiogroup" aria-label="Accent theme">
+                    {ACCENT_THEMES.map((t) => {
+                      const active = settings.accentTheme === t.id
+                      return (
+                        <button key={t.id} role="radio" aria-checked={active} aria-label={t.label} title={t.label}
+                          onClick={() => { settings.setAccentTheme(t.id); toast(`Accent: ${t.label}`) }}
+                          className={`flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-1 py-2 transition ${active ? 'border-cobalt-bright bg-cobalt/[0.14]' : 'border-line hover:border-fog/50'}`}>
+                          <span className="grid h-8 w-8 place-items-center rounded-full shadow-lg" style={{ background: `linear-gradient(145deg, ${t.bright}, ${t.color} 60%, ${t.deep})` }}>
+                            {active && <Check size={15} className="text-white" />}
+                          </span>
+                          <span className={`text-[11px] font-semibold ${active ? 'text-cream' : 'text-fog'}`}>{t.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+<Row
                   icon={Radio}
                   title="Autoplay similar"
                   hint="When your queue ends, keep playing songs like the last one."

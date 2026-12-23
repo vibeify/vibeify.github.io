@@ -171,19 +171,33 @@ export function CreatePlaylistModal() {
 
 export function Toasts() {
   const toasts = useUi((s) => s.toasts)
+  const dismiss = useUi((s) => s.dismiss)
   return (
-    <div className="pointer-events-none fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 md:bottom-28">
+    <div className="pointer-events-none fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 md:bottom-28" aria-live="polite">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
+            layout
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
-            className="rounded-full border border-line bg-panel2 px-5 py-3 text-center text-[13px] font-semibold text-cream shadow-2xl shadow-black/70"
+            transition={{ type: 'spring', damping: 28, stiffness: 380 }}
+            className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-line bg-panel2 py-2 pl-5 pr-2 text-[13px] font-semibold text-cream shadow-2xl shadow-black/70"
             role="status"
           >
-            {t.message}
+            <span className="min-w-0 truncate">{t.message}</span>
+            {t.actionLabel && t.onAction && (
+              <button
+                className="flex-none rounded-full bg-cobalt px-3.5 py-1.5 text-[12px] font-bold text-cream transition hover:bg-cobalt-bright"
+                onClick={() => { t.onAction?.(); dismiss(t.id) }}
+              >
+                {t.actionLabel}
+              </button>
+            )}
+            <button className="icon-btn h-8 w-8 flex-none" onClick={() => dismiss(t.id)} aria-label="Dismiss notification">
+              <X size={14} />
+            </button>
           </motion.div>
         ))}
       </AnimatePresence>
