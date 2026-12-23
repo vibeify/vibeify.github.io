@@ -8,6 +8,7 @@ import { useSettings } from './settings'
 import { useStats } from './stats'
 import { useUi } from './ui'
 import { radioFromArtist, radioFromTrack, similarTracks } from '../services/radio'
+import { recordGlobalPlay } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { cleanTitle, creditLine, hiResArtwork, leadArtist } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
@@ -152,6 +153,7 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     }
     useLibrary.getState().pushRecent(track)
     useStats.getState().recordPlay(track)
+    recordGlobalPlay(track)
     updateMediaSession(track)
   } catch {
     if (seq !== loadSeq) return

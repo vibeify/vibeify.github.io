@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth'
 import { create } from 'zustand'
 import { initAnalytics, loadFirebase } from '../services/firebase'
 import { pullAndMerge, setSyncErrorHandler, startSync, stopSync } from '../services/sync'
+import { recordUserProfile, setPresenceIdentity } from '../services/admin'
 import { useUi } from './ui'
 
 export interface AuthUser {
@@ -100,11 +101,21 @@ export const useAuth = create<AuthState>((set) => ({
         }
         onAuthStateChanged(auth, (fbUser) => {
           if (fbUser) {
-            set({ user: toAuthUser(fbUser), loading: false })
+            const authUser = toAuthUser(fbUser)
+            set({ user: authUser, loading: false })
+            setPresenceIdentity(authUser)
+            void recordUserProfile({
+              ...authUser,
+              provider:
+                fbUser.providerData[0]?.providerId === 'google.com'
+                  ? 'google'
+                  : 'email',
+            })
             // Pull + merge cloud library, then keep it synced on changes.
             void pullAndMerge(fbUser.uid).then(() => startSync(fbUser.uid))
           } else {
             stopSync()
+            setPresenceIdentity(null)
             set({ user: null, loading: false })
           }
         })
