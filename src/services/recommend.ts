@@ -40,6 +40,8 @@ export interface TasteProfile {
   /** Liked track ids + normalised titles (never recommend these back). */
   likedIds: Set<string>
   likedTitles: Set<string>
+  /** Titles already in the user's playlists (deprioritised, not banned). */
+  playlistTitles: Set<string>
   /** Recently played, most recent first (ids + titles). */
   recentIds: string[]
   recentTitles: Set<string>
@@ -62,9 +64,9 @@ const creditsOf = (t: Track): string[] =>
 
 const CLUSTERS: string[][] = [
   // Hindi romantic male playback
-  ['Arijit Singh', 'Atif Aslam', 'Armaan Malik', 'Jubin Nautiyal', 'Darshan Raval', 'Vishal Mishra', 'B Praak', 'Stebin Ben', 'Ankit Tiwari', 'Mohammed Irfan', 'Akhil Sachdeva', 'Papon'],
+  ['Arijit Singh', 'Atif Aslam', 'Armaan Malik', 'Jubin Nautiyal', 'Darshan Raval', 'Vishal Mishra', 'B Praak', 'Stebin Ben', 'Ankit Tiwari', 'Mohammed Irfan', 'Akhil Sachdeva', 'Papon', 'Javed Ali', 'Mohit Chauhan', 'KK', 'Shaan', 'Sachet Tandon'],
   // Hindi female playback
-  ['Shreya Ghoshal', 'Sunidhi Chauhan', 'Palak Muchhal', 'Tulsi Kumar', 'Asees Kaur', 'Jonita Gandhi', 'Shilpa Rao', 'Neha Kakkar', 'Alka Yagnik', 'Kavita Krishnamurthy', 'Monali Thakur'],
+  ['Shreya Ghoshal', 'Sunidhi Chauhan', 'Palak Muchhal', 'Tulsi Kumar', 'Asees Kaur', 'Jonita Gandhi', 'Shilpa Rao', 'Neha Kakkar', 'Alka Yagnik', 'Kavita Krishnamurthy', 'Monali Thakur', 'Parampara Tandon', 'Dhvani Bhanushali', 'Kanika Kapoor'],
   // Punjabi pop
   ['Diljit Dosanjh', 'AP Dhillon', 'Karan Aujla', 'Shubh', 'Guru Randhawa', 'Harrdy Sandhu', 'Jass Manak', 'Parmish Verma', 'Ammy Virk', 'Mankirt Aulakh', 'Ninja', 'Jazzy B', 'Sidhu Moose Wala', 'Bohemia', 'Singga'],
   // Desi hip-hop / rap-pop
@@ -72,7 +74,7 @@ const CLUSTERS: string[][] = [
   // Indie / acoustic Hindi
   ['Prateek Kuhad', 'Anuv Jain', 'Aditya Rikhari', 'Zaeden', 'Ritviz', 'The Local Train', 'Ankur Tewari', 'Osho Jain', 'When Chai Met Toast', 'Arpit Bala', 'Faheem Abdullah'],
   // Composers / music directors
-  ['A.R. Rahman', 'Pritam', 'Amit Trivedi', 'Vishal-Shekhar', 'Shankar-Ehsaan-Loy', 'Mithoon', 'Tanishk Bagchi', 'Sachet-Parampara', 'Himesh Reshammiya', 'Anirudh Ravichander', 'Jaani'],
+  ['A.R. Rahman', 'Pritam', 'Amit Trivedi', 'Vishal-Shekhar', 'Shankar-Ehsaan-Loy', 'Mithoon', 'Tanishk Bagchi', 'Sachet-Parampara', 'Himesh Reshammiya', 'Anirudh Ravichander', 'Jaani', 'Shankar Mahadevan', 'Sukhwinder Singh', 'Arko', 'Jeet Gannguli'],
   // Sufi / ghazal / soulful
   ['Nusrat Fateh Ali Khan', 'Rahat Fateh Ali Khan', 'Kailash Kher', 'Jagjit Singh', 'Pankaj Udhas', 'Ghulam Ali', 'Mehdi Hassan', 'Hariharan', 'Suresh Wadkar'],
   // Golden era / 90s classics
@@ -207,11 +209,17 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     input.artistStats.some((s) => s.plays > 0)
 
   const seedTrack = input.recent[0] || input.liked[0] || null
+  // Fingerprint must move when ANY taste input meaningfully changes —
+  // playlists/saved albums/stats used to be invisible, so adding a big
+  // playlist or listening a lot never refreshed the bundle.
   const fingerprint = [
     topArtists.slice(0, 5).map((a) => a.key).join('|'),
     input.liked.length,
     input.recent[0]?.id || '',
     input.followedArtists.length,
+    input.playlists.reduce((n, p) => n + p.tracks.length, 0),
+    input.savedAlbums.length,
+    Math.floor(input.artistStats.reduce((n, a) => n + (a.plays || 0), 0) / 10),
   ].join('::')
 
   return {
@@ -222,6 +230,9 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     moods,
     likedIds: new Set(input.liked.map((t) => t.id)),
     likedTitles: new Set(input.liked.map((t) => normTitle(t.title))),
+    playlistTitles: new Set(
+      input.playlists.flatMap((p) => p.tracks.map((t) => normTitle(t.title))),
+    ),
     recentIds: input.recent.map((t) => t.id),
     recentTitles: new Set(input.recent.slice(0, 12).map((t) => normTitle(t.title))),
     trackPlays: input.trackPlays,
@@ -332,6 +343,8 @@ export function scoreCandidate(
   else if (plays >= 3) score -= 12
   else if (plays >= 1) score -= 5
   if (profile.recentTitles.has(titleKey)) score -= 26
+  // Already saved in a playlist: known, not a discovery.
+  if (profile.playlistTitles.has(titleKey)) score -= 16
   if (JUNK_TITLE.test(cleanTitle(t.title))) score -= 18
   if (!t.artwork) score -= 4
 
@@ -628,7 +641,12 @@ export async function recommendForSeed(
       ? [{ q: profile.topArtists[0].name, source: 'taste' }]
       : []),
   ]
-  const pools = await fetchPools(queries)
+  let pools = await fetchPools(queries)
+  if (!pools.length) {
+    // Every seed search failed/empty — one broad lane retry so autoplay
+    // does not just stop; still real catalog results, scored the same.
+    pools = await fetchPools([{ q: LANGUAGE_QUERY[lang], source: 'trending' }])
+  }
   const excludeTitles = new Set([seed, ...exclude].map((t) => normTitle(t.title)))
   const scored = scoreAll(pools, profile, {
     seedArtistKey: artistKey(artist),

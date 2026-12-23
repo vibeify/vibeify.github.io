@@ -28,7 +28,7 @@ interface CacheEntry {
 
 const STORAGE_KEY = 'vibeify:artist-images:v1'
 const POSITIVE_TTL = 30 * 24 * 60 * 60 * 1000 // 30 days
-const NEGATIVE_TTL = 7 * 24 * 60 * 60 * 1000 // 7 days (no exact match)
+const NEGATIVE_TTL = 3 * 24 * 60 * 60 * 1000 // 3 days (no exact match)
 const ERROR_TTL = 5 * 60 * 1000 // 5 min, memory-only (network failure)
 const TIMEOUT_MS = 6000
 const MAX_STORED = 300
@@ -126,8 +126,25 @@ const isUsablePicture = (url?: string): url is string =>
   !url.includes('/artist//') &&
   !/\/0{32}\//.test(url)
 
+/** Credit names Deezer files under a different name. Search + match use
+ *  the alias; anything not listed still needs an exact-name match, so a
+ *  wrong person's photo can never slip in. */
+const ARTIST_ALIASES: Record<string, string> = {
+  'yo yo honey singh': 'Honey Singh',
+  'a r rahman': 'A. R. Rahman',
+  'ar rahman': 'A. R. Rahman',
+  's p balasubrahmanyam': 'S. P. Balasubrahmanyam',
+  'sp balasubrahmanyam': 'S. P. Balasubrahmanyam',
+  'mohd rafi': 'Mohammed Rafi',
+  'mohammed rafi': 'Mohammed Rafi',
+  'kr na': 'Kr$na',
+  'emiway': 'Emiway Bantai',
+}
+export const deezerNameFor = (name: string) =>
+  ARTIST_ALIASES[normalizeArtistName(name)] || name
+
 function pickPicture(artists: DeezerArtist[], name: string): string | null {
-  const wanted = normalizeArtistName(name)
+  const wanted = normalizeArtistName(deezerNameFor(name))
   const exact = artists
     .filter((a) => a.name && normalizeArtistName(a.name) === wanted)
     .sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0))
@@ -141,6 +158,21 @@ function pickPicture(artists: DeezerArtist[], name: string): string | null {
 }
 
 let callbackSeq = 0
+
+// Cap parallel Deezer lookups: a grid of 30 avatars must not fire 30
+// JSONP scripts at once (slow networks + API politeness).
+let activeLookups = 0
+const lookupQueue: (() => void)[] = []
+async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeLookups >= 4) await new Promise<void>((r) => lookupQueue.push(r))
+  activeLookups++
+  try {
+    return await fn()
+  } finally {
+    activeLookups--
+    lookupQueue.shift()?.()
+  }
+}
 
 function deezerJsonp(name: string): Promise<DeezerArtist[]> {
   return new Promise((resolve, reject) => {
@@ -208,12 +240,14 @@ export function getArtistImage(rawName: string): Promise<string | null> {
 
   const request = (async () => {
     try {
+      const searchName = deezerNameFor(name)
       let artists: DeezerArtist[]
       try {
-        artists =
-          typeof document !== 'undefined' ? await deezerJsonp(name) : await deezerFetch(name)
+        artists = await withSlot(() =>
+          typeof document !== 'undefined' ? deezerJsonp(searchName) : deezerFetch(searchName),
+        )
       } catch {
-        artists = await deezerFetch(name)
+        artists = await withSlot(() => deezerFetch(searchName))
       }
       const url = pickPicture(artists, name)
       writeCache(key, url, url ? POSITIVE_TTL : NEGATIVE_TTL, true)

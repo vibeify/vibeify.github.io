@@ -1,5 +1,5 @@
 import { loadFirebase } from './firebase'
-import { sameSong, useLibrary } from '../store/library'
+import { emptyMeta, sameSong, useLibrary, type LibraryMeta } from '../store/library'
 import type { Album, Playlist, Track } from '../types'
 import { sanitizeTracks } from '../utils/format'
 
@@ -7,11 +7,18 @@ import { sanitizeTracks } from '../utils/format'
  * Library sync to Firebase Realtime Database.
  *
  * Shape: users/{uid}/library = { liked, playlists, followedArtists,
- * savedAlbums, updatedAt }
+ * savedAlbums, recent, meta, updatedAt }
  *
  * Logged out: nothing here runs — the library lives in localStorage
  * exactly as before. Logged in: on login we pull the remote library and
- * merge (union, no duplicates), then push local changes back debounced.
+ * merge, then push local changes back debounced.
+ *
+ * Merge is last-writer-wins PER COLLECTION using meta timestamps, so a
+ * deletion (unlike, unfollow, playlist delete) on one device propagates
+ * instead of being resurrected by a union merge. Legacy data with no
+ * timestamps on either side still union-merges, so a guest library is
+ * never lost on first login. Trade-off: simultaneous edits to the same
+ * collection on two devices keep the newer side whole.
  */
 
 interface RemoteLibrary {
@@ -19,6 +26,8 @@ interface RemoteLibrary {
   playlists: Playlist[]
   followedArtists: string[]
   savedAlbums: Album[]
+  recent: Track[]
+  meta: LibraryMeta
   updatedAt?: number
 }
 
@@ -47,6 +56,16 @@ function sanitize(remote: Partial<RemoteLibrary> | null): RemoteLibrary {
     followedArtists: toArray<string>(remote?.followedArtists).filter(
       (s) => typeof s === 'string' && s.trim(),
     ),
+    recent: sanitizeTracks(toArray(remote?.recent)).slice(0, 40),
+    meta: (() => {
+      const m = (remote?.meta ?? {}) as Partial<LibraryMeta>
+      const n = (v: unknown) => (Number.isFinite(v) && (v as number) > 0 ? (v as number) : 0)
+      return {
+        liked: n(m.liked), playlists: n(m.playlists),
+        followedArtists: n(m.followedArtists), savedAlbums: n(m.savedAlbums),
+        recent: n(m.recent),
+      }
+    })(),
     savedAlbums: toArray<Album>(remote?.savedAlbums)
       .filter((a) => a && typeof a.key === 'string' && typeof a.title === 'string')
       .map((a) => ({
@@ -87,8 +106,26 @@ function snapshot(): RemoteLibrary {
     playlists: s.playlists,
     followedArtists: s.followedArtists,
     savedAlbums: s.savedAlbums,
+    recent: s.recent,
+    meta: s.meta ?? emptyMeta(),
     updatedAt: Date.now(),
   }
+}
+
+/** Which side wins a collection: newer meta, legacy (0/0) = union. */
+function pick<T>(local: T[], remote: T[], localAt: number, remoteAt: number, union: (a: T[], b: T[]) => T[]): T[] {
+  // A zero stamp means "never edited since timestamps existed" (legacy or
+  // guest data). Union then, so first login never loses either side; the
+  // merged push stamps both sides and LWW applies from then on. An empty
+  // side with a real stamp is a deliberate deletion and wins via LWW.
+  if (localAt === 0 || remoteAt === 0) {
+    if (!local.length) return remoteAt > 0 || !remote.length ? remote : local
+    if (!remote.length) return localAt > 0 || !local.length ? local : remote
+    return union(local, remote)
+  }
+  if (remoteAt > localAt) return remote
+  if (localAt > remoteAt) return local
+  return union(local, remote) // same stamp: identical or clock-tied, union is safe
 }
 
 let applyingRemote = false
@@ -96,12 +133,16 @@ let pushTimer: ReturnType<typeof setTimeout> | null = null
 let lastPushed = ''
 let syncErrorNotified = false
 let onSyncError: ((message: string) => void) | null = null
+let activeUid: string | null = null
 
 export function setSyncErrorHandler(fn: (message: string) => void) {
   onSyncError = fn
 }
 
 async function pushNow(uid: string) {
+  // Account switched / logged out while a push was queued: never write
+  // this device's library into the previous account.
+  if (activeUid !== uid) return
   const data = snapshot()
   const json = JSON.stringify({ ...data, updatedAt: 0 })
   if (json === lastPushed) return
@@ -123,8 +164,9 @@ async function pushNow(uid: string) {
   }
 }
 
-/** Pull remote library, merge union with local, push the merged result. */
+/** Pull remote library, merge with local, push the merged result. */
 export async function pullAndMerge(uid: string): Promise<void> {
+  activeUid = uid
   let remote: RemoteLibrary
   try {
     const [{ db }, { get, ref }] = await Promise.all([
@@ -139,23 +181,34 @@ export async function pullAndMerge(uid: string): Promise<void> {
     )
     return
   }
+  if (activeUid !== uid) return // signed out / switched mid-pull
 
   const local = useLibrary.getState()
+  const lm = local.meta ?? emptyMeta()
+  const rm = remote.meta
+  const meta: LibraryMeta = {
+    liked: Math.max(lm.liked, rm.liked),
+    playlists: Math.max(lm.playlists, rm.playlists),
+    followedArtists: Math.max(lm.followedArtists, rm.followedArtists),
+    savedAlbums: Math.max(lm.savedAlbums, rm.savedAlbums),
+    recent: Math.max(lm.recent, rm.recent),
+  }
   applyingRemote = true
   try {
     useLibrary.setState({
-      liked: unionTracks(local.liked, remote.liked),
-      playlists: mergePlaylists(local.playlists, remote.playlists),
-      followedArtists: [
-        ...local.followedArtists,
-        ...remote.followedArtists.filter((a) => !local.followedArtists.includes(a)),
-      ],
-      savedAlbums: [
-        ...local.savedAlbums,
-        ...remote.savedAlbums.filter(
-          (a) => !local.savedAlbums.some((x) => x.key === a.key),
-        ),
-      ],
+      liked: pick(local.liked, remote.liked, lm.liked, rm.liked, unionTracks),
+      playlists: pick(local.playlists, remote.playlists, lm.playlists, rm.playlists, mergePlaylists),
+      followedArtists: pick(
+        local.followedArtists, remote.followedArtists, lm.followedArtists, rm.followedArtists,
+        (a, b) => [...a, ...b.filter((x) => !a.some((y) => y.toLowerCase() === x.toLowerCase()))],
+      ),
+      savedAlbums: pick(
+        local.savedAlbums, remote.savedAlbums, lm.savedAlbums, rm.savedAlbums,
+        (a, b) => [...a, ...b.filter((x) => !a.some((y) => y.key === x.key))],
+      ),
+      recent: pick(local.recent, remote.recent, lm.recent, rm.recent,
+        (a, b) => unionTracks(a, b).slice(0, 40)),
+      meta,
     })
   } finally {
     applyingRemote = false
@@ -169,13 +222,15 @@ let unsubscribe: (() => void) | null = null
 /** Start debounced push-on-change for this user. Returns a stop function. */
 export function startSync(uid: string): () => void {
   stopSync()
+  activeUid = uid
   unsubscribe = useLibrary.subscribe((state, prev) => {
     if (applyingRemote) return
     if (
       state.liked === prev.liked &&
       state.playlists === prev.playlists &&
       state.followedArtists === prev.followedArtists &&
-      state.savedAlbums === prev.savedAlbums
+      state.savedAlbums === prev.savedAlbums &&
+      state.recent === prev.recent
     )
       return
     if (pushTimer) clearTimeout(pushTimer)
@@ -190,4 +245,15 @@ export function stopSync() {
   unsubscribe?.()
   unsubscribe = null
   lastPushed = ''
+  activeUid = null
+}
+
+/** Delete this user's cloud library node (account deletion). */
+export async function deleteCloudLibrary(uid: string): Promise<void> {
+  stopSync()
+  const [{ db }, { ref, remove }] = await Promise.all([
+    loadFirebase(),
+    import('firebase/database'),
+  ])
+  await remove(ref(db, `users/${uid}`))
 }

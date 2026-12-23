@@ -35,7 +35,9 @@ export async function similarTracks(seed: Track, exclude: Track[] = [], count = 
 /** Radio queue seeded by a song: the song first, then recommendations. */
 export async function radioFromTrack(seed: Track): Promise<Track[]> {
   const similar = await similarTracks(seed, [], 24)
-  return [seed, ...similar]
+  // Seed first, and never twice (a different-id copy of the seed can
+  // slip through title exclusion when credits differ).
+  return [seed, ...similar.filter((t) => t.id !== seed.id)]
 }
 
 /** Radio queue seeded by an artist name (artist-led, similar artists mixed in). */

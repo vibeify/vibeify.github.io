@@ -16,7 +16,9 @@ function downloadJson(filename: string, data: unknown) {
   const a = document.createElement('a')
   a.href = url
   a.download = filename
+  document.body.appendChild(a)
   a.click()
+  a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
@@ -30,6 +32,17 @@ export function exportPlaylist(p: Playlist) {
     version: 1,
     exportedAt: new Date().toISOString(),
     playlist: { name: p.name, description: p.description, tracks: p.tracks },
+  })
+}
+
+/** Full personal-data export (library + stats + settings snapshot). */
+export function exportUserData(data: Record<string, unknown>) {
+  downloadJson('vibeify-my-data.json', {
+    app: 'VIBEIFY',
+    kind: 'user-data',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    ...data,
   })
 }
 
@@ -56,7 +69,9 @@ export function parsePlaylistImport(text: string): ImportedPlaylist[] {
   const one = (v: unknown): ImportedPlaylist | null => {
     if (!v || typeof v !== 'object') return null
     const o = v as Record<string, unknown>
-    const tracks = sanitizeTracks(o.tracks).slice(0, MAX_TRACKS)
+    const tracks = sanitizeTracks(o.tracks)
+      .filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i)
+      .slice(0, MAX_TRACKS)
     if (!tracks.length) return null
     return {
       name: (typeof o.name === 'string' && o.name.trim() ? o.name.trim() : 'Imported playlist').slice(0, 80),

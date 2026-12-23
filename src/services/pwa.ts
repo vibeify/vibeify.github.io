@@ -25,6 +25,8 @@ interface PwaState {
   updateAvailable: boolean
   promptInstall: () => Promise<boolean>
   dismissInstall: () => void
+  /** Reload into the waiting service-worker version. */
+  applyUpdate: () => void
 }
 
 export const usePwa = create<PwaState>((set, get) => ({
@@ -39,6 +41,7 @@ export const usePwa = create<PwaState>((set, get) => ({
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(display-mode: standalone)').matches ||
       (navigator as unknown as { standalone?: boolean }).standalone === true),
+  applyUpdate: () => window.location.reload(),
   promptInstall: async () => {
     const event = get().installEvent
     if (!event) return false

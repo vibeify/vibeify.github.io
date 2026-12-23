@@ -92,10 +92,11 @@ function getSessionId(): string {
   return sessionId
 }
 
-/** "/artist/Arijit%20Singh" -> "/artist" (section only, no names/queries). */
+/** "/artist/Arijit%20Singh" -> "/artist" (section only, no names/queries).
+ *  Rules only allow /^\/[a-z]{0,24}$/ — anything else maps to "/". */
 const coarsePage = (page: string) => {
-  const seg = page.split('/').filter(Boolean)[0]
-  return seg ? `/${seg.slice(0, 24)}` : '/'
+  const seg = (page.split('/').filter(Boolean)[0] ?? '').toLowerCase()
+  return /^[a-z]{1,24}$/.test(seg) ? `/${seg}` : '/'
 }
 
 const shortUa = () => {
@@ -123,31 +124,27 @@ const shortUa = () => {
 
 async function writePresence(started: boolean) {
   try {
-    const [{ db }, { ref, set, update, onDisconnect }] = await Promise.all([
+    const [{ db }, { ref, set, onDisconnect }] = await Promise.all([
       loadFirebase(),
       import('firebase/database'),
     ])
     const node = ref(db, `presence/${getSessionId()}`)
     void onDisconnect(node).remove()
+    // Always write the FULL minimised shape with set(): a partial
+    // update() before the first set() (auth identity can arrive before
+    // Layout starts presence) created a node without startedAt, which
+    // the shape-locked rules reject — presence then never appeared.
+    // set() also scrubs any legacy uid/email/ua fields automatically.
+    void started
     const base: PresenceEntry = {
-      ...identity,
+      name: (identity.name || 'Guest').slice(0, 60),
+      guest: identity.guest === true,
       page: coarsePage(currentPage),
       startedAt: presenceStartedAt,
       lastSeen: Date.now(),
-      device: shortUa(),
+      device: shortUa().slice(0, 40),
     }
-    if (started) await set(node, base)
-    else
-      await update(node, {
-        ...identity,
-        page: coarsePage(currentPage),
-        lastSeen: Date.now(),
-        device: shortUa(),
-        // Scrub legacy identity fields if an older build wrote them here.
-        uid: null,
-        email: null,
-        ua: null,
-      })
+    await set(node, base)
   } catch {
     /* presence is best-effort — never break the app */
   }
@@ -201,11 +198,20 @@ export async function recordUserProfile(user: {
     const snap = await get(node)
     const prev = snap.exists() ? (snap.val() as Partial<UserProfile>) : null
     const now = Date.now()
+    // Sanitise to the shape-locked rules: one out-of-shape field
+    // (long name, long/non-https photo URL, odd provider) rejects the
+    // WHOLE update and the user never appears in Registered users.
+    const photo =
+      typeof user.photoURL === 'string' &&
+      /^https:\/\//i.test(user.photoURL) &&
+      user.photoURL.length <= 500
+        ? user.photoURL
+        : null
     await update(node, {
-      name: user.displayName,
-      email: user.email,
-      photoURL: user.photoURL,
-      provider: user.provider,
+      name: (user.displayName || 'Listener').slice(0, 80),
+      email: user.email.trim().toLowerCase(),
+      photoURL: photo,
+      provider: user.provider === 'google' ? 'google' : 'email',
       createdAt:
         Number.isFinite(prev?.createdAt) && (prev?.createdAt as number) > 0
           ? (prev?.createdAt as number)
@@ -251,10 +257,17 @@ export function recordGlobalPlay(track: Track) {
           inc,
         ),
       ])
+      // Rules: title/artist <=200 chars, artwork empty or saavncdn URL
+      // only — anything else rejects this update (top songs stay blank).
+      const art = track.artwork ?? ''
       await update(ref(db, `stats/days/${day}/songs/${track.id}`), {
-        title: cleanTitle(track.title),
-        artist: creditLine(track),
-        artwork: track.artwork ?? '',
+        title: cleanTitle(track.title).slice(0, 200),
+        artist: creditLine(track).slice(0, 200),
+        artwork:
+          art.length <= 500 &&
+          /^https:\/\/[a-z0-9.-]+\.saavncdn\.com\//.test(art)
+            ? art
+            : '',
       })
     } catch {
       /* stats are best-effort */

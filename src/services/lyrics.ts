@@ -1,5 +1,5 @@
 import type { Track } from '../types'
-import { cleanTitle, leadArtist, normTitle } from '../utils/format'
+import { albumTitleOf, cleanTitle, leadArtist, normTitle } from '../utils/format'
 
 /**
  * Lyrics via LRCLIB (verified 2026-12-23, CORS `access-control-allow-origin: *`):
@@ -38,10 +38,40 @@ export function lyricsTitle(title: string): string {
   return cleanTitle(title)
     .replace(/\(.*?\)/g, ' ')
     .replace(/\[.*?\]/g, ' ')
+    .replace(/\bfeat\.?\b.*$/i, ' ')
     .replace(/\b(trending version|slowed reverb|sped up|bass boosted|lofi|lo-fi|remix|reprise|cover|unplugged|8d|official audio|official video)\b/gi, ' ')
+    // "Song Name - Remix / From Movie / Single" style suffixes.
+    .replace(/\s+[-–|]\s+.*$/, '')
     .replace(/\s*[-–|]\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/** Title variants worth trying, best first, deduplicated. */
+function titleVariants(track: Track): string[] {
+  const out: string[] = []
+  const add = (v: string) => {
+    const t = v.replace(/\s+/g, ' ').trim()
+    if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t)
+  }
+  add(lyricsTitle(track.title))
+  add(cleanTitle(track.title).replace(/\(.*?\)/g, ' ').replace(/\[.*?\]/g, ' '))
+  // First segment before a dash ("Tum Hi Ho - Aashiqui 2" -> "Tum Hi Ho").
+  add(cleanTitle(track.title).split(/\s+[-–|]\s+/)[0])
+  return out.slice(0, 3)
+}
+
+/** Artist variants: lead credit, then other credits (composer-led rows
+ *  often hide the singer LRCLIB knows), capped to keep lookups bounded. */
+function artistVariants(track: Track): string[] {
+  const credits = track.artist.split(',').map((c) => c.trim()).filter(Boolean)
+  const ordered = [leadArtist(track), ...credits]
+  const out: string[] = []
+  for (const c of ordered) {
+    if (c && c !== 'Unknown artist' && !out.some((x) => x.toLowerCase() === c.toLowerCase()))
+      out.push(c)
+  }
+  return out.slice(0, 3)
 }
 
 export function parseSynced(raw: string): LyricLine[] {
@@ -90,54 +120,103 @@ function bestMatch(
 ): Lyrics | null {
   if (!Array.isArray(results) || !results.length) return null
   const want = normTitle(title)
+  const artistWords = new Set(
+    artist.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2),
+  )
   const scored = results
     .map((r) => {
-      const nameOk = normTitle(r.trackName || '') === want
-      const artistOk = (r.artistName || '')
-        .toLowerCase()
-        .split(/[^a-z]+/)
-        .some((w) => w.length > 2 && artist.toLowerCase().includes(w))
+      const nameOk = !!want && normTitle(r.trackName || '') === want
+      const rWords = (r.artistName || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+      const shared = rWords.filter((w) => artistWords.has(w)).length
+      const artistOk = shared >= 1
       const durDiff = duration && r.duration ? Math.abs(r.duration - duration) : 999
       const syncedBonus = r.syncedLyrics ? 0 : 40
       return {
-        r,
-        score: (nameOk ? 0 : 1000) + (artistOk ? 0 : 500) + durDiff + syncedBonus,
+        r, nameOk, artistOk, durDiff,
+        score: (nameOk ? 0 : 1000) + (artistOk ? 0 : 500) + Math.min(durDiff, 120) + syncedBonus,
       }
     })
     .sort((a, b) => a.score - b.score)
-  for (const { r, score } of scored.slice(0, 3)) {
-    if (score > 1600) break // too far from this track to trust
-    const hit = toLyrics(r)
-    if (hit) return hit
+  for (const { r, nameOk, artistOk, durDiff } of scored.slice(0, 4)) {
+    // Trust rules — wrong lyrics are worse than none:
+    //  exact title + (artist overlap OR duration within 5s), or
+    //  exact title + synced/plain present when we have no duration to check.
+    // A different title is never accepted, however close the duration is.
+    if (!nameOk) continue
+    if (artistOk && durDiff <= 45) { const hit = toLyrics(r); if (hit) return hit }
+    if (!artistOk && durDiff <= 5) { const hit = toLyrics(r); if (hit) return hit }
+    if (artistOk && durDiff === 999) { const hit = toLyrics(r); if (hit) return hit }
+  }
+  // Plain-only fallback: exact title + artist, any duration (live/remix
+  // lengths differ, but the words are the same song's).
+  for (const { r, nameOk, artistOk } of scored) {
+    if (!nameOk || !artistOk) continue
+    if (typeof r.plainLyrics === 'string' && r.plainLyrics.trim())
+      return { synced: null, plain: r.plainLyrics.trim(), instrumental: false }
   }
   return null
 }
 
-async function fetchLyrics(track: Track): Promise<Lyrics | null> {
-  const title = lyricsTitle(track.title)
-  const artist = leadArtist(track)
-  if (!title) return null
+interface FetchOutcome {
+  lyrics: Lyrics | null
+  /** true when every request failed (network) — not a known miss. */
+  failed: boolean
+}
 
-  // 1) Structured search by track + artist (200 even when empty).
-  try {
-    const results = (await fetchJson(
-      `https://lrclib.net/api/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`,
-    )) as LrclibRecord[] | null
-    const hit = bestMatch(results, title, artist, track.duration)
-    if (hit) return hit
-  } catch {
-    /* fall through to broader search */
+async function fetchLyrics(track: Track): Promise<FetchOutcome> {
+  const titles = titleVariants(track)
+  const artists = artistVariants(track)
+  if (!titles.length) return { lyrics: null, failed: false }
+  const album = albumTitleOf(track)
+  let anySuccess = false
+  const attempt = async (url: string, title: string, artist: string) => {
+    try {
+      const results = (await fetchJson(url)) as LrclibRecord[] | null
+      anySuccess = true
+      return bestMatch(results, title, artist, track.duration)
+    } catch {
+      return null
+    }
   }
 
-  // 2) Broader free-text search (title + artist), same matching.
-  try {
-    const results = (await fetchJson(
-      `https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${artist}`)}`,
-    )) as LrclibRecord[] | null
-    return bestMatch(results, title, artist, track.duration)
-  } catch {
-    return null
+  // 1) Structured search: best title x each artist credit. Search-first
+  //    because /api/search always answers 200 (empty = no match).
+  for (const artist of artists) {
+    const hit = await attempt(
+      `https://lrclib.net/api/search?track_name=${encodeURIComponent(titles[0])}&artist_name=${encodeURIComponent(artist)}`,
+      titles[0], artist,
+    )
+    if (hit) return { lyrics: hit, failed: false }
   }
+  // 2) Title variants (dash/feat decorations LRCLIB may not know).
+  for (const title of titles.slice(1)) {
+    const hit = await attempt(
+      `https://lrclib.net/api/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artists[0] || '')}`,
+      title, artists[0] || '',
+    )
+    if (hit) return { lyrics: hit, failed: false }
+  }
+  // 3) Album-scoped structured search when the album differs from title.
+  if (album && normTitle(album) !== normTitle(titles[0])) {
+    const hit = await attempt(
+      `https://lrclib.net/api/search?track_name=${encodeURIComponent(titles[0])}&album_name=${encodeURIComponent(album)}`,
+      titles[0], artists[0] || '',
+    )
+    if (hit) return { lyrics: hit, failed: false }
+  }
+  // 4) Broader free-text searches, then title-only as last resort.
+  const queries = [
+    ...artists.slice(0, 2).map((a) => `${titles[0]} ${a}`),
+    titles[0],
+  ]
+  for (const q of queries) {
+    const hit = await attempt(
+      `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`,
+      titles[0], artists[0] || '',
+    )
+    if (hit) return { lyrics: hit, failed: false }
+  }
+  return { lyrics: null, failed: !anySuccess }
 }
 
 const lyricsKey = (track: Track) =>
@@ -165,13 +244,17 @@ export function getLyrics(track: Track): Promise<Lyrics | null> {
   const existing = inflight.get(key)
   if (existing) return existing
   const run = fetchLyrics(track)
-    .then((lyrics) => {
-      // Cache hits AND misses (null) for the session so a song without
-      // lyrics is never looked up twice. Evict oldest, never clear all.
-      if (cache.size >= 160) {
-        for (const oldest of [...cache.keys()].slice(0, 40)) cache.delete(oldest)
+    .then(({ lyrics, failed }) => {
+      // Cache hits AND genuine misses (null) for the session so a song
+      // without lyrics is never looked up twice. A total network failure
+      // is NOT cached — reopening the panel retries instead of showing
+      // "no lyrics" until reload. Evict oldest, never clear all.
+      if (!failed) {
+        if (cache.size >= 160) {
+          for (const oldest of [...cache.keys()].slice(0, 40)) cache.delete(oldest)
+        }
+        cache.set(key, lyrics)
       }
-      cache.set(key, lyrics)
       return lyrics
     })
     .catch(() => null)
