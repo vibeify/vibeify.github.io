@@ -258,3 +258,22 @@ Firebase config can be overridden with `VITE_FIREBASE_*` env vars
 Unofficial fan project by Krishna. Music catalog via a
 JioSaavn-compatible worker, artist photos via Deezer, lyrics via LRCLIB.
 All music rights belong to their respective owners.
+
+## SEO & GitHub repo settings
+
+Target query: **Vibeify** → https://vibeify.github.io/ (canonical root;
+hash routes are not separately indexable, so `public/sitemap.xml` lists
+only `/`). On-page: keyword title/meta, Open Graph + Twitter cards,
+`en-IN` hreflang, JSON-LD (`WebSite` + `WebApplication` + `Organization`
+with GitHub `sameAs`), crawlable `<noscript>` landing copy, `robots.txt`
+allow-all with sitemap.
+
+Recommended GitHub repo settings (Settings → General / About ⚙️):
+
+- **Description:** `VIBEIFY — Feel the Music. Free music streaming web app: 320 kbps songs, synced lyrics, smart recommendations & playlists. Built with React + TypeScript.`
+- **Website:** `https://vibeify.github.io/`
+- **Topics:** `music-streaming`, `react`, `typescript`, `tailwindcss`, `pwa`, `lyrics`, `playlists`, `vite`, `firebase`, `bollywood`, `punjabi-music`
+
+Search Console: property `https://vibeify.github.io/` is verified —
+submit `https://vibeify.github.io/sitemap.xml` under Sitemaps and use
+URL Inspection → Request indexing on the homepage after each big deploy.
