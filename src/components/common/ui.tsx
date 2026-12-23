@@ -18,7 +18,7 @@ export function Section({
       <div className="mb-4 flex items-end justify-between gap-4 px-5 md:px-8">
         <div className="min-w-0">
           {eyebrow && <p className="eyebrow mb-1.5">{eyebrow}</p>}
-          <h2 className="font-display text-[24px] font-semibold leading-tight text-cream sm:text-[26px] md:text-[30px]">
+          <h2 className="font-display text-[23px] font-semibold leading-tight text-cream sm:text-[26px] md:text-[30px]">
             {title}
           </h2>
           {subtitle && <p className="mt-1 text-[13px] leading-relaxed text-fog">{subtitle}</p>}
@@ -40,7 +40,7 @@ export function Section({
 
 export function RowScroller({ children }: { children: ReactNode }) {
   return (
-    <div className="stagger no-scrollbar fade-edges flex snap-x gap-4 overflow-x-auto scroll-smooth scroll-px-5 px-5 pb-2 after:w-1 after:flex-none after:content-[''] md:scroll-px-8 md:px-8">
+    <div className="stagger no-scrollbar fade-edges flex snap-x snap-proximity gap-3.5 overflow-x-auto overscroll-x-contain scroll-smooth scroll-px-5 px-5 pb-2 md:gap-4 after:w-1 after:flex-none after:content-[''] md:scroll-px-8 md:px-8">
       {children}
     </div>
   )
@@ -63,7 +63,7 @@ export function CardSkeletons({ count = 6 }: { count?: number }) {
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div role="alert" className="mx-5 flex flex-col items-center gap-3 rounded-2xl border border-line bg-panel px-6 py-10 text-center md:mx-8">
+    <div role="alert" className="mx-5 flex flex-col items-center gap-3 rounded-2xl border border-line bg-panel px-5 py-8 text-center md:mx-8 md:px-6 md:py-10">
       <AlertCircle className="text-fog" size={28} />
       <p className="text-sm text-fog">{message || 'Something went wrong loading music.'}</p>
       <button
@@ -89,7 +89,7 @@ export function EmptyState({
   const actionCls =
     'btn-cobalt mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold'
   return (
-    <div className="mx-5 flex flex-col items-center rounded-2xl border border-dashed border-line bg-panel/40 px-6 py-12 text-center md:mx-8">
+    <div className="mx-5 flex flex-col items-center rounded-2xl border border-dashed border-line bg-panel/40 px-5 py-9 text-center md:mx-8 md:px-6 md:py-12">
       <span className="grid h-14 w-14 place-items-center rounded-full border border-cobalt/40 bg-cobalt/[0.14] text-cobalt-bright">
         <Icon size={24} />
       </span>
