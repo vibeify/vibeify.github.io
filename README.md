@@ -123,20 +123,20 @@ Firebase console → Realtime Database → Rules → paste → Publish:
 {
   "rules": {
     "users": {
-      ".read": "auth !== null && auth.token.email === 'work06731@gmail.com'",
+      ".read": "auth !== null && auth.token.email === 'work06731@gmail.com' && auth.token.email_verified == true",
       "$uid": {
-        ".read": "auth !== null && (auth.uid === $uid || auth.token.email === 'work06731@gmail.com')",
+        ".read": "auth !== null && (auth.uid === $uid || auth.token.email === 'work06731@gmail.com' && auth.token.email_verified == true)",
         ".write": "auth !== null && auth.uid === $uid"
       }
     },
     "presence": {
-      ".read": "auth !== null && auth.token.email === 'work06731@gmail.com'",
+      ".read": "auth !== null && auth.token.email === 'work06731@gmail.com' && auth.token.email_verified == true",
       "$session": {
         ".write": true
       }
     },
     "stats": {
-      ".read": "auth !== null && auth.token.email === 'work06731@gmail.com'",
+      ".read": "auth !== null && auth.token.email === 'work06731@gmail.com' && auth.token.email_verified == true",
       ".write": true
     }
   }
