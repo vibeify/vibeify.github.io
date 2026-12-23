@@ -73,7 +73,7 @@ function PlayButton({ large = false }: { large?: boolean }) {
       onClick={() => void toggle()}
       aria-label={playing ? 'Pause' : 'Play'}
       className={`play-main grid flex-none place-items-center rounded-full ${
-        large ? 'h-16 w-16 sm:h-[72px] sm:w-[72px]' : 'h-11 w-11'
+        large ? 'h-14 w-14 sm:h-[72px] sm:w-[72px]' : 'h-11 w-11'
       }`}
     >
       {buffering ? (
@@ -286,7 +286,7 @@ export function PlayerBar() {
           Prev
         </span>
         <div className="absolute left-0 top-0 h-[3px] bg-cobalt-bright md:hidden" style={{ width: `${pct}%` }} />
-        <div className="mx-auto flex max-w-[1600px] items-center gap-2 px-3 py-2.5 md:gap-4 md:px-5 md:py-3">
+        <div className="mx-auto flex max-w-[1600px] items-center gap-1.5 px-2.5 py-2.5 sm:gap-2 sm:px-3 md:gap-4 md:px-5 md:py-3">
           <button
             className="flex min-w-0 flex-1 items-center gap-3 text-left md:max-w-[320px]"
             onClick={() => setExpanded(true)}
@@ -392,7 +392,7 @@ export function FullPlayer() {
           <div aria-hidden className="pointer-events-none fixed -left-32 top-[8%] h-96 w-96 rounded-full bg-cobalt/30 blur-[130px]" />
           <div aria-hidden className="pointer-events-none fixed -right-24 bottom-[4%] h-80 w-80 rounded-full bg-cobalt-bright/20 blur-[120px]" />
           <div
-            className={`relative z-10 mx-auto flex w-full flex-col px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-6 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-10 ${
+            className={`relative z-10 mx-auto flex w-full flex-col px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pt-[calc(1rem+env(safe-area-inset-top))] transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-10 ${
               lyricsOpen ? 'h-[100dvh] max-h-[100dvh] max-w-7xl overflow-hidden md:px-10 lg:px-14' : 'min-h-[100dvh] max-w-2xl'
             }`}
           >
@@ -453,7 +453,7 @@ export function FullPlayer() {
                   : 'flex flex-col'
               }
             >
-            <div className={`relative flex-none ${lyricsOpen ? 'mt-3 md:mx-auto md:mt-2 md:w-[min(430px,100%,42dvh)]' : 'mx-auto mt-4 w-[min(440px,86vw,46dvh)] sm:mt-6'}`}>
+            <div className={`relative flex-none ${lyricsOpen ? 'mt-3 md:mx-auto md:mt-2 md:w-[min(430px,100%,42dvh)]' : 'mx-auto mt-3 w-[min(440px,84vw,42dvh)] sm:mt-6 sm:w-[min(440px,86vw,46dvh)]'}`}>
               {lyricsOpen && current.artwork && (
                 <img src={current.artwork} alt="" aria-hidden className="lyr-art-glow pointer-events-none absolute inset-0 hidden h-full w-full rounded-[32px] object-cover md:block" />
               )}
@@ -466,7 +466,7 @@ export function FullPlayer() {
                 alt=""
                 className={`relative aspect-square object-cover transition-[width,border-radius] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   lyricsOpen
-                    ? 'lyr-artwork w-16 rounded-[16px] md:w-full md:rounded-[32px]'
+                    ? 'lyr-artwork w-14 rounded-[14px] sm:w-16 sm:rounded-[16px] md:w-full md:rounded-[32px]'
                     : 'w-full rounded-[28px] shadow-2xl shadow-black/80'
                 }`}
               />
@@ -484,13 +484,13 @@ export function FullPlayer() {
                 <h2
                   className={`line-clamp-2 leading-[1.12] text-cream ${
                     lyricsOpen
-                      ? 'text-[20px] font-extrabold tracking-[-0.02em] md:mt-2 md:text-[32px]'
+                      ? 'text-[18px] font-extrabold tracking-[-0.02em] sm:text-[20px] md:mt-2 md:text-[32px]'
                       : 'font-display text-[24px] font-semibold sm:text-[30px]'
                   }`}
                 >
                   {cleanTitle(current.title)}
                 </h2>
-                <p className="mt-1 truncate text-[15px] text-silver">{creditLine(current)}</p>
+                <p className="mt-0.5 truncate text-[13px] text-silver sm:mt-1 sm:text-[15px]">{creditLine(current)}</p>
               </div>
               <LikeButton size={23} />
             </div>
@@ -517,13 +517,13 @@ export function FullPlayer() {
               <SeekBar />
             </div>
 
-            <div className="mt-3 flex items-center justify-between gap-1 sm:mt-4">
+            <div className="mt-2 flex items-center justify-between gap-0.5 sm:mt-4 sm:gap-1">
               <ShuffleButton large />
-              <button className="icon-btn h-12 w-12 sm:h-14 sm:w-14" onClick={() => void prev()} aria-label="Previous">
+              <button className="icon-btn h-11 w-11 sm:h-14 sm:w-14" onClick={() => void prev()} aria-label="Previous">
                 <SkipBack size={30} className="fill-current" />
               </button>
               <PlayButton large />
-              <button className="icon-btn h-12 w-12 sm:h-14 sm:w-14" onClick={() => void next()} aria-label="Next">
+              <button className="icon-btn h-11 w-11 sm:h-14 sm:w-14" onClick={() => void next()} aria-label="Next">
                 <SkipForward size={30} className="fill-current" />
               </button>
               <RepeatButton large />
@@ -536,7 +536,7 @@ export function FullPlayer() {
               </button>
             </div>
             {/* Action row: lyrics / speed / radio */}
-            <div className={`relative flex items-center justify-center gap-2.5 ${lyricsOpen ? 'mt-2.5' : 'mt-4 sm:mt-5'}`}>
+            <div className={`relative flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 ${lyricsOpen ? 'mt-2' : 'mt-3 sm:mt-5'}`}>
               <LyricsButton onToggle={() => setLyricsOpen(!lyricsOpen)} />
               <button className="toggle-btn lg" aria-label="Share song" title="Share song"
                 onClick={() => current && void shareTrack(current, useUi.getState().toast)}>
@@ -691,7 +691,7 @@ export function QueueDrawer() {
         transition: dx ? 'none' : 'transform 0.25s cubic-bezier(0.22,1,0.36,1), opacity 0.2s',
         touchAction: 'pan-y',
       }}
-      className={`relative flex items-center gap-1.5 rounded-xl px-2 py-2 transition hover:bg-white/[0.04] ${
+      className={`relative flex items-center gap-1 rounded-xl px-1.5 py-1.5 transition hover:bg-white/[0.04] sm:gap-1.5 sm:px-2 sm:py-2 ${
         isCurrent ? 'bg-cobalt/[0.16]' : ''
       } ${dragOver === i && dragging !== i ? 'shadow-[inset_0_2px_0_0_#5b82d6]' : ''} ${
         dragging === i ? 'opacity-45' : ''
@@ -721,7 +721,7 @@ export function QueueDrawer() {
         <>
           <span className="flex flex-none flex-col">
             <button
-              className="icon-btn h-6 w-8"
+              className="icon-btn queue-step"
               onClick={() => move(i, -1)}
               disabled={i === 0 || i - 1 === index}
               aria-label={`Move ${cleanTitle(t.title)} up in queue`}
@@ -730,7 +730,7 @@ export function QueueDrawer() {
               <ChevronUp size={15} />
             </button>
             <button
-              className="icon-btn h-6 w-8"
+              className="icon-btn queue-step"
               onClick={() => move(i, 1)}
               disabled={i === queue.length - 1 || i + 1 === index}
               aria-label={`Move ${cleanTitle(t.title)} down in queue`}
@@ -740,7 +740,7 @@ export function QueueDrawer() {
             </button>
           </span>
           <button
-            className="icon-btn h-10 w-10 flex-none"
+            className="icon-btn h-11 w-11 flex-none"
             onClick={() => { removeFromQueue(i); toast('Removed from queue') }}
             aria-label="Remove from queue"
             title="Remove (or swipe left)"
@@ -772,7 +772,7 @@ export function QueueDrawer() {
             className="fixed bottom-[calc(144px+env(safe-area-inset-bottom))] right-0 top-0 z-[86] flex w-full max-w-sm flex-col border-b border-l border-line bg-panel shadow-2xl shadow-black/60 md:bottom-[104px] md:rounded-bl-[28px]"
             aria-label="Queue"
           >
-            <div className="flex items-center justify-between px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))]">
+            <div className="flex items-center justify-between px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-5 sm:pb-4 sm:pt-[calc(1rem+env(safe-area-inset-top))]">
               <div>
                 <p className="eyebrow">Up Next</p>
                 <h3 className="font-display text-[22px] font-semibold text-cream">Queue</h3>
@@ -791,7 +791,7 @@ export function QueueDrawer() {
               </button>
             </div>
             {queue.length > 0 && (
-              <div className="flex gap-2 px-5 pb-3">
+              <div className="flex gap-2 px-4 pb-3 sm:px-5">
                 <button
                   onClick={saveQueueAsPlaylist}
                   className="btn-cobalt flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-[13px] font-bold"

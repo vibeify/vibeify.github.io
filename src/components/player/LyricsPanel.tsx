@@ -428,7 +428,7 @@ export function LyricsPanel({ track }: { track: Track }) {
               }}
               onClick={() => onTapLine(line, i)}
               aria-current={isActive ? 'true' : undefined}
-              className={`lyr-line block w-full origin-left py-[0.42em] text-left ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
+              className={`lyr-line block w-full origin-left py-[0.34em] text-left md:py-[0.42em] ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
               style={{
                 opacity,
                 transform: `scale(${isActive ? 1 : 0.985}) translateY(${isActive ? 0 : signed < 0 ? -2 : 5}px) translateZ(0)`,
@@ -482,7 +482,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         <div className="lyr-sync flex items-center gap-0.5 rounded-full px-1 py-0.5">
           <button
             onClick={() => setSongOffset(track.id, songOffset - 0.25)}
-            className="grid h-8 w-8 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
+            className="grid h-10 w-10 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
             aria-label="Delay lyrics by 0.25 seconds"
             title="Lyrics aage hain? Delay karo (−0.25s)"
           >
@@ -493,7 +493,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           </span>
           <button
             onClick={() => setSongOffset(track.id, songOffset + 0.25)}
-            className="grid h-8 w-8 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
+            className="grid h-10 w-10 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
             aria-label="Show lyrics 0.25 seconds earlier"
             title="Lyrics late hain? Pehle dikhao (+0.25s)"
           >
@@ -502,7 +502,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           {songOffset !== 0 && (
             <button
               onClick={() => setSongOffset(track.id, 0)}
-              className="grid h-8 w-8 place-items-center rounded-full text-fog transition hover:bg-white/10 hover:text-cream active:scale-90"
+              className="grid h-10 w-10 place-items-center rounded-full text-fog transition hover:bg-white/10 hover:text-cream active:scale-90"
               aria-label="Reset sync for this song"
               title="Reset sync"
             >
@@ -526,7 +526,7 @@ export function LyricsPanel({ track }: { track: Track }) {
       {lyrics.plain?.split('\n').map((line, i) => (
         <p
           key={i}
-          className={`py-[0.3em] text-[24px] font-bold leading-[1.28] tracking-[-0.02em] text-white/80 sm:text-[28px] ${
+          className={`py-[0.3em] text-[21px] font-bold leading-[1.35] tracking-[-0.02em] text-white/80 sm:text-[28px] sm:leading-[1.28] ${
             line.trim() ? '' : 'py-3'
           }`}
         >
