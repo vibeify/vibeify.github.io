@@ -20,6 +20,16 @@ export const ADMIN_EMAIL = 'work06731@gmail.com'
 export const isAdminEmail = (email?: string | null) =>
   !!email && email.trim().toLowerCase() === ADMIN_EMAIL
 
+/**
+ * Full admin check: the admin email AND a verified address, so someone
+ * registering the admin email with email/password (unverified) cannot
+ * unlock the admin UI or download. Google sign-in is always verified.
+ * RTDB rules should mirror this with auth.token.email_verified == true.
+ */
+export const isAdminUser = (
+  user?: { email?: string | null; emailVerified?: boolean } | null,
+) => isAdminEmail(user?.email) && user?.emailVerified === true
+
 export interface PresenceEntry {
   uid: string
   name: string
