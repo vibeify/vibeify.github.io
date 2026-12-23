@@ -5,12 +5,12 @@
     <!-- Security headers (meta form — GitHub Pages cannot set real headers).
          CSP: scripts only from self + Deezer JSONP + Google API loader
          (Firebase Auth popup); styles allow inline for animation libs;
-         images/media allow https CDNs (Saavn/Deezer/Google artwork+streams). -->
+         images/media only from the actual CDNs (Saavn/Deezer/Google photos). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://api.deezer.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://saavn-extension.work06731.workers.dev https://*.saavncdn.com https://api.deezer.com https://lrclib.net https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseinstallations.googleapis.com https://www.googleapis.com; frame-src https://vibeify-musix.firebaseapp.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+      content="default-src 'self'; script-src 'self' https://api.deezer.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.saavncdn.com https://*.dzcdn.net https://*.googleusercontent.com; media-src 'self' blob: https://*.saavncdn.com; connect-src 'self' https://saavn-extension.work06731.workers.dev https://*.saavncdn.com https://api.deezer.com https://lrclib.net https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://vibeify-musix.firebaseapp.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
     />
-    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="referrer" content="no-referrer" />
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -21,14 +21,20 @@
     <meta name="apple-mobile-web-app-title" content="VIBEIFY" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#171817" />
-    <meta name="description" content="VIBEIFY — FEEL THE MUSIC. A premium music streaming experience." />
+    <meta name="description" content="VIBEIFY — FEEL THE MUSIC. Music has a new feeling: smart recommendations, synced lyrics, playlists and streaming in up to 320 kbps." />
+    <meta name="author" content="Krishna" />
+    <meta name="keywords" content="VIBEIFY, music streaming, Bollywood songs, Punjabi songs, lyrics, playlists, 320 kbps" />
+    <meta name="robots" content="index, follow" />
+    <meta name="application-name" content="VIBEIFY" />
     <meta property="og:title" content="VIBEIFY — FEEL THE MUSIC." />
     <meta property="og:description" content="Music has a new feeling." />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="VIBEIFY" />
+    <meta property="og:locale" content="en_IN" />
     <link rel="canonical" href="https://vibeify.github.io/" />
     <meta property="og:url" content="https://vibeify.github.io/" />
     <meta property="og:image" content="https://vibeify.github.io/icons/icon-512.png" />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="VIBEIFY — FEEL THE MUSIC." />
     <meta name="twitter:description" content="Music has a new feeling." />
     <meta name="twitter:image" content="https://vibeify.github.io/icons/icon-512.png" />
@@ -41,6 +47,22 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>VIBEIFY — FEEL THE MUSIC.</title>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "VIBEIFY",
+      "alternateName": "VIBEIFY — FEEL THE MUSIC.",
+      "url": "https://vibeify.github.io/",
+      "description": "Music has a new feeling. Smart recommendations, synced lyrics, playlists and streaming in up to 320 kbps.",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Web",
+      "browserRequirements": "Requires JavaScript",
+      "inLanguage": "en-IN",
+      "author": { "@type": "Person", "name": "Krishna", "url": "https://github.com/vibeify" },
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+    }
+    </script>
   </head>
   <body>
     <div id="root"></div>
