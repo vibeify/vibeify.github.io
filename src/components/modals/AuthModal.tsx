@@ -107,7 +107,7 @@ export function AuthModal() {
                   </p>
                 </div>
               </div>
-              <button className="icon-btn h-10 w-10" onClick={close} aria-label="Close">
+              <button className="icon-btn h-10 w-10" onClick={close} aria-label="Close" title="Close">
                 <X size={19} />
               </button>
             </div>
@@ -151,7 +151,7 @@ export function AuthModal() {
                   type="button"
                   onClick={google}
                   disabled={googleBusy || busy}
-                  aria-label="Continue with Google"
+                  aria-label="Continue with Google" title="Continue with Google"
                   className="btn-google flex min-h-[54px] w-full items-center justify-center gap-3 rounded-full bg-cream text-[15px] font-bold text-[#1f1f1f] shadow-[0_10px_30px_rgba(52,84,161,0.35)] transition hover:brightness-105 hover:shadow-[0_12px_36px_rgba(52,84,161,0.5)] active:scale-[0.985] disabled:opacity-60"
                 >
                   {googleBusy ? (

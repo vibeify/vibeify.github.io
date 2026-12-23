@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ListMusic, Plus, X } from 'lucide-react'
+import { Check, ExternalLink, Keyboard, ListMusic, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useLibrary } from '../../store/library'
 import { useModalFocus } from '../../hooks/useModalFocus'
@@ -39,7 +39,7 @@ function Shell({
           >
             <div className="mb-5 flex items-center justify-between">
               <h3 className="font-display text-[22px] font-semibold text-cream">{title}</h3>
-              <button className="icon-btn -mr-2 h-11 w-11 flex-none" onClick={onClose} aria-label="Close">
+              <button className="icon-btn -mr-2 h-11 w-11 flex-none" onClick={onClose} aria-label="Close" title="Close">
                 <X size={19} />
               </button>
             </div>
@@ -249,6 +249,48 @@ export function ShortcutsModal() {
           </li>
         ))}
       </ul>
+    </Shell>
+  )
+}
+
+
+export function AboutModal() {
+  const open = useUi((s) => s.aboutOpen)
+  const setOpen = useUi((s) => s.setAboutOpen)
+  const setShortcutsOpen = useUi((s) => s.setShortcutsOpen)
+  return (
+    <Shell open={open} onClose={() => setOpen(false)} title="About VIBEIFY">
+      <p className="eyebrow">Feel the music</p>
+      <p className="mt-3 text-[14px] leading-relaxed text-fog">
+        VIBEIFY is a premium music streaming experience — smart
+        recommendations, synced lyrics, up to 320 kbps audio, playlists
+        and a player that stays with you across every page.
+      </p>
+      <div className="mt-5 space-y-2.5 rounded-2xl border border-line bg-ink/60 p-4 text-[13px]">
+        <p className="flex justify-between gap-4"><span className="text-fog">Crafted by</span><span className="font-semibold text-cream">Krishna — BCA student &amp; developer</span></p>
+        <p className="flex justify-between gap-4"><span className="text-fog">Version</span><span className="font-semibold text-cream">v1.0.0</span></p>
+        <p className="flex justify-between gap-4"><span className="text-fog">Stack</span><span className="font-semibold text-cream">React · TypeScript · Tailwind · Firebase</span></p>
+      </div>
+      <div className="mt-5 flex flex-wrap gap-2.5">
+        <a
+          href="https://github.com/vibeify"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-cobalt inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold"
+        >
+          GitHub <ExternalLink size={15} />
+        </a>
+        <button
+          onClick={() => { setOpen(false); setShortcutsOpen(true) }}
+          className="btn-glass inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold"
+        >
+          <Keyboard size={16} /> Keyboard shortcuts
+        </button>
+      </div>
+      <p className="mt-5 text-[12px] leading-relaxed text-fog/80">
+        Unofficial fan project. Music catalog via a JioSaavn-compatible API;
+        artist photos via Deezer, lyrics via LRCLIB.
+      </p>
     </Shell>
   )
 }

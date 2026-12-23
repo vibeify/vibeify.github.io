@@ -70,8 +70,13 @@ export function SettingsModal() {
 
   const clearData = async () => {
     try {
-      const keys = Object.keys(localStorage).filter((k) => k.startsWith('vibeify-'))
+      // Every VIBEIFY key shape: vibeify-* stores, vibeify:* caches,
+      // plus the ephemeral presence session id.
+      const keys = Object.keys(localStorage).filter(
+        (k) => k.startsWith('vibeify-') || k.startsWith('vibeify:'),
+      )
       keys.forEach((k) => localStorage.removeItem(k))
+      sessionStorage.removeItem('vibeify-session-id')
       if ('caches' in window) {
         const names = await caches.keys()
         await Promise.all(names.map((n) => caches.delete(n)))
