@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ListMusic, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useLibrary } from '../../store/library'
+import { useModalFocus } from '../../hooks/useModalFocus'
 import { useUi } from '../../store/ui'
 
 function Shell({
@@ -12,6 +13,7 @@ function Shell({
   title: string
   children: React.ReactNode
 }) {
+  const panelRef = useModalFocus<HTMLDivElement>(open, onClose)
   return (
     <AnimatePresence>
       {open && (
@@ -26,6 +28,8 @@ function Shell({
           aria-label={title}
         >
           <motion.div
+            ref={panelRef}
+            tabIndex={-1}
             initial={{ y: 40, opacity: 0, scale: 0.98 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 30, opacity: 0 }}
@@ -105,6 +109,7 @@ export function PlaylistPicker() {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="New playlist name"
+          maxLength={80}
           className={inputCls}
           aria-label="New playlist name"
         />
@@ -142,6 +147,7 @@ export function CreatePlaylistModal() {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Playlist name"
+          maxLength={80}
           className={inputCls}
           aria-label="Playlist name"
           required
@@ -150,6 +156,7 @@ export function CreatePlaylistModal() {
           value={desc}
           onChange={(e) => setDesc(e.target.value)}
           placeholder="Description (optional)"
+          maxLength={300}
           rows={3}
           className={`${inputCls} resize-none`}
           aria-label="Playlist description"
@@ -211,6 +218,37 @@ export function ConfirmModal({
           {confirmLabel}
         </button>
       </div>
+    </Shell>
+  )
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['Space', 'Play / pause'],
+  ['← / →', 'Seek −10s / +10s'],
+  ['↑ / ↓', 'Volume up / down'],
+  ['Ctrl/⌘ + K', 'Search'],
+  ['Esc', 'Close dialog'],
+  ['?', 'This help'],
+]
+
+export function ShortcutsModal() {
+  const open = useUi((s) => s.shortcutsOpen)
+  const setOpen = useUi((s) => s.setShortcutsOpen)
+  return (
+    <Shell open={open} onClose={() => setOpen(false)} title="Keyboard shortcuts">
+      <ul className="space-y-1.5">
+        {SHORTCUTS.map(([key, label]) => (
+          <li
+            key={key}
+            className="flex items-center justify-between gap-4 rounded-xl border border-line bg-ink/60 px-4 py-3"
+          >
+            <span className="text-[14px] font-medium text-cream">{label}</span>
+            <kbd className="flex-none rounded-lg border border-line bg-panel2 px-2.5 py-1 text-[12px] font-bold text-silver">
+              {key}
+            </kbd>
+          </li>
+        ))}
+      </ul>
     </Shell>
   )
 }

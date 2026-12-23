@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { friendlyAuthError, useAuth } from '../../store/auth'
 import { useUi } from '../../store/ui'
 import { LogoMark } from '../common/Logo'
+import { useModalFocus } from '../../hooks/useModalFocus'
 
 const inputCls =
   'w-full rounded-xl border border-line bg-ink px-4 py-3 text-[16px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
@@ -37,6 +38,8 @@ export function AuthModal() {
     setPassword('')
     setOpen(false)
   }
+
+  const panelRef = useModalFocus<HTMLDivElement>(open, close)
 
   const google = async () => {
     setError('')
@@ -80,6 +83,8 @@ export function AuthModal() {
           aria-label={user ? 'Your account' : mode === 'login' ? 'Log in' : 'Create account'}
         >
           <motion.div
+            ref={panelRef}
+            tabIndex={-1}
             initial={{ y: 40, opacity: 0, scale: 0.98 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 30, opacity: 0 }}
@@ -196,6 +201,7 @@ export function AuthModal() {
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Your name"
                       autoComplete="name"
+                      maxLength={60}
                       className={inputCls}
                       aria-label="Your name"
                     />
@@ -206,6 +212,7 @@ export function AuthModal() {
                     placeholder="Email"
                     type="email"
                     autoComplete="email"
+                    maxLength={254}
                     required
                     className={inputCls}
                     aria-label="Email"
@@ -218,6 +225,7 @@ export function AuthModal() {
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                     required
                     minLength={6}
+                    maxLength={128}
                     className={inputCls}
                     aria-label="Password"
                   />

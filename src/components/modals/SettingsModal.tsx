@@ -1,12 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Download, Gauge, Mic2, Radio, Timer, Trash2, X } from 'lucide-react'
+import { AudioLines, Download, Gauge, Mic2, Radio, Timer, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { usePwa } from '../../services/pwa'
-import { LYRICS_FLASH_STYLES, SPEEDS, useSettings } from '../../store/settings'
+import { AUDIO_QUALITIES, LYRICS_FLASH_STYLES, SPEEDS, useSettings } from '../../store/settings'
 import { FlashPreview } from '../player/lyricsFlash'
 import { useStats } from '../../store/stats'
 import { useUi } from '../../store/ui'
 import { ConfirmModal } from './Modals'
+import { useModalFocus } from '../../hooks/useModalFocus'
 
 function Toggle({
   checked, onChange, label,
@@ -65,6 +66,7 @@ export function SettingsModal() {
   const installed = usePwa((s) => s.installed)
   const promptInstall = usePwa((s) => s.promptInstall)
   const [confirmClear, setConfirmClear] = useState(false)
+  const panelRef = useModalFocus<HTMLDivElement>(open, () => setOpen(false))
 
   const clearData = async () => {
     try {
@@ -96,6 +98,8 @@ export function SettingsModal() {
             aria-label="Settings"
           >
             <motion.div
+              ref={panelRef}
+              tabIndex={-1}
               initial={{ y: 40, opacity: 0, scale: 0.98 }}
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: 30, opacity: 0 }}
@@ -188,6 +192,49 @@ export function SettingsModal() {
                         {rate}×
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-line bg-ink/60 px-4 py-4">
+                  <div className="flex items-center gap-4">
+                    <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt/[0.18] text-cobalt-bright">
+                      <AudioLines size={19} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold text-cream">Audio quality</span>
+                      <span className="block text-[12px] leading-relaxed text-fog">
+                        Streaming bitrate. Applies right away, even mid-song.
+                      </span>
+                    </span>
+                    <span className="flex-none rounded-full bg-cobalt/[0.2] px-3 py-1 text-[12px] font-bold text-cream">
+                      {AUDIO_QUALITIES.find((q) => q.id === settings.audioQuality)?.kbps} kbps
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Audio quality">
+                    {AUDIO_QUALITIES.map((q) => {
+                      const selected = settings.audioQuality === q.id
+                      return (
+                        <button
+                          key={q.id}
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => {
+                            settings.setAudioQuality(q.id)
+                            toast(`Audio quality: ${q.label} · ${q.kbps} kbps`)
+                          }}
+                          className={`min-h-[64px] rounded-2xl px-2 py-2.5 text-center transition active:scale-95 ${
+                            selected
+                              ? 'bg-cobalt/[0.16] shadow-lg shadow-cobalt/30 ring-2 ring-cobalt-bright'
+                              : 'border border-line bg-panel hover:border-cobalt/50'
+                          }`}
+                        >
+                          <span className={`block text-[14px] font-bold ${selected ? 'text-cream' : 'text-cream/85'}`}>
+                            {q.label}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] leading-snug text-fog">{q.hint}</span>
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
 
