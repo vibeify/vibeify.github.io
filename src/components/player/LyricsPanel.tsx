@@ -20,9 +20,9 @@ import { cleanTitle } from '../../utils/format'
  *  - Prefetched lyrics render instantly from cache (no skeleton flash).
  */
 
-const LEAD = 0.1 // highlight a hair early so it feels locked to the vocal
+const LEAD = 0.06 // highlight a hair early so it feels locked to the vocal
 const HOLD_MS = 2500 // manual-scroll hold before auto-scroll resumes
-const SCROLL_MS = 620
+const SCROLL_MS = 740
 
 const reducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -47,13 +47,29 @@ function buildWordTimings(lines: LyricLine[]): WordTiming[][] {
     const next = lines[i + 1]?.time
     const gap = next != null ? next - line.time : 4
     const span = Math.max(0.6, Math.min(gap, Math.max(2.2, words.length * 0.55), 9))
-    const weights = words.map((w) => w.length + 1)
+    // sqrt length: long words held a bit longer without starving short
+    // ones; punctuation adds a breath, like the singer pausing.
+    const weights = words.map((w) => {
+      const pause = /[.!?…]$/.test(w) ? 0.55 : /[,;:]$/.test(w) ? 0.3 : 0
+      return 0.65 + Math.sqrt(w.replace(/[^\p{L}\p{N}]/gu, '').length || 1) * 0.5 + pause
+    })
     const total = weights.reduce((a, b) => a + b, 0)
+    // Enforce a minimum word duration (no blink-and-miss flashes) by
+    // water-filling: clamp short words up, scale the rest down.
+    const MIN = Math.min(0.16, span / words.length)
+    let durs = weights.map((w) => (w / total) * span)
+    for (let pass = 0; pass < 3; pass++) {
+      const short = durs.filter((d) => d < MIN)
+      if (!short.length) break
+      const deficit = short.reduce((a, d) => a + (MIN - d), 0)
+      const longTotal = durs.filter((d) => d >= MIN).reduce((a, d) => a + d, 0)
+      if (longTotal <= deficit) break
+      durs = durs.map((d) => (d < MIN ? MIN : d - deficit * (d / longTotal)))
+    }
     let cursor = line.time
     return words.map((word, k) => {
-      const dur = (weights[k] / total) * span
-      const timing = { word, start: cursor, end: cursor + dur }
-      cursor += dur
+      const timing = { word, start: cursor, end: cursor + durs[k] }
+      cursor += durs[k]
       return timing
     })
   })
@@ -155,8 +171,8 @@ export function LyricsPanel({ track }: { track: Track }) {
       const started = performance.now()
       const step = (now: number) => {
         const p = Math.min(1, (now - started) / SCROLL_MS)
-        // easeOutQuint — fast start, feather-soft landing, no overshoot
-        const eased = 1 - Math.pow(1 - p, 5)
+        // easeOutQuart — gentle start, feather-soft landing, no overshoot
+        const eased = 1 - Math.pow(1 - p, 4)
         box.scrollTop = from + delta * eased
         if (p < 1) animRef.current = requestAnimationFrame(step)
         else {
@@ -334,8 +350,8 @@ export function LyricsPanel({ track }: { track: Track }) {
         {synced.map((line, i) => {
           const dist = activeIndex < 0 ? i + 1 : Math.abs(i - activeIndex)
           const isActive = i === activeIndex
-          const opacity = isActive ? 1 : dist === 1 ? 0.55 : dist === 2 ? 0.38 : 0.26
-          const blur = isActive || reducedMotion() ? 0 : dist === 1 ? 0.6 : 1.4
+          const opacity = isActive ? 1 : dist === 1 ? 0.5 : dist === 2 ? 0.34 : 0.22
+          const blur = isActive || reducedMotion() ? 0 : Math.min(1.6, dist * 0.55)
           return (
             <button
               key={`${line.time}-${i}`}
@@ -344,12 +360,12 @@ export function LyricsPanel({ track }: { track: Track }) {
               }}
               onClick={() => onTapLine(line, i)}
               aria-current={isActive ? 'true' : undefined}
-              className={`block w-full origin-left rounded-xl px-3 py-2 text-left font-display text-[21px] font-semibold leading-snug transition-[opacity,transform,filter,color] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-[24px] md:text-[27px] ${
+              className={`block w-full origin-left rounded-xl px-3 py-2.5 text-left font-display text-[21px] font-semibold leading-[1.38] tracking-[-0.01em] transition-[opacity,transform,filter,color] duration-[440ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-[24px] md:text-[27px] ${
                 isActive ? 'text-cream' : 'text-fog hover:text-cream'
               }`}
               style={{
                 opacity,
-                transform: `scale(${isActive ? 1 : 0.965}) translateZ(0)`,
+                transform: `scale(${isActive ? 1.02 : 0.985}) translateY(${isActive ? 0 : 2}px) translateZ(0)`,
                 filter: blur ? `blur(${blur}px)` : undefined,
                 willChange: dist <= 1 ? 'transform, opacity, filter' : undefined,
               }}

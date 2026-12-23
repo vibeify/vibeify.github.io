@@ -5,7 +5,6 @@ import {
   SkipForward, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { downloadTrack } from '../../services/download'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { SPEEDS, useSettings } from '../../store/settings'
@@ -14,6 +13,9 @@ import { cleanTitle, creditLine, fmtTime, fmtTotal } from '../../utils/format'
 import { Artwork } from '../common/Artwork'
 import { EqBars } from '../common/ui'
 import { LyricsPanel } from './LyricsPanel'
+import { useAuth } from '../../store/auth'
+import { isAdminEmail } from '../../services/admin'
+import { downloadTrack } from '../../services/download'
 
 function useFill(value: number, max: number) {
   return { '--fill': `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%` } as React.CSSProperties
@@ -64,8 +66,8 @@ function PlayButton({ large = false }: { large?: boolean }) {
     <button
       onClick={() => void toggle()}
       aria-label={playing ? 'Pause' : 'Play'}
-      className={`grid flex-none place-items-center rounded-full bg-cream text-ink shadow-xl shadow-black/50 transition hover:scale-105 active:scale-95 ${
-        large ? 'h-[72px] w-[72px]' : 'h-11 w-11'
+      className={`play-main grid flex-none place-items-center rounded-full ${
+        large ? 'h-16 w-16 sm:h-[72px] sm:w-[72px]' : 'h-11 w-11'
       }`}
     >
       {buffering ? (
@@ -90,7 +92,7 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
   const value = drag ?? progress
   return (
     <div className="flex w-full items-center gap-2.5">
-      {!compact && <span className="w-10 text-right text-[11px] tabular-nums text-fog">{fmtTime(value)}</span>}
+      {!compact && <span className="w-9 flex-none text-right text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(value)}</span>}
       <input
         type="range"
         min={0}
@@ -110,7 +112,7 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
           setDrag(null)
         }}
       />
-      {!compact && <span className="w-10 text-[11px] tabular-nums text-fog">{fmtTime(duration)}</span>}
+      {!compact && <span className="w-9 flex-none text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(duration)}</span>}
     </div>
   )
 }
@@ -173,7 +175,7 @@ export function PlayerBar() {
   const pct = duration > 0 ? (progress / duration) * 100 : 0
 
   return (
-    <div className="fixed inset-x-0 bottom-[68px] z-50 px-2 md:bottom-0 md:px-0">
+    <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-50 px-2 md:bottom-0 md:px-0">
       <div className="relative overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl shadow-black/70 backdrop-blur-xl md:rounded-none md:border-x-0 md:border-b-0">
         <div className="absolute left-0 top-0 h-[3px] bg-cobalt-bright md:hidden" style={{ width: `${pct}%` }} />
         <div className="mx-auto flex max-w-[1600px] items-center gap-2 px-3 py-2.5 md:gap-4 md:px-5 md:py-3">
@@ -197,7 +199,7 @@ export function PlayerBar() {
           <div className="flex flex-none items-center gap-1 md:flex-1 md:flex-col md:gap-1.5">
             <div className="flex items-center gap-1 md:gap-2">
               <span className="hidden md:contents"><ShuffleButton /></span>
-              <button className="icon-btn hidden h-11 w-11 sm:grid" onClick={() => void prev()} aria-label="Previous">
+              <button className="icon-btn grid h-11 w-11" onClick={() => void prev()} aria-label="Previous">
                 <SkipBack size={22} className="fill-current" />
               </button>
               <PlayButton />
@@ -247,27 +249,10 @@ export function FullPlayer() {
   const setSpeed = usePlayer((s) => s.setSpeed)
   const startRadio = usePlayer((s) => s.startRadio)
   const speed = useSettings((s) => s.speed)
-  const toast = useUi((s) => s.toast)
+  const isAdmin = useAuth((s) => isAdminEmail(s.user?.email))
   const [sleepOpen, setSleepOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
   const [speedOpen, setSpeedOpen] = useState(false)
-  const [downloading, setDownloading] = useState(false)
-
-  const onDownload = async () => {
-    if (!current || downloading) return
-    setDownloading(true)
-    toast('Downloading…')
-    try {
-      const result = await downloadTrack(current, (pct) => {
-        if (pct != null && pct % 25 === 0 && pct > 0 && pct < 100) toast(`Downloading… ${pct}%`)
-      })
-      toast(result === 'saved' ? 'Downloaded' : 'Opened stream in a new tab')
-    } catch {
-      toast('Download failed. Try again.')
-    } finally {
-      setDownloading(false)
-    }
-  }
 
   return (
     <AnimatePresence>
@@ -291,7 +276,7 @@ export function FullPlayer() {
           )}
           <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-ink/40 via-ink/70 to-ink" />
           <div
-            className={`relative z-10 mx-auto flex w-full flex-col px-6 pb-6 pt-4 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-10 sm:pt-5 ${
+            className={`relative z-10 mx-auto flex w-full flex-col px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-6 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-10 ${
               lyricsOpen ? 'h-[100dvh] max-h-[100dvh] max-w-6xl overflow-hidden' : 'min-h-[100dvh] max-w-2xl'
             }`}
           >
@@ -402,23 +387,23 @@ export function FullPlayer() {
 
             <div className="mt-3 flex items-center justify-between gap-1 sm:mt-4">
               <ShuffleButton large />
-              <button className="icon-btn h-14 w-14" onClick={() => void prev()} aria-label="Previous">
+              <button className="icon-btn h-12 w-12 sm:h-14 sm:w-14" onClick={() => void prev()} aria-label="Previous">
                 <SkipBack size={30} className="fill-current" />
               </button>
               <PlayButton large />
-              <button className="icon-btn h-14 w-14" onClick={() => void next()} aria-label="Next">
+              <button className="icon-btn h-12 w-12 sm:h-14 sm:w-14" onClick={() => void next()} aria-label="Next">
                 <SkipForward size={30} className="fill-current" />
               </button>
               <RepeatButton large />
               <button
-                className="icon-btn h-[52px] w-[52px]"
+                className="icon-btn h-11 w-11 sm:h-[52px] sm:w-[52px]"
                 onClick={() => setQueueOpen(true)}
                 aria-label="Queue"
               >
                 <ListMusic size={23} />
               </button>
             </div>
-            {/* Action row: lyrics / speed / radio / download */}
+            {/* Action row: lyrics / speed / radio */}
             <div className="relative mt-4 flex items-center justify-center gap-1.5 sm:mt-5">
               <button
                 className={`toggle-btn lg ${lyricsOpen ? '' : ''}`}
@@ -443,7 +428,7 @@ export function FullPlayer() {
                   {speed !== 1 && <span className="badge-one">{speed}×</span>}
                 </button>
                 {speedOpen && (
-                  <div className="absolute bottom-full left-1/2 z-10 mb-2 flex -translate-x-1/2 gap-1 rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl">
+                  <div className="absolute bottom-full left-0 z-10 mb-2 flex max-w-[calc(100vw-2.5rem)] gap-1 overflow-x-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl sm:left-1/2 sm:-translate-x-1/2">
                     {SPEEDS.map((rate) => (
                       <button
                         key={rate}
@@ -467,15 +452,16 @@ export function FullPlayer() {
               >
                 <Radio size={21} strokeWidth={2.1} />
               </button>
-              <button
-                className="toggle-btn lg"
-                aria-label="Download this song"
-                title="Download"
-                disabled={downloading}
-                onClick={() => void onDownload()}
-              >
-                {downloading ? <Loader2 size={21} className="animate-spin" /> : <Download size={21} strokeWidth={2.1} />}
-              </button>
+              {isAdmin && (
+                <button
+                  className="toggle-btn lg"
+                  aria-label="Download song (admin)"
+                  title="Download (admin only)"
+                  onClick={() => void downloadTrack(current)}
+                >
+                  <Download size={21} strokeWidth={2.1} />
+                </button>
+              )}
             </div>
             </div>
             </div>
@@ -544,7 +530,7 @@ export function QueueDrawer() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-x-0 top-0 bottom-[144px] z-[85] bg-black/55 md:bottom-[104px]"
+            className="fixed inset-x-0 top-0 bottom-[calc(144px+env(safe-area-inset-bottom))] z-[85] bg-black/55 md:bottom-[104px]"
             onClick={() => setOpen(false)}
           />
           <motion.aside
@@ -552,10 +538,10 @@ export function QueueDrawer() {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 32, stiffness: 300 }}
-            className="fixed bottom-[144px] right-0 top-0 z-[86] flex w-full max-w-sm flex-col border-b border-l border-line bg-panel shadow-2xl shadow-black/60 md:bottom-[104px] md:rounded-bl-[28px]"
+            className="fixed bottom-[calc(144px+env(safe-area-inset-bottom))] right-0 top-0 z-[86] flex w-full max-w-sm flex-col border-b border-l border-line bg-panel shadow-2xl shadow-black/60 md:bottom-[104px] md:rounded-bl-[28px]"
             aria-label="Queue"
           >
-            <div className="flex items-center justify-between px-5 py-4">
+            <div className="flex items-center justify-between px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))]">
               <div>
                 <p className="eyebrow">Up Next</p>
                 <h3 className="font-display text-[22px] font-semibold text-cream">Queue</h3>
