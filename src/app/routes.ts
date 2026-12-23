@@ -10,6 +10,7 @@ export const routeLoaders = {
   Library: () => import('../pages/Library'),
   PlaylistPage: () => import('../pages/Playlist'),
   AdminPage: () => import('../pages/Admin'),
+  NotFound: () => import('../pages/NotFound'),
 }
 
 const byPath: Record<string, () => Promise<unknown>> = {

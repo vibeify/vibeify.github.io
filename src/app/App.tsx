@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from '../components/layout/Layout'
 import { routeLoaders } from './routes'
 
@@ -14,6 +14,7 @@ const ArtistPage = lazy(loaders.ArtistPage)
 const Library = lazy(loaders.Library)
 const PlaylistPage = lazy(loaders.PlaylistPage)
 const AdminPage = lazy(loaders.AdminPage)
+const NotFound = lazy(loaders.NotFound)
 
 function Loading() {
   return (
@@ -57,7 +58,7 @@ export default function App() {
             <Route path="library" element={<Library />} />
             <Route path="playlist/:id" element={<PlaylistPage />} />
             <Route path="admin" element={<AdminPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
       </Suspense>
