@@ -40,7 +40,8 @@ export const useStats = create<StatsState>()(
       byTrack: {},
       byArtist: {},
       byDay: {},
-      recordPlay: (t) =>
+      recordPlay: (t) => {
+        if (!t?.id || !t.title) return
         set((s) => {
           const artist = leadArtist(t)
           const prev = s.byTrack[t.id]
@@ -50,10 +51,20 @@ export const useStats = create<StatsState>()(
           const byDay = { ...s.byDay, [dayKey]: (s.byDay[dayKey] || 0) + 1 }
           const dayKeys = Object.keys(byDay).sort()
           for (const k of dayKeys.slice(0, Math.max(0, dayKeys.length - 60))) delete byDay[k]
+          // Bound storage: keep the 500 most-played tracks/artists.
+          // Totals are tracked separately and stay exact after pruning.
+          const prune = <T extends { plays: number; seconds: number }>(m: Record<string, T>) => {
+            const keys = Object.keys(m)
+            if (keys.length <= 500) return m
+            const keep = new Set(
+              keys.sort((a, b) => m[b].plays - m[a].plays || m[b].seconds - m[a].seconds).slice(0, 500),
+            )
+            return Object.fromEntries(Object.entries(m).filter(([k]) => keep.has(k)))
+          }
           return {
             byDay,
             totalPlays: s.totalPlays + 1,
-            byTrack: {
+            byTrack: prune({
               ...s.byTrack,
               [t.id]: {
                 id: t.id,
@@ -63,19 +74,23 @@ export const useStats = create<StatsState>()(
                 plays: (prev?.plays || 0) + 1,
                 seconds: prev?.seconds || 0,
               },
-            },
-            byArtist: {
+            }),
+            byArtist: prune({
               ...s.byArtist,
               [artist]: {
                 name: artist,
                 plays: (prevA?.plays || 0) + 1,
                 seconds: prevA?.seconds || 0,
               },
-            },
+            }),
           }
-        }),
+        })
+      },
       recordSeconds: (t, seconds) => {
-        if (!Number.isFinite(seconds) || seconds <= 0) return
+        // Cap a single flush: a slept tab / clock jump must not credit
+        // hours of listening. Player flushes every ~5s, so 120 is generous.
+        if (!t?.id || !Number.isFinite(seconds) || seconds <= 0) return
+        seconds = Math.min(seconds, 120)
         set((s) => {
           const artist = leadArtist(t)
           const prev = s.byTrack[t.id]
@@ -141,7 +156,7 @@ export const useStats = create<StatsState>()(
           }
         }
         const byDay: Record<string, number> = {}
-        for (const [k, v] of entries(p.byDay).slice(-60)) {
+        for (const [k, v] of entries(p.byDay).sort(([a], [b]) => a.localeCompare(b)).slice(-60)) {
           if (/^\d{4}-\d{2}-\d{2}$/.test(k) && num(v) > 0) byDay[k] = num(v)
         }
         return {

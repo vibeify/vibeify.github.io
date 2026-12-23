@@ -68,6 +68,12 @@ export const clampSync = (v: number) =>
     ? Math.min(LYRICS_SYNC_MAX, Math.max(LYRICS_SYNC_MIN, Math.round(v * 4) / 4))
     : 0
 
+export function applyReduceMotion(on: boolean) {
+  if (typeof document === 'undefined') return
+  if (on) document.documentElement.dataset.reduceMotion = 'true'
+  else delete document.documentElement.dataset.reduceMotion
+}
+
 interface SettingsState {
   /** When the queue ends, keep playing similar songs automatically. */
   autoplaySimilar: boolean
@@ -84,6 +90,8 @@ interface SettingsState {
   lyricsSyncOffsetSec: number
   /** Per-song lyrics timing offset in seconds, keyed by track id. */
   lyricsSyncBySong: Record<string, number>
+  /** Calm UI: disable decorative animation (also honours OS setting). */
+  reduceMotion: boolean
   setAutoplaySimilar: (v: boolean) => void
   setCrossfadeSec: (v: number) => void
   setSpeed: (v: number) => void
@@ -92,6 +100,9 @@ interface SettingsState {
   setAccentTheme: (v: AccentTheme) => void
   setLyricsSyncOffsetSec: (v: number) => void
   setLyricsSyncForSong: (trackId: string, v: number) => void
+  setReduceMotion: (v: boolean) => void
+  /** Back to defaults (keeps per-song lyrics sync offsets). */
+  resetSettings: () => void
 }
 
 export const useSettings = create<SettingsState>()(
@@ -105,6 +116,7 @@ export const useSettings = create<SettingsState>()(
       accentTheme: 'cobalt',
       lyricsSyncOffsetSec: 0,
       lyricsSyncBySong: {},
+      reduceMotion: false,
       setAutoplaySimilar: (v) => set({ autoplaySimilar: v === true }),
       setCrossfadeSec: (v) =>
         set({ crossfadeSec: Number.isFinite(v) ? Math.min(8, Math.max(0, v)) : 0 }),
@@ -123,6 +135,19 @@ export const useSettings = create<SettingsState>()(
       },
       setLyricsSyncOffsetSec: (v) =>
         set({ lyricsSyncOffsetSec: clampSync(v) }),
+      setReduceMotion: (v) => {
+        applyReduceMotion(v === true)
+        set({ reduceMotion: v === true })
+      },
+      resetSettings: () => {
+        applyAccent('cobalt')
+        applyReduceMotion(false)
+        set({
+          autoplaySimilar: true, crossfadeSec: 0, speed: 1,
+          lyricsFlashStyle: 'light-sweep', audioQuality: 'high',
+          accentTheme: 'cobalt', lyricsSyncOffsetSec: 0, reduceMotion: false,
+        })
+      },
       setLyricsSyncForSong: (trackId, v) =>
         set((s) => {
           const next = { ...s.lyricsSyncBySong }
@@ -141,7 +166,10 @@ export const useSettings = create<SettingsState>()(
       // Validate persisted values so corrupt/tampered storage can't put
       // the player into an impossible state.
       onRehydrateStorage: () => (state) => {
-        if (state) applyAccent(state.accentTheme)
+        if (state) {
+          applyAccent(state.accentTheme)
+          applyReduceMotion(state.reduceMotion === true)
+        }
       },
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SettingsState>
@@ -163,6 +191,7 @@ export const useSettings = create<SettingsState>()(
             ? (p.accentTheme as AccentTheme)
             : current.accentTheme,
           lyricsSyncOffsetSec: clampSync(p.lyricsSyncOffsetSec as number),
+          reduceMotion: p.reduceMotion === true,
           lyricsSyncBySong:
             p.lyricsSyncBySong && typeof p.lyricsSyncBySong === 'object'
               ? Object.fromEntries(

@@ -4,13 +4,52 @@ import type { Album, Playlist, Track } from '../types'
 import { normTitle, sanitizeTrack, sanitizeTracks, uid } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 
-export const sameSong = (a: Track, b: Track) =>
-  !!a && !!b &&
-  (a.id === b.id ||
-    (normTitle(a.title) === normTitle(b.title) &&
-      (a.artist || '').toLowerCase().split(/[^a-z]+/).some(
-        (w) => w.length > 2 && (b.artist || '').toLowerCase().includes(w),
-      )))
+const GENERIC_NAME_WORDS = new Set([
+  'singh', 'kumar', 'khan', 'sharma', 'verma', 'yadav', 'ali', 'das', 'roy',
+  'the', 'feat', 'ft', 'and',
+])
+const creditTokens = (artist: string) =>
+  (artist || '')
+    .toLowerCase()
+    .split(',')
+    .map((c) => c.split(/[^a-z0-9]+/).filter((w) => w.length > 1))
+
+/**
+ * Same recording? Exact id, or same normalised title plus a genuinely
+ * shared artist credit. A single shared surname ("…Singh" vs "…Singh")
+ * used to merge different singers' songs with the same title, which made
+ * liking one song mark another as liked — now a shared credit needs two
+ * matching name words, or one distinctive (non-generic) word.
+ */
+export const sameSong = (a: Track, b: Track) => {
+  if (!a || !b) return false
+  if (a.id && a.id === b.id) return true
+  const title = normTitle(a.title)
+  if (!title || title !== normTitle(b.title)) return false
+  for (const ca of creditTokens(a.artist)) {
+    for (const cb of creditTokens(b.artist)) {
+      const shared = ca.filter((w) => cb.includes(w))
+      if (shared.length >= 2) return true
+      if (shared.length === 1 && !GENERIC_NAME_WORDS.has(shared[0]) && shared[0].length > 2)
+        return true
+    }
+  }
+  return false
+}
+
+/** Per-collection last-modified stamps, used by cloud sync (LWW merge). */
+export interface LibraryMeta {
+  liked: number
+  playlists: number
+  followedArtists: number
+  savedAlbums: number
+  recent: number
+}
+export const emptyMeta = (): LibraryMeta => ({
+  liked: 0, playlists: 0, followedArtists: 0, savedAlbums: 0, recent: 0,
+})
+
+export const LIBRARY_CAPS = { liked: 1000, playlists: 100, playlistTracks: 500, followedArtists: 500, savedAlbums: 500 }
 
 interface LibraryState {
   liked: Track[]
@@ -19,6 +58,7 @@ interface LibraryState {
   playlists: Playlist[]
   recent: Track[]
   searchHistory: string[]
+  meta: LibraryMeta
   isLiked: (t: Track) => boolean
   toggleLike: (t: Track) => boolean
   toggleAlbum: (a: Album) => boolean
@@ -46,30 +86,42 @@ export const useLibrary = create<LibraryState>()(
       playlists: [],
       recent: [],
       searchHistory: [],
+      meta: emptyMeta(),
       isLiked: (t) => get().liked.some((x) => sameSong(x, t)),
       toggleLike: (t) => {
         if (!sanitizeTrack(t)) return false
         const exists = get().isLiked(t)
         set((s) => ({
-          liked: exists ? s.liked.filter((x) => !sameSong(x, t)) : [t, ...s.liked],
+          liked: exists
+            ? s.liked.filter((x) => !sameSong(x, t))
+            : [t, ...s.liked].slice(0, LIBRARY_CAPS.liked),
+          meta: { ...s.meta, liked: Date.now() },
         }))
         return !exists
       },
       toggleAlbum: (a) => {
+        if (!a?.key) return false
         const exists = get().savedAlbums.some((x) => x.key === a.key)
         set((s) => ({
           savedAlbums: exists
             ? s.savedAlbums.filter((x) => x.key !== a.key)
-            : [a, ...s.savedAlbums],
+            : [{ ...a, tracks: sanitizeTracks(a.tracks) }, ...s.savedAlbums].slice(0, LIBRARY_CAPS.savedAlbums),
+          meta: { ...s.meta, savedAlbums: Date.now() },
         }))
         return !exists
       },
       toggleFollow: (name) => {
-        const exists = get().followedArtists.includes(name)
+        const clean = (name || '').trim().slice(0, 120)
+        if (!clean) return false
+        // Case-insensitive: "arijit singh" and "Arijit Singh" are one follow.
+        const exists = get().followedArtists.some(
+          (x) => x.toLowerCase() === clean.toLowerCase(),
+        )
         set((s) => ({
           followedArtists: exists
-            ? s.followedArtists.filter((x) => x !== name)
-            : [name, ...s.followedArtists],
+            ? s.followedArtists.filter((x) => x.toLowerCase() !== clean.toLowerCase())
+            : [clean, ...s.followedArtists].slice(0, LIBRARY_CAPS.followedArtists),
+          meta: { ...s.meta, followedArtists: Date.now() },
         }))
         return !exists
       },
@@ -81,7 +133,7 @@ export const useLibrary = create<LibraryState>()(
           tracks: [],
           createdAt: Date.now(),
         }
-        set((s) => ({ playlists: [p, ...s.playlists] }))
+        set((s) => ({ playlists: [p, ...s.playlists].slice(0, LIBRARY_CAPS.playlists), meta: { ...s.meta, playlists: Date.now() } }))
         return p
       },
       createPlaylistWithTracks: (name, tracks, description = '') => {
@@ -89,27 +141,36 @@ export const useLibrary = create<LibraryState>()(
           id: uid(),
           name: name.trim().slice(0, 80) || 'Untitled playlist',
           description: description.slice(0, 300),
-          tracks: [...tracks],
+          // Imported/generated lists are untrusted: sanitize + dedupe + cap.
+          tracks: sanitizeTracks(tracks)
+            .filter((t, i, all) => all.findIndex((x) => sameSong(x, t)) === i)
+            .slice(0, LIBRARY_CAPS.playlistTracks),
           createdAt: Date.now(),
         }
-        set((s) => ({ playlists: [p, ...s.playlists] }))
+        set((s) => ({ playlists: [p, ...s.playlists].slice(0, LIBRARY_CAPS.playlists), meta: { ...s.meta, playlists: Date.now() } }))
         return p
       },
       renamePlaylist: (id, name, description) =>
         set((s) => ({
           playlists: s.playlists.map((p) =>
-            p.id === id ? { ...p, name: name.trim().slice(0, 80) || p.name, description: description.slice(0, 300) } : p,
+            p.id === id ? { ...p, name: name.trim().slice(0, 80) || p.name, description: (description || '').slice(0, 300) } : p,
           ),
+          meta: { ...s.meta, playlists: Date.now() },
         })),
       deletePlaylist: (id) =>
-        set((s) => ({ playlists: s.playlists.filter((p) => p.id !== id) })),
+        set((s) => ({
+          playlists: s.playlists.filter((p) => p.id !== id),
+          meta: { ...s.meta, playlists: Date.now() },
+        })),
       addToPlaylist: (id, t) => {
         const p = get().playlists.find((x) => x.id === id)
-        if (!p || p.tracks.some((x) => sameSong(x, t))) return false
+        if (!p || !sanitizeTrack(t) || p.tracks.length >= LIBRARY_CAPS.playlistTracks) return false
+        if (p.tracks.some((x) => sameSong(x, t))) return false
         set((s) => ({
           playlists: s.playlists.map((x) =>
             x.id === id ? { ...x, tracks: [...x.tracks, t] } : x,
           ),
+          meta: { ...s.meta, playlists: Date.now() },
         }))
         return true
       },
@@ -118,6 +179,7 @@ export const useLibrary = create<LibraryState>()(
           playlists: s.playlists.map((x) =>
             x.id === id ? { ...x, tracks: x.tracks.filter((t) => t.id !== trackId) } : x,
           ),
+          meta: { ...s.meta, playlists: Date.now() },
         })),
       reorderPlaylist: (id, from, to) =>
         set((s) => ({
@@ -132,14 +194,16 @@ export const useLibrary = create<LibraryState>()(
             tracks.splice(to, 0, moved)
             return { ...p, tracks }
           }),
+          meta: { ...s.meta, playlists: Date.now() },
         })),
       pushRecent: (t) => {
         if (!sanitizeTrack(t)) return
         set((s) => ({
           recent: [t, ...s.recent.filter((x) => !sameSong(x, t))].slice(0, 40),
+          meta: { ...s.meta, recent: Date.now() },
         }))
       },
-      clearRecent: () => set({ recent: [] }),
+      clearRecent: () => set((s) => ({ recent: [], meta: { ...s.meta, recent: Date.now() } })),
       pushSearch: (q) => {
         const v = q.trim().slice(0, 120)
         if (!v) return
@@ -171,9 +235,10 @@ export const useLibrary = create<LibraryState>()(
               artwork: typeof x.artwork === 'string' ? x.artwork : '',
               tracks: sanitizeTracks(x.tracks),
             })),
-          followedArtists: arr<string>(p.followedArtists).filter(
-            (x) => typeof x === 'string' && x.trim(),
-          ),
+          followedArtists: arr<string>(p.followedArtists)
+            .filter((x) => typeof x === 'string' && x.trim())
+            .filter((x, i, all) => all.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i)
+            .slice(0, LIBRARY_CAPS.followedArtists),
           playlists: arr<Playlist>(p.playlists)
             .filter((x) => x && typeof x.id === 'string' && x.id)
             .map((x) => ({
@@ -185,8 +250,17 @@ export const useLibrary = create<LibraryState>()(
             })),
           recent: sanitizeTracks(p.recent).slice(0, 40),
           searchHistory: arr<string>(p.searchHistory)
-            .filter((x) => typeof x === 'string')
+            .filter((x) => typeof x === 'string' && x.trim())
             .slice(0, 12),
+          meta: (() => {
+            const m = (p.meta ?? {}) as Partial<LibraryMeta>
+            const n = (v: unknown) => (Number.isFinite(v) && (v as number) > 0 ? (v as number) : 0)
+            return {
+              liked: n(m.liked), playlists: n(m.playlists),
+              followedArtists: n(m.followedArtists), savedAlbums: n(m.savedAlbums),
+              recent: n(m.recent),
+            }
+          })(),
         }
       },
     },

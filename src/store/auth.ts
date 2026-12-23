@@ -1,7 +1,7 @@
 import type { User } from 'firebase/auth'
 import { create } from 'zustand'
 import { loadFirebase } from '../services/firebase'
-import { pullAndMerge, setSyncErrorHandler, startSync, stopSync } from '../services/sync'
+import { deleteCloudLibrary, pullAndMerge, setSyncErrorHandler, startSync, stopSync } from '../services/sync'
 import { recordUserProfile, setPresenceIdentity } from '../services/admin'
 import { useUi } from './ui'
 
@@ -11,6 +11,7 @@ export interface AuthUser {
   displayName: string
   photoURL: string | null
   emailVerified: boolean
+  provider: 'google' | 'email'
 }
 
 interface AuthState {
@@ -24,6 +25,19 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<void>
   register: (name: string, email: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  /** Email a password-reset link (Firebase hosted reset page). */
+  resetPassword: (email: string) => Promise<void>
+  /** (Re)send the verification email to the signed-in user. */
+  resendVerification: () => Promise<void>
+  /** Reload the Firebase user (picks up emailVerified after verifying). */
+  refreshUser: () => Promise<void>
+  updateDisplayName: (name: string) => Promise<void>
+  /**
+   * Delete the account + cloud library. Email accounts must pass their
+   * current password (Firebase requires a recent login); Google accounts
+   * re-authenticate with a popup. Local library on this device is kept.
+   */
+  deleteAccount: (password?: string) => Promise<void>
 }
 
 const toAuthUser = (u: User): AuthUser => ({
@@ -32,6 +46,7 @@ const toAuthUser = (u: User): AuthUser => ({
   displayName: u.displayName || u.email?.split('@')[0] || 'Listener',
   photoURL: u.photoURL ?? null,
   emailVerified: u.emailVerified,
+  provider: u.providerData[0]?.providerId === 'google.com' ? 'google' : 'email',
 })
 
 /** Turn Firebase auth error codes into messages a human can act on. */
@@ -68,6 +83,15 @@ export function friendlyAuthError(err: unknown): string {
       return 'Network error \u2014 check your connection and try again.'
     case 'auth/unauthorized-domain':
       return 'Sign-in is not available on this site yet. Please try again later.'
+    case 'auth/requires-recent-login':
+      return 'For security, log in again and then retry.'
+    case 'auth/missing-email':
+      return 'Enter your email address first.'
+    case 'auth/invalid-action-code':
+    case 'auth/expired-action-code':
+      return 'That link has expired. Request a new one.'
+    case 'auth/user-mismatch':
+      return 'That is a different account. Use the account you are signed in with.'
     default:
       return 'Something went wrong. Please try again.'
   }
@@ -108,10 +132,7 @@ export const useAuth = create<AuthState>((set) => ({
             setPresenceIdentity(authUser)
             void recordUserProfile({
               ...authUser,
-              provider:
-                fbUser.providerData[0]?.providerId === 'google.com'
-                  ? 'google'
-                  : 'email',
+              provider: authUser.provider,
             })
             // Pull + merge cloud library, then keep it synced on changes.
             // Guard the race: if the user signed out / switched account
@@ -199,6 +220,15 @@ export const useAuth = create<AuthState>((set) => ({
           user: { ...toAuthUser(cred.user), displayName: name.trim().slice(0, 60) },
         })
       }
+      // Verification email so the address can be trusted (admin gate and
+      // account recovery rely on it). Failure is non-fatal: the account
+      // works and Settings/Account can resend.
+      try {
+        const { sendEmailVerification } = await import('firebase/auth')
+        await sendEmailVerification(cred.user)
+      } catch {
+        /* resend available from the account panel */
+      }
     } finally {
       set({ busy: false })
     }
@@ -216,6 +246,86 @@ export const useAuth = create<AuthState>((set) => ({
       // Even if Firebase is unreachable, clear local auth state.
       set({ user: null, loading: false })
       setPresenceIdentity(null)
+    }
+  },
+
+  resetPassword: async (email) => {
+    const clean = email.trim()
+    if (!clean) throw Object.assign(new Error('missing email'), { code: 'auth/missing-email' })
+    const [{ auth }, { sendPasswordResetEmail }] = await Promise.all([
+      loadFirebase(),
+      import('firebase/auth'),
+    ])
+    await sendPasswordResetEmail(auth, clean)
+  },
+
+  resendVerification: async () => {
+    const [{ auth }, { sendEmailVerification }] = await Promise.all([
+      loadFirebase(),
+      import('firebase/auth'),
+    ])
+    if (!auth.currentUser) throw new Error('Not signed in')
+    await sendEmailVerification(auth.currentUser)
+  },
+
+  refreshUser: async () => {
+    try {
+      const [{ auth }] = await Promise.all([loadFirebase()])
+      if (!auth.currentUser) return
+      await auth.currentUser.reload()
+      set({ user: toAuthUser(auth.currentUser) })
+    } catch {
+      /* keep current state */
+    }
+  },
+
+  updateDisplayName: async (name) => {
+    const clean = name.trim().slice(0, 60)
+    if (!clean) return
+    const [{ auth }, { updateProfile }] = await Promise.all([
+      loadFirebase(),
+      import('firebase/auth'),
+    ])
+    if (!auth.currentUser) throw new Error('Not signed in')
+    await updateProfile(auth.currentUser, { displayName: clean })
+    set((s) => (s.user ? { user: { ...s.user, displayName: clean } } : s))
+  },
+
+  deleteAccount: async (password) => {
+    set({ busy: true })
+    try {
+      const [
+        { auth },
+        { deleteUser, EmailAuthProvider, GoogleAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup },
+      ] = await Promise.all([loadFirebase(), import('firebase/auth')])
+      const fbUser = auth.currentUser
+      if (!fbUser) throw new Error('Not signed in')
+      const uid = fbUser.uid
+      // Re-authenticate first: Firebase only deletes recently-signed-in
+      // users, and we must not wipe cloud data if deletion then fails.
+      if (fbUser.providerData[0]?.providerId === 'google.com') {
+        await reauthenticateWithPopup(fbUser, new GoogleAuthProvider())
+      } else {
+        if (!password) {
+          throw Object.assign(new Error('password required'), { code: 'auth/requires-recent-login' })
+        }
+        const cred = EmailAuthProvider.credential(fbUser.email ?? '', password)
+        await reauthenticateWithCredential(fbUser, cred)
+      }
+      stopSync()
+      // Cloud library + profile first, then the auth account itself.
+      // If the RTDB delete fails we still delete the account (orphaned
+      // node is keyed by a uid that can never sign in again).
+      try {
+        await deleteCloudLibrary(uid)
+      } catch {
+        /* proceed with account deletion */
+      }
+      await deleteUser(fbUser)
+      set({ user: null, loading: false })
+      setPresenceIdentity(null)
+    } finally {
+      set({ busy: false })
     }
   },
 }))
