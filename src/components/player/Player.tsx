@@ -299,7 +299,7 @@ export function FullPlayer() {
             <img
               src={current.artwork}
               alt=""
-              className="lyr-bg-drift pointer-events-none fixed inset-0 h-full w-full object-cover opacity-30"
+              className={`lyr-bg-drift pointer-events-none fixed inset-0 h-full w-full object-cover transition-opacity duration-700 ${lyricsOpen ? 'opacity-45' : 'opacity-30'}`}
             />
           )}
           <div className="lyr-vignette pointer-events-none fixed inset-0" />

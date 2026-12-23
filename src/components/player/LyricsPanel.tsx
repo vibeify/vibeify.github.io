@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Mic2 } from 'lucide-react'
+import { Mic2, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../../services/audio/engine'
 import { getLyrics, peekLyrics, type LyricLine, type Lyrics } from '../../services/lyrics'
@@ -20,9 +20,9 @@ import { cleanTitle } from '../../utils/format'
  *  - Prefetched lyrics render instantly from cache (no skeleton flash).
  */
 
-const LEAD = 0.08 // highlight a hair early so it feels locked to the vocal
+const LEAD = 0.12 // highlight a hair early so it feels locked to the vocal
 const HOLD_MS = 2500 // manual-scroll hold before auto-scroll resumes
-const ANCHOR = 0.42 // active line held at 42% height (Apple-Music style)
+const ANCHOR = 0.44 // active line held just above centre (Apple-Music style)
 
 const reducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -45,18 +45,26 @@ function buildWordTimings(lines: LyricLine[]): WordTiming[][] {
     const words = line.text.split(/\s+/).filter(Boolean)
     if (!words.length) return []
     const next = lines[i + 1]?.time
-    const gap = next != null ? next - line.time : 4
-    const span = Math.max(0.6, Math.min(gap - 0.18, Math.max(2.4, words.length * 0.52), 8.5))
-    // sqrt length: long words held a bit longer without starving short
-    // ones; punctuation adds a breath, like the singer pausing.
-    const weights = words.map((w) => {
-      const pause = /[.!?…]$/.test(w) ? 0.55 : /[,;:]$/.test(w) ? 0.3 : 0
-      return 0.65 + Math.sqrt(w.replace(/[^\p{L}\p{N}]/gu, '').length || 1) * 0.5 + pause
+    const gap = next != null ? next - line.time : 4.5
+    // Ballad pace: ~0.62s/word feels sung, not rushed. Long lines get the
+    // time they need (no early cap); huge gaps are instrumental, so the
+    // line still finishes and the dots take over instead of words crawling.
+    const natural = Math.max(2.6, words.length * 0.62)
+    const span = Math.max(0.6, Math.min(gap - 0.22, natural, 12))
+    // Syllable-ish weight: vowel clusters approximate how long a word is
+    // actually held. Last word gets a hold (singers sustain line endings);
+    // first word a touch of attack time.
+    const weights = words.map((w, k) => {
+      const clean = w.replace(/[^\p{L}\p{N}]/gu, '')
+      const syllables = Math.max(1, (clean.toLowerCase().match(/[aeiouy]+/g) ?? []).length)
+      let weight = 0.55 + syllables * 0.42 + Math.sqrt(clean.length || 1) * 0.18
+      if (k === 0) weight *= 1.12
+      if (k === words.length - 1) weight *= 1.85 // hold the last word
+      return weight
     })
     const total = weights.reduce((a, b) => a + b, 0)
-    // Enforce a minimum word duration (no blink-and-miss flashes) by
-    // water-filling: clamp short words up, scale the rest down.
-    const MIN = Math.min(0.16, span / words.length)
+    // Minimum word duration (no blink-and-miss flashes) via water-filling.
+    const MIN = Math.min(0.18, span / words.length)
     let durs = weights.map((w) => (w / total) * span)
     for (let pass = 0; pass < 3; pass++) {
       const short = durs.filter((d) => d < MIN)
@@ -66,21 +74,27 @@ function buildWordTimings(lines: LyricLine[]): WordTiming[][] {
       if (longTotal <= deficit) break
       durs = durs.map((d) => (d < MIN ? MIN : d - deficit * (d / longTotal)))
     }
+    // Phrase breaths: a real micro-pause after , ; : . ! ? — the sweep
+    // rests there instead of dragging across the punctuation.
     let cursor = line.time
     return words.map((word, k) => {
       const timing = { word, start: cursor, end: cursor + durs[k] }
       cursor += durs[k]
+      if (k < words.length - 1) {
+        if (/[.!?…]$/.test(word)) cursor += 0.16
+        else if (/[,;:]$/.test(word)) cursor += 0.1
+      }
       return timing
     })
   })
 }
 
 /** Binary search: last line whose time <= t (+lead). */
-function activeAt(lines: LyricLine[], t: number): number {
+function activeAt(lines: LyricLine[], t: number, offset = 0): number {
   let lo = 0
   let hi = lines.length - 1
   let idx = -1
-  const target = t + LEAD
+  const target = t + LEAD + offset
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
     if (lines[mid].time <= target) {
@@ -96,6 +110,13 @@ function activeAt(lines: LyricLine[], t: number): number {
 export function LyricsPanel({ track }: { track: Track }) {
   const seek = usePlayer((s) => s.seek)
   const flashStyle = useSettings((s) => s.lyricsFlashStyle)
+  const globalOffset = useSettings((s) => s.lyricsSyncOffsetSec)
+  const songOffset = useSettings((s) => s.lyricsSyncBySong[track.id] ?? 0)
+  const setSongOffset = useSettings((s) => s.setLyricsSyncForSong)
+  // + offset = lyrics shown earlier (fixes lyrics that feel late).
+  const offset = globalOffset + songOffset
+  const offsetRef = useRef(offset)
+  offsetRef.current = offset
   // Reduced motion: calm bright-bold only, no flash effects.
   const effectiveStyle = reducedMotion() ? 'minimal' : flashStyle
   // Instant first paint when lyrics were prefetched.
@@ -111,6 +132,8 @@ export function LyricsPanel({ track }: { track: Track }) {
   const wordRef = useRef(-1)
   const holdUntilRef = useRef(0)
   const animRef = useRef(0)
+  const scrollVelRef = useRef(0) // spring velocity (px/s), kept across retargets
+  const scrollTargetRef = useRef<number | null>(null)
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const positionedRef = useRef(false)
   const programmaticRef = useRef(false) // our own scroll must not trigger manual-hold
@@ -141,6 +164,8 @@ export function LyricsPanel({ track }: { track: Track }) {
   const cancelScrollAnim = useCallback(() => {
     if (animRef.current) cancelAnimationFrame(animRef.current)
     animRef.current = 0
+    scrollVelRef.current = 0
+    scrollTargetRef.current = null
   }, [])
 
   const scrollToLine = useCallback(
@@ -152,37 +177,41 @@ export function LyricsPanel({ track }: { track: Track }) {
         0,
         line.offsetTop + line.offsetHeight / 2 - box.clientHeight * ANCHOR,
       )
-      cancelScrollAnim()
-      programmaticRef.current = true
-      const done = () => {
-        // Fallback: if custom animation didn't land (browser quirk), force it.
-        if (Math.abs(box.scrollTop - target) > 4) {
-          box.scrollTo({ top: target, behavior: instant || reducedMotion() ? 'auto' : 'smooth' })
-        }
-        setTimeout(() => {
-          programmaticRef.current = false
-        }, 80)
-      }
-      if (instant || reducedMotion() || Math.abs(box.scrollTop - target) < 2) {
+      if (instant || reducedMotion()) {
+        cancelScrollAnim()
+        scrollVelRef.current = 0
+        scrollTargetRef.current = null
+        programmaticRef.current = true
         box.scrollTop = target
-        done()
+        setTimeout(() => { programmaticRef.current = false }, 80)
         return
       }
-      const from = box.scrollTop
-      const delta = target - from
-      const started = performance.now()
-      // Spring-like glide: duration scales with distance (short hop = snappy,
-      // long jump = unhurried), easeOutQuint feather-soft landing.
-      const dur = Math.min(980, Math.max(560, 520 + Math.abs(delta) * 0.55))
+      // Critically-damped spring toward the target. Retargeting mid-flight
+      // (next line arrives) keeps velocity, so motion never restarts or
+      // jitters — it just bends toward the new line. Buttery at 60fps.
+      scrollTargetRef.current = target
+      programmaticRef.current = true
+      if (animRef.current) return // spring already running; it reads the new target
+      let last = performance.now()
       const step = (now: number) => {
-        const p = Math.min(1, (now - started) / dur)
-        const eased = 1 - Math.pow(1 - p, 5)
-        box.scrollTop = from + delta * eased
-        if (p < 1) animRef.current = requestAnimationFrame(step)
-        else {
+        const dest = scrollTargetRef.current
+        if (dest == null) { animRef.current = 0; return }
+        const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000))
+        last = now
+        const stiffness = 72
+        const damping = 2 * Math.sqrt(stiffness) * 1.02 // ~critical: no overshoot
+        const accel = stiffness * (dest - box.scrollTop) - damping * scrollVelRef.current
+        scrollVelRef.current += accel * dt
+        box.scrollTop += scrollVelRef.current * dt
+        if (Math.abs(dest - box.scrollTop) < 0.5 && Math.abs(scrollVelRef.current) < 8) {
+          box.scrollTop = dest
+          scrollVelRef.current = 0
+          scrollTargetRef.current = null
           animRef.current = 0
-          done()
+          setTimeout(() => { programmaticRef.current = false }, 80)
+          return
         }
+        animRef.current = requestAnimationFrame(step)
       }
       animRef.current = requestAnimationFrame(step)
     },
@@ -197,7 +226,8 @@ export function LyricsPanel({ track }: { track: Track }) {
       raf = requestAnimationFrame(tick)
       if (document.hidden) return // no work while tab is backgrounded
       const t = engine.audio.currentTime
-      const idx = activeAt(synced, t)
+      const off = offsetRef.current
+      const idx = activeAt(synced, t, off)
       if (idx !== activeRef.current) {
         activeRef.current = idx
         setActiveIndex(idx)
@@ -211,7 +241,7 @@ export function LyricsPanel({ track }: { track: Track }) {
       if (idx >= 0) {
         const words = wordTimings[idx] ?? []
         for (let k = words.length - 1; k >= 0; k--) {
-          if (t + LEAD >= words[k].start) {
+          if (t + LEAD + off >= words[k].start) {
             word = k
             break
           }
@@ -225,9 +255,10 @@ export function LyricsPanel({ track }: { track: Track }) {
       // far away -> elegant pulsing dots instead of a stuck line.
       const nextTime = synced[idx + 1]?.time
       const lineEnd = idx >= 0 ? (wordTimings[idx]?.at(-1)?.end ?? synced[idx].time) : 0
+      const lt = t + off // lyric-clock time
       const gapNow =
-        (idx < 0 && (synced[0]?.time ?? 0) - t > 2.2) ||
-        (idx >= 0 && nextTime != null && t > lineEnd + 0.35 && nextTime - t > 2.2)
+        (idx < 0 && (synced[0]?.time ?? 0) - lt > 2.2) ||
+        (idx >= 0 && nextTime != null && lt > lineEnd + 0.35 && nextTime - lt > 2.2)
       if (gapNow !== gapRef.current) {
         gapRef.current = gapNow
         setInGap(gapNow)
@@ -238,7 +269,7 @@ export function LyricsPanel({ track }: { track: Track }) {
       if (el && idx >= 0 && word >= 0) {
         const w = wordTimings[idx]?.[word]
         if (w) {
-          const p = Math.min(1, Math.max(0, (t + LEAD - w.start) / Math.max(0.05, w.end - w.start)))
+          const p = Math.min(1, Math.max(0, (t + LEAD + off - w.start) / Math.max(0.05, w.end - w.start)))
           el.style.setProperty('--fill-pct', `${(p * 100).toFixed(1)}%`)
           el.style.setProperty('--fill-num', p.toFixed(3))
         }
@@ -261,11 +292,23 @@ export function LyricsPanel({ track }: { track: Track }) {
     return () => cancelAnimationFrame(raf)
   }, [synced, wordTimings, scrollToLine])
 
+  // Offset changed (sync buttons/slider): re-evaluate line + scroll now.
+  const firstOffsetRef = useRef(true)
+  useEffect(() => {
+    if (firstOffsetRef.current) { firstOffsetRef.current = false; return }
+    if (!synced) return
+    const idx = activeAt(synced, engine.audio.currentTime, offset)
+    activeRef.current = idx
+    setActiveIndex(idx)
+    wordRef.current = -1
+    if (idx >= 0) scrollToLine(idx)
+  }, [offset, synced, scrollToLine])
+
   // First paint of synced lyrics: jump straight to the current line
   // (before paint, so there's no visible scroll from the top).
   useLayoutEffect(() => {
     if (!synced || positionedRef.current) return
-    const idx = activeAt(synced, engine.audio.currentTime)
+    const idx = activeAt(synced, engine.audio.currentTime, offsetRef.current)
     activeRef.current = idx
     setActiveIndex(idx)
     if (idx > 0) scrollToLine(idx, true)
@@ -299,7 +342,7 @@ export function LyricsPanel({ track }: { track: Track }) {
   }, [synced, cancelScrollAnim, scrollToLine])
 
   const onTapLine = (line: LyricLine, index: number) => {
-    seek(line.time)
+    seek(Math.max(0, line.time - offset))
     // Immediate highlight + glide, don't wait for the next rAF tick.
     activeRef.current = index
     setActiveIndex(index)
@@ -311,7 +354,7 @@ export function LyricsPanel({ track }: { track: Track }) {
 
   const onTapWord = (e: React.MouseEvent, timing: WordTiming, lineIndex: number, wordIndex: number) => {
     e.stopPropagation()
-    seek(timing.start)
+    seek(Math.max(0, timing.start - offset))
     activeRef.current = lineIndex
     setActiveIndex(lineIndex)
     wordRef.current = wordIndex
@@ -355,19 +398,28 @@ export function LyricsPanel({ track }: { track: Track }) {
   }
 
   if (synced) {
+    const fmtOffset = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(2).replace(/0$/, '')}s`
     return (
+      <div className="flex h-full min-h-0 flex-1 flex-col">
       <div
         ref={listRef}
-        className="no-scrollbar relative h-full min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 [-webkit-overflow-scrolling:touch] [mask-image:linear-gradient(to_bottom,transparent,black_14%,black_86%,transparent)]"
+        className="no-scrollbar relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 [-webkit-overflow-scrolling:touch] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
         aria-label="Synced lyrics"
       >
         {/* Spacers let the first/last lines reach the 40% anchor point. */}
         <div className="h-[30dvh]" aria-hidden />
         {synced.map((line, i) => {
-          const dist = activeIndex < 0 ? i + 1 : Math.abs(i - activeIndex)
+          const signed = activeIndex < 0 ? i + 1 : i - activeIndex
+          const dist = Math.abs(signed)
           const isActive = i === activeIndex
-          const opacity = isActive ? 1 : dist === 1 ? 0.55 : dist === 2 ? 0.36 : 0.24
-          const blur = isActive || reducedMotion() ? 0 : Math.min(2, dist * 0.6)
+          // Past lines melt away; upcoming lines stay readable so the eye
+          // can travel forward — the Apple Music depth cue.
+          const opacity = isActive
+            ? 1
+            : signed < 0
+              ? dist === 1 ? 0.4 : dist === 2 ? 0.26 : 0.16
+              : dist === 1 ? 0.62 : dist === 2 ? 0.42 : 0.28
+          const blur = isActive || reducedMotion() ? 0 : Math.min(2.4, dist * 0.7)
           return (
             <div key={`${line.time}-${i}`}>
             {inGap && activeIndex < 0 && i === 0 && (
@@ -379,13 +431,14 @@ export function LyricsPanel({ track }: { track: Track }) {
               }}
               onClick={() => onTapLine(line, i)}
               aria-current={isActive ? 'true' : undefined}
-              className={`block w-full origin-left rounded-xl px-3 py-3 text-left font-display text-[23px] font-semibold leading-[1.34] tracking-[-0.015em] transition-[opacity,transform,filter,color] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-[27px] md:text-[31px] ${
+              className={`block w-full origin-left rounded-xl px-3 py-4 text-left font-display text-[26px] font-semibold leading-[1.3] tracking-[-0.015em] transition-[opacity,transform,filter,color] duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:text-[32px] md:text-[36px] ${
                 isActive ? 'text-cream' : 'text-fog hover:text-cream'
               }`}
               style={{
                 opacity,
-                transform: `scale(${isActive ? 1.025 : 0.982}) translateY(${isActive ? 0 : 3}px) translateZ(0)`,
+                transform: `scale(${isActive ? 1.02 : 0.978}) translateY(${isActive ? 0 : signed < 0 ? -3 : 4}px) translateZ(0)`,
                 filter: blur ? `blur(${blur}px)` : undefined,
+                textShadow: isActive ? '0 0 26px rgba(179,198,238,0.28), 0 2px 18px rgba(0,0,0,0.45)' : undefined,
                 willChange: isActive ? 'transform, opacity, filter' : undefined,
               }}
             >
@@ -427,6 +480,43 @@ export function LyricsPanel({ track }: { track: Track }) {
           Lyrics via LRCLIB · tap a line to jump
         </p>
         <div className="h-[36dvh]" aria-hidden />
+      </div>
+      {/* Sync adjust: LRCLIB timing vs this stream version can drift.
+          + shows lyrics earlier (lyrics feel late), − delays them.
+          Saved per song; global default lives in Settings. */}
+      <div className="flex flex-none items-center justify-center gap-1 pb-1 pt-2">
+        <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-black/35 px-1.5 py-1 backdrop-blur-md">
+          <button
+            onClick={() => setSongOffset(track.id, songOffset - 0.25)}
+            className="grid h-8 w-8 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
+            aria-label="Delay lyrics by 0.25 seconds"
+            title="Lyrics aage hain? Delay karo (−0.25s)"
+          >
+            <Minus size={15} />
+          </button>
+          <span className="min-w-[86px] text-center text-[11px] font-bold tracking-wide text-cream/85">
+            Sync {offset === 0 ? '0s' : fmtOffset(offset)}
+          </span>
+          <button
+            onClick={() => setSongOffset(track.id, songOffset + 0.25)}
+            className="grid h-8 w-8 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
+            aria-label="Show lyrics 0.25 seconds earlier"
+            title="Lyrics late hain? Pehle dikhao (+0.25s)"
+          >
+            <Plus size={15} />
+          </button>
+          {songOffset !== 0 && (
+            <button
+              onClick={() => setSongOffset(track.id, 0)}
+              className="grid h-8 w-8 place-items-center rounded-full text-fog transition hover:bg-white/10 hover:text-cream active:scale-90"
+              aria-label="Reset sync for this song"
+              title="Reset sync"
+            >
+              <RotateCcw size={13} />
+            </button>
+          )}
+        </div>
+      </div>
       </div>
     )
   }
