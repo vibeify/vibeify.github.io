@@ -160,7 +160,7 @@ export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
   )
 }
 
-export function TrackCard({ track, queue }: { track: Track; queue?: Track[] }) {
+export function TrackCard({ track, queue, reason }: { track: Track; queue?: Track[]; reason?: string }) {
   const player = usePlayer()
   const isCurrent = player.current?.id === track.id
   return (
@@ -203,6 +203,11 @@ export function TrackCard({ track, queue }: { track: Track; queue?: Track[] }) {
           >
             {creditLine(track)}
           </Link>
+          {reason && (
+            <span className="mt-1.5 inline-block max-w-full truncate rounded-full border border-cobalt/40 bg-cobalt/[0.14] px-2 py-0.5 text-[10px] font-semibold text-cobalt-bright">
+              {reason}
+            </span>
+          )}
         </div>
         <TrackMenu track={track} queue={queue} />
       </div>
@@ -211,12 +216,13 @@ export function TrackCard({ track, queue }: { track: Track; queue?: Track[] }) {
 }
 
 export function TrackRow({
-  track, queue, index, onRemove,
+  track, queue, index, onRemove, reason,
 }: {
   track: Track
   queue?: Track[]
   index?: number
   onRemove?: () => void
+  reason?: string
 }) {
   const player = usePlayer()
   const library = useLibrary()
@@ -257,6 +263,11 @@ export function TrackRow({
         >
           {creditLine(track)}
         </Link>
+        {reason && (
+          <span className="mt-1 inline-block max-w-full truncate rounded-full border border-cobalt/40 bg-cobalt/[0.14] px-2 py-0.5 text-[10px] font-semibold text-cobalt-bright">
+            {reason}
+          </span>
+        )}
       </div>
       <button
         className="icon-btn h-10 w-10"
