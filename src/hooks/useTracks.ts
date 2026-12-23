@@ -20,6 +20,9 @@ export function useTracks(query: string, min = 14) {
   })
 
   useEffect(() => {
+    // Empty query must not search: searchRich would widen "" into
+    // "best of " / " songs" filler queries and show random results.
+    if (!query.trim()) return
     const ctrl = new AbortController()
     searchRich(query, min, ctrl.signal)
       .then((t) => {
@@ -43,8 +46,11 @@ export function useTracks(query: string, min = 14) {
 
   // Derive loading from key mismatch instead of setState-in-effect:
   // a new query is "loading" until its own request settles.
-  const current =
-    state.key === key ? state : { key, tracks: state.tracks, loading: true, error: null }
+  const current = !query.trim()
+    ? { key, tracks: [] as Track[], loading: false, error: null }
+    : state.key === key
+      ? state
+      : { key, tracks: state.tracks, loading: true, error: null }
   return {
     tracks: current.tracks,
     loading: current.loading,

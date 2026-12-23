@@ -19,6 +19,16 @@ export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () 
     if (!open) return
     const panel = ref.current
     const opener = document.activeElement as HTMLElement | null
+    // Lock background scroll while the dialog is open (mobile especially:
+    // the page behind used to scroll under the sheet). Restored on close;
+    // nested dialogs keep the original value via the dataset marker.
+    const body = document.body
+    const locks = Number(body.dataset.modalLock || 0)
+    if (locks === 0) {
+      body.dataset.modalPrevOverflow = body.style.overflow
+      body.style.overflow = 'hidden'
+    }
+    body.dataset.modalLock = String(locks + 1)
     // Focus the first field if there is one, else the panel itself.
     const first = panel?.querySelector<HTMLElement>('input, textarea, select')
     ;(first ?? panel)?.focus({ preventScroll: true })
@@ -34,6 +44,12 @@ export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () 
         (el) => el.offsetParent !== null || el === document.activeElement,
       )
       if (!items.length) return
+      // Focus escaped the dialog (e.g. click on overlay): pull it back in.
+      if (!panel.contains(document.activeElement)) {
+        e.preventDefault()
+        ;(e.shiftKey ? items[items.length - 1] : items[0]).focus()
+        return
+      }
       const firstEl = items[0]
       const lastEl = items[items.length - 1]
       if (e.shiftKey && document.activeElement === firstEl) {
@@ -47,6 +63,14 @@ export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () 
     document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('keydown', onKey, true)
+      const remaining = Number(body.dataset.modalLock || 1) - 1
+      if (remaining <= 0) {
+        delete body.dataset.modalLock
+        body.style.overflow = body.dataset.modalPrevOverflow || ''
+        delete body.dataset.modalPrevOverflow
+      } else {
+        body.dataset.modalLock = String(remaining)
+      }
       if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
   }, [open])
