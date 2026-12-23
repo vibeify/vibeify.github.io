@@ -30,12 +30,12 @@ function Shell({
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 30, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-panel p-6 sm:rounded-3xl"
+            className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-panel p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-5 flex items-center justify-between">
               <h3 className="font-display text-[22px] font-semibold text-cream">{title}</h3>
-              <button className="icon-btn h-10 w-10" onClick={onClose} aria-label="Close">
+              <button className="icon-btn -mr-2 h-11 w-11 flex-none" onClick={onClose} aria-label="Close">
                 <X size={19} />
               </button>
             </div>
@@ -48,7 +48,7 @@ function Shell({
 }
 
 const inputCls =
-  'w-full rounded-xl border border-line bg-ink px-4 py-3 text-[15px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
+  'min-w-0 w-full rounded-xl border border-line bg-ink px-4 py-3 text-[16px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
 
 export function PlaylistPicker() {
   const track = useUi((s) => s.playlistPickerTrack)
@@ -165,7 +165,7 @@ export function CreatePlaylistModal() {
 export function Toasts() {
   const toasts = useUi((s) => s.toasts)
   return (
-    <div className="pointer-events-none fixed bottom-32 left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 md:bottom-28">
+    <div className="pointer-events-none fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 md:bottom-28">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div

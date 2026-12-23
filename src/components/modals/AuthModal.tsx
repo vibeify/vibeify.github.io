@@ -6,7 +6,7 @@ import { useUi } from '../../store/ui'
 import { LogoMark } from '../common/Logo'
 
 const inputCls =
-  'w-full rounded-xl border border-line bg-ink px-4 py-3 text-[15px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
+  'w-full rounded-xl border border-line bg-ink px-4 py-3 text-[16px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
 
 
 /** Official multicolor Google "G" mark. */
@@ -84,7 +84,7 @@ export function AuthModal() {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 30, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="max-h-[86dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-3xl border border-line bg-panel px-7 py-6 sm:rounded-3xl"
+            className="max-h-[88dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-3xl border border-line bg-panel px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6 sm:rounded-3xl sm:px-7"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-5 flex items-start justify-between">
@@ -147,7 +147,7 @@ export function AuthModal() {
                   onClick={google}
                   disabled={googleBusy || busy}
                   aria-label="Continue with Google"
-                  className="flex min-h-[54px] w-full items-center justify-center gap-3 rounded-full bg-cream text-[15px] font-bold text-[#1f1f1f] shadow-[0_10px_30px_rgba(52,84,161,0.35)] transition hover:brightness-105 hover:shadow-[0_12px_36px_rgba(52,84,161,0.5)] active:scale-[0.985] disabled:opacity-60"
+                  className="btn-google flex min-h-[54px] w-full items-center justify-center gap-3 rounded-full bg-cream text-[15px] font-bold text-[#1f1f1f] shadow-[0_10px_30px_rgba(52,84,161,0.35)] transition hover:brightness-105 hover:shadow-[0_12px_36px_rgba(52,84,161,0.5)] active:scale-[0.985] disabled:opacity-60"
                 >
                   {googleBusy ? (
                     <Loader2 size={20} className="animate-spin text-cobalt" />
