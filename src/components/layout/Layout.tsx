@@ -430,8 +430,8 @@ export function Layout() {
             }`}
           >
             <Outlet />
-            <footer className="mx-5 mt-16 border-t border-line pb-6 pt-10 md:mx-8">
-              <div className="grid gap-10 sm:grid-cols-[1.4fr_1fr_1fr]">
+            <footer className="mx-5 mt-16 border-t border-line pb-6 pt-8 md:mx-8 md:pt-10">
+              <div className="grid gap-6 sm:gap-10 sm:grid-cols-[1.4fr_1fr_1fr]">
                 <div>
                   <Logo />
                   <p className="mt-4 max-w-sm text-[13px] leading-relaxed text-fog">
@@ -490,7 +490,7 @@ export function Layout() {
               onMouseEnter={() => preloadRoute(to)}
               onFocus={() => preloadRoute(to)}
               className={({ isActive }) =>
-                `flex min-h-[68px] flex-col items-center justify-center gap-1 text-[10px] font-semibold transition ${
+                `flex min-h-[68px] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition ${
                   isActive ? 'text-cobalt-bright' : 'text-fog'
                 }`
               }
@@ -521,7 +521,7 @@ export function Layout() {
           </span>
           <button
             onClick={() => void promptInstall()}
-            className="btn-primary flex-none rounded-full px-4 py-2.5 text-[12px] font-bold"
+            className="btn-primary flex min-h-[44px] flex-none items-center rounded-full px-4 text-[12px] font-bold"
           >
             Install
           </button>
