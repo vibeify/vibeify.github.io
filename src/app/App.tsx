@@ -1,3 +1,4 @@
+import { MotionConfig } from 'framer-motion'
 import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from '../components/layout/Layout'
@@ -19,7 +20,8 @@ const NotFound = lazy(loaders.NotFound)
 
 function Loading() {
   return (
-    <div className="space-y-4 px-5 pt-4 md:px-8" aria-label="Loading">
+    <div className="space-y-4 px-5 pt-4 md:px-8" role="status" aria-label="Loading page">
+      <span className="sr-only">Loading…</span>
       <div className="skeleton h-56 rounded-[28px]" />
       <div className="skeleton h-8 w-64 rounded" />
       <div className="flex gap-4">
@@ -35,7 +37,18 @@ export default function App() {
   // Warm every route chunk shortly after first paint so page changes are
   // instant instead of lingering on the previous page while a chunk loads.
   useEffect(() => {
-    const warm = () => Object.values(loaders).forEach((load) => void load().catch(() => {}))
+    // Respect Data Saver / slow connections, and never pre-download the
+    // admin chunk for regular listeners.
+    const conn = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string }
+      }
+    ).connection
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return
+    const warm = () =>
+      Object.entries(loaders)
+        .filter(([name]) => name !== 'AdminPage')
+        .forEach(([, load]) => void load().catch(() => {}))
     const idle = window.requestIdleCallback?.bind(window)
     if (idle) {
       const id = idle(warm, { timeout: 2500 })
@@ -45,6 +58,7 @@ export default function App() {
     return () => clearTimeout(t)
   }, [])
   return (
+    <MotionConfig reducedMotion="user">
     <HashRouter>
       <Suspense fallback={<Loading />}>
         <Routes>
@@ -65,5 +79,6 @@ export default function App() {
         </Routes>
       </Suspense>
     </HashRouter>
+    </MotionConfig>
   )
 }
