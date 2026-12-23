@@ -1,8 +1,8 @@
 import {
-  Cloud, Compass, Download, Heart, Home, Library, ListMusic, Plus, Search,
-  Settings, ShieldCheck, Sparkles, User,
+  Cloud, Compass, Download, Code2, Heart, Home, Keyboard, Library, ListMusic, Plus, Search,
+  Settings, ShieldCheck, Sparkles, User, WifiOff,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
@@ -11,11 +11,14 @@ import { useUi } from '../../store/ui'
 import { Logo } from '../common/Logo'
 import { FullPlayer, PlayerBar, QueueDrawer } from '../player/Player'
 import { AuthModal } from '../modals/AuthModal'
-import { CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
+import { AboutModal, CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
 import { SettingsModal } from '../modals/SettingsModal'
 import { preloadRoute } from '../../app/routes'
 import { usePwa } from '../../services/pwa'
 import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
+import { safeDecode } from '../../utils/format'
+
+const YEAR = new Date().getFullYear()
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -70,13 +73,13 @@ export function Layout() {
   useEffect(() => {
     initAuth()
   }, [initAuth])
+  const [offline, setOffline] = useState(() => navigator.onLine === false)
   useEffect(() => {
     const toast = useUi.getState().toast
-    const onOffline = () => toast('You are offline — cached music still works')
-    const onOnline = () => toast('Back online')
+    const onOffline = () => setOffline(true)
+    const onOnline = () => { setOffline(false); toast('Back online') }
     window.addEventListener('offline', onOffline)
     window.addEventListener('online', onOnline)
-    if (navigator.onLine === false) onOffline()
     return () => {
       window.removeEventListener('offline', onOffline)
       window.removeEventListener('online', onOnline)
@@ -104,6 +107,30 @@ export function Layout() {
     main.scrollTo({ top: scrollPositions.current.get(location.pathname) || 0 })
   }, [location.pathname])
 
+  // Per-route title + description (SEO / tab / share polish).
+  useEffect(() => {
+    const path = location.pathname
+    const seg = (prefix: string) =>
+      path.startsWith(prefix) ? safeDecode(path.slice(prefix.length)).replace(/-/g, ' ') : ''
+    const titles: Record<string, [string, string]> = {
+      '/': ['VIBEIFY — FEEL THE MUSIC.', 'Music has a new feeling. Smart recommendations, synced lyrics and up to 320 kbps streaming.'],
+      '/explore': ['Explore · VIBEIFY', 'Trending, moods and new releases on VIBEIFY.'],
+      '/search': ['Search · VIBEIFY', 'Search songs, albums and artists on VIBEIFY.'],
+      '/vibe': ['Discover Your Vibe · VIBEIFY', 'Pick a mood and let VIBEIFY play it.'],
+      '/library': ['Your Library · VIBEIFY', 'Liked songs, playlists and listening history.'],
+      '/admin': ['Admin · VIBEIFY', 'VIBEIFY admin dashboard.'],
+    }
+    let [title, desc] = titles[path] ?? ['VIBEIFY — FEEL THE MUSIC.', 'Music has a new feeling.']
+    if (path.startsWith('/artist/')) { const n = seg('/artist/'); title = `${n} · VIBEIFY`; desc = `Listen to ${n} on VIBEIFY — top songs and albums.` }
+    if (path.startsWith('/album/')) { const n = seg('/album/'); title = `${n} · VIBEIFY`; desc = `Listen to the album ${n} on VIBEIFY.` }
+    if (path.startsWith('/playlist/')) { title = 'Playlist · VIBEIFY'; desc = 'Your playlist on VIBEIFY.' }
+    if (path.startsWith('/collection/')) { const n = seg('/collection/'); title = `${n} · VIBEIFY`; desc = `${n} collection on VIBEIFY.` }
+    document.title = title
+    document.querySelector('meta[name="description"]')?.setAttribute('content', desc)
+    document.querySelector('meta[property="og:title"]')?.setAttribute('content', title)
+    document.querySelector('meta[property="og:description"]')?.setAttribute('content', desc)
+  }, [location.pathname])
+
   // Presence for admin dashboard (guests too; heartbeat in service).
   useEffect(() => {
     startPresence(location.pathname)
@@ -115,6 +142,14 @@ export function Layout() {
 
   return (
     <div className="flex h-dvh flex-col bg-ink text-cream">
+      <a href="#main-scroll" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById('main-scroll')?.focus() }}>
+        Skip to content
+      </a>
+      {offline && (
+        <div role="status" className="flex flex-none items-center justify-center gap-2 bg-cobalt px-4 py-2 text-center text-[12px] font-semibold text-cream">
+          <WifiOff size={14} /> You are offline — cached music and your library still work.
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         {/* Desktop / tablet sidebar */}
         <aside
@@ -171,7 +206,7 @@ export function Layout() {
               <button
                 className="icon-btn h-9 w-9"
                 onClick={() => setCreateOpen(true)}
-                aria-label="Create playlist"
+                aria-label="Create playlist" title="Create playlist"
               >
                 <Plus size={17} />
               </button>
@@ -261,7 +296,24 @@ export function Layout() {
                 </span>
               </span>
             </button>
-            <p className="px-2 pt-4 text-[10px] font-semibold tracking-[0.28em] text-fog/70">
+            <div className="flex items-center gap-1 px-2 pt-4">
+              <button
+                onClick={() => useUi.getState().setAboutOpen(true)}
+                className="rounded text-[11px] font-semibold text-fog transition hover:text-cream"
+              >
+                About
+              </button>
+              <span className="text-fog/50" aria-hidden="true">·</span>
+              <button
+                onClick={() => useUi.getState().setShortcutsOpen(true)}
+                className="flex items-center gap-1 rounded text-[11px] font-semibold text-fog transition hover:text-cream"
+                title="Keyboard shortcuts (?)"
+              >
+                <Keyboard size={12} /> Shortcuts
+              </button>
+              <span className="ml-auto text-[10px] font-semibold tracking-wider text-fog/60">v1.0.0</span>
+            </div>
+            <p className="px-2 pt-2 text-[10px] font-semibold tracking-[0.28em] text-fog/70">
               MUSIC HAS A NEW FEELING
             </p>
           </div>
@@ -287,7 +339,7 @@ export function Layout() {
               <button
                 className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright transition hover:text-cream lg:hidden"
                 onClick={() => navigate('/admin')}
-                aria-label="Admin dashboard"
+                aria-label="Admin dashboard" title="Admin dashboard"
               >
                 <ShieldCheck size={19} />
               </button>
@@ -295,7 +347,7 @@ export function Layout() {
             <button
               className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream lg:hidden"
               onClick={() => setSettingsOpen(true)}
-              aria-label="Settings"
+              aria-label="Settings" title="Settings"
             >
               <Settings size={19} />
             </button>
@@ -322,19 +374,52 @@ export function Layout() {
           </header>
 
           <main
-            id="main-scroll"
+            id="main-scroll" tabIndex={-1}
             className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${
               hasPlayer ? 'pb-[calc(10.5rem+env(safe-area-inset-bottom))] md:pb-32' : 'pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10'
             }`}
           >
             <Outlet />
-            <footer className="mx-5 mt-16 border-t border-line pb-4 pt-8 md:mx-8">
-              <Logo />
-              <p className="mt-4 max-w-md text-[13px] leading-relaxed text-fog">
-                FEEL THE MUSIC. Music has a new feeling — streaming in up to 320 kbps
-                through Krishna's JioSaavn-compatible API. Unofficial fan project.
-              </p>
-              <p className="mt-4 text-[12px] text-fog/70">© {new Date().getFullYear()} VIBEIFY</p>
+            <footer className="mx-5 mt-16 border-t border-line pb-6 pt-10 md:mx-8">
+              <div className="grid gap-10 sm:grid-cols-[1.4fr_1fr_1fr]">
+                <div>
+                  <Logo />
+                  <p className="mt-4 max-w-sm text-[13px] leading-relaxed text-fog">
+                    FEEL THE MUSIC. Music has a new feeling — smart recommendations,
+                    synced lyrics and streaming in up to 320 kbps.
+                  </p>
+                  <p className="mt-3 text-[12px] text-fog/80">
+                    Crafted by <span className="font-semibold text-cream">Krishna</span>, BCA student &amp; developer.
+                  </p>
+                </div>
+                <nav aria-label="Footer">
+                  <p className="eyebrow">Listen</p>
+                  <ul className="mt-3.5 space-y-2.5">
+                    <li><Link className="footer-link" to="/">Home</Link></li>
+                    <li><Link className="footer-link" to="/explore">Explore</Link></li>
+                    <li><Link className="footer-link" to="/search">Search</Link></li>
+                    <li><Link className="footer-link" to="/vibe">Discover Your Vibe</Link></li>
+                    <li><Link className="footer-link" to="/library">Your Library</Link></li>
+                  </ul>
+                </nav>
+                <div>
+                  <p className="eyebrow">VIBEIFY</p>
+                  <ul className="mt-3.5 space-y-2.5">
+                    <li><button className="footer-link" onClick={() => useUi.getState().setAboutOpen(true)}>About</button></li>
+                    <li><button className="footer-link" onClick={() => useUi.getState().setShortcutsOpen(true)}>Keyboard shortcuts</button></li>
+                    <li><button className="footer-link" onClick={() => setSettingsOpen(true)}>Settings</button></li>
+                    <li>
+                      <a className="footer-link inline-flex items-center gap-1.5" href="https://github.com/vibeify" target="_blank" rel="noopener noreferrer">
+                        <Code2 size={14} /> GitHub
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-5 text-[12px] text-fog/70">
+                <p>© {YEAR} VIBEIFY · v1.0.0 · Unofficial fan project</p>
+                <p className="font-semibold tracking-[0.24em]">MUSIC HAS A NEW FEELING</p>
+              </div>
             </footer>
           </main>
         </div>
@@ -375,6 +460,7 @@ export function Layout() {
       <AuthModal />
       <SettingsModal />
       <ShortcutsModal />
+      <AboutModal />
       <Toasts />
     </div>
   )
