@@ -2,7 +2,7 @@ import {
   Cloud, Compass, Download, Code2, Heart, Home, Keyboard, Library, ListMusic, Plus, Search,
   Settings, ShieldCheck, Sparkles, User, WifiOff, X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
@@ -17,6 +17,7 @@ import { preloadRoute } from '../../app/routes'
 import { usePwa } from '../../services/pwa'
 import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
 import { safeDecode } from '../../utils/format'
+import { COLLECTIONS } from '../../services/api/saavn'
 
 const YEAR = new Date().getFullYear()
 
@@ -34,14 +35,22 @@ function useKeyboardShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       const typing =
-        target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable
+      // Space/arrows belong to the focused control (button, link, slider…)
+      // when there is one — only act as player shortcuts from plain page focus.
+      const interactive = !!target.closest(
+        'button, a, select, [role="slider"], [role="menu"], [role="dialog"]',
+      )
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         navigate('/search')
         setTimeout(() => document.getElementById('vibeify-search')?.focus(), 60)
         return
       }
-      if (typing) return
+      if (typing || interactive) return
       if (e.key === '?') {
         useUi.getState().setShortcutsOpen(true)
         return
@@ -112,10 +121,12 @@ export function Layout() {
   }, [location.pathname])
 
   // Per-route title + description (SEO / tab / share polish).
-  useEffect(() => {
+  // /track/* owns its own title/meta (song name) — Layout must not
+  // overwrite it (parent effects run after child effects).
+  const routeMeta = useMemo(() => {
     const path = location.pathname
-    const seg = (prefix: string) =>
-      path.startsWith(prefix) ? safeDecode(path.slice(prefix.length)).replace(/-/g, ' ') : ''
+    if (path.startsWith('/track/')) return null
+    const seg = (prefix: string) => safeDecode(path.slice(prefix.length))
     const titles: Record<string, [string, string]> = {
       '/': ['VIBEIFY — Feel the Music | Free Music Streaming, Lyrics & Playlists', 'Vibeify is a free music streaming web app — Bollywood, Punjabi and English songs in up to 320 kbps with synced lyrics, smart recommendations and playlists.'],
       '/explore': ['Explore · VIBEIFY', 'Trending, moods and new releases on VIBEIFY.'],
@@ -124,16 +135,48 @@ export function Layout() {
       '/library': ['Your Library · VIBEIFY', 'Liked songs, playlists and listening history.'],
       '/admin': ['Admin · VIBEIFY', 'VIBEIFY admin dashboard.'],
     }
-    let [title, desc] = titles[path] ?? ['VIBEIFY — FEEL THE MUSIC.', 'Music has a new feeling.']
+    const known =
+      path in titles ||
+      ['/artist/', '/album/', '/playlist/', '/collection/'].some((p) => path.startsWith(p))
+    let [title, desc] = titles[path] ?? [
+      'Page not found · VIBEIFY',
+      'This page does not exist on VIBEIFY.',
+    ]
     if (path.startsWith('/artist/')) { const n = seg('/artist/'); title = `${n} · VIBEIFY`; desc = `Listen to ${n} on VIBEIFY — top songs and albums.` }
     if (path.startsWith('/album/')) { const n = seg('/album/'); title = `${n} · VIBEIFY`; desc = `Listen to the album ${n} on VIBEIFY.` }
-    if (path.startsWith('/playlist/')) { title = 'Playlist · VIBEIFY'; desc = 'Your playlist on VIBEIFY.' }
-    if (path.startsWith('/collection/')) { const n = seg('/collection/'); title = `${n} · VIBEIFY`; desc = `${n} collection on VIBEIFY.` }
-    document.title = title
-    document.querySelector('meta[name="description"]')?.setAttribute('content', desc)
-    document.querySelector('meta[property="og:title"]')?.setAttribute('content', title)
-    document.querySelector('meta[property="og:description"]')?.setAttribute('content', desc)
-  }, [location.pathname])
+    if (path.startsWith('/playlist/')) {
+      const pl = playlists.find((p) => p.id === seg('/playlist/'))
+      title = pl ? `${pl.name} · VIBEIFY` : 'Playlist · VIBEIFY'
+      desc = 'Your playlist on VIBEIFY.'
+    }
+    if (path.startsWith('/collection/')) {
+      const slug = seg('/collection/')
+      const name = COLLECTIONS[slug]?.title ?? slug.replace(/-/g, ' ')
+      title = `${name} · VIBEIFY`
+      desc = COLLECTIONS[slug]?.blurb ?? `${name} collection on VIBEIFY.`
+    }
+    const noindex =
+      !known || path === '/library' || path === '/admin' || path.startsWith('/playlist/')
+    return { title, desc, noindex }
+  }, [location.pathname, playlists])
+  useEffect(() => {
+    if (!routeMeta) return
+    document.title = routeMeta.title
+    const setMeta = (sel: string, value: string) =>
+      document.querySelector(sel)?.setAttribute('content', value)
+    setMeta('meta[name="description"]', routeMeta.desc)
+    setMeta('meta[property="og:title"]', routeMeta.title)
+    setMeta('meta[property="og:description"]', routeMeta.desc)
+    setMeta('meta[name="twitter:title"]', routeMeta.title)
+    setMeta('meta[name="twitter:description"]', routeMeta.desc)
+    // Private/personal screens should not be indexed if a hash URL is shared.
+    setMeta(
+      'meta[name="robots"]',
+      routeMeta.noindex
+        ? 'noindex, nofollow'
+        : 'index, follow, max-image-preview:large, max-snippet:-1',
+    )
+  }, [routeMeta])
 
   // Presence for admin dashboard (guests too; heartbeat in service).
   useEffect(() => {
@@ -146,6 +189,9 @@ export function Layout() {
 
   return (
     <div className="flex h-dvh flex-col bg-ink text-cream">
+      <span role="status" aria-live="polite" className="sr-only">
+        {routeMeta?.title ?? ''}
+      </span>
       <a href="#main-scroll" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById('main-scroll')?.focus() }}>
         Skip to content
       </a>
@@ -208,7 +254,7 @@ export function Layout() {
             <div className="flex items-center justify-between px-2">
               <p className="eyebrow">Your Playlists</p>
               <button
-                className="icon-btn h-9 w-9"
+                className="icon-btn -my-2 h-11 w-11"
                 onClick={() => setCreateOpen(true)}
                 aria-label="Create playlist" title="Create playlist"
               >
@@ -303,14 +349,14 @@ export function Layout() {
             <div className="flex items-center gap-1 px-2 pt-4">
               <button
                 onClick={() => useUi.getState().setAboutOpen(true)}
-                className="rounded text-[11px] font-semibold text-fog transition hover:text-cream"
+                className="-my-2 inline-flex min-h-[44px] items-center rounded text-[11px] font-semibold text-fog transition hover:text-cream"
               >
                 About
               </button>
               <span className="text-fog/50" aria-hidden="true">·</span>
               <button
                 onClick={() => useUi.getState().setShortcutsOpen(true)}
-                className="flex items-center gap-1 rounded text-[11px] font-semibold text-fog transition hover:text-cream"
+                className="-my-2 flex min-h-[44px] items-center gap-1 rounded text-[11px] font-semibold text-fog transition hover:text-cream"
                 title="Keyboard shortcuts (?)"
               >
                 <Keyboard size={12} /> Shortcuts
@@ -399,21 +445,21 @@ export function Layout() {
                 <nav aria-label="Footer">
                   <p className="eyebrow">Listen</p>
                   <ul className="mt-3.5 space-y-2.5">
-                    <li><Link className="footer-link" to="/">Home</Link></li>
-                    <li><Link className="footer-link" to="/explore">Explore</Link></li>
-                    <li><Link className="footer-link" to="/search">Search</Link></li>
-                    <li><Link className="footer-link" to="/vibe">Discover Your Vibe</Link></li>
-                    <li><Link className="footer-link" to="/library">Your Library</Link></li>
+                    <li><Link className="footer-link inline-block py-1.5" to="/">Home</Link></li>
+                    <li><Link className="footer-link inline-block py-1.5" to="/explore">Explore</Link></li>
+                    <li><Link className="footer-link inline-block py-1.5" to="/search">Search</Link></li>
+                    <li><Link className="footer-link inline-block py-1.5" to="/vibe">Discover Your Vibe</Link></li>
+                    <li><Link className="footer-link inline-block py-1.5" to="/library">Your Library</Link></li>
                   </ul>
                 </nav>
                 <div>
                   <p className="eyebrow">VIBEIFY</p>
                   <ul className="mt-3.5 space-y-2.5">
-                    <li><button className="footer-link" onClick={() => useUi.getState().setAboutOpen(true)}>About</button></li>
-                    <li><button className="footer-link" onClick={() => useUi.getState().setShortcutsOpen(true)}>Keyboard shortcuts</button></li>
-                    <li><button className="footer-link" onClick={() => setSettingsOpen(true)}>Settings</button></li>
+                    <li><button className="footer-link inline-block py-1.5" onClick={() => useUi.getState().setAboutOpen(true)}>About</button></li>
+                    <li><button className="footer-link inline-block py-1.5" onClick={() => useUi.getState().setShortcutsOpen(true)}>Keyboard shortcuts</button></li>
+                    <li><button className="footer-link inline-block py-1.5" onClick={() => setSettingsOpen(true)}>Settings</button></li>
                     <li>
-                      <a className="footer-link inline-flex items-center gap-1.5" href="https://github.com/vibeify" target="_blank" rel="noopener noreferrer">
+                      <a className="footer-link inline-flex items-center gap-1.5 py-1.5" href="https://github.com/vibeify" target="_blank" rel="noopener noreferrer">
                         <Code2 size={14} /> GitHub
                       </a>
                     </li>
@@ -479,7 +525,7 @@ export function Layout() {
           >
             Install
           </button>
-          <button className="icon-btn h-9 w-9 flex-none" onClick={dismissInstall} aria-label="Dismiss install prompt" title="Not now">
+          <button className="icon-btn h-11 w-11 flex-none" onClick={dismissInstall} aria-label="Dismiss install prompt" title="Not now">
             <X size={16} />
           </button>
         </div>
