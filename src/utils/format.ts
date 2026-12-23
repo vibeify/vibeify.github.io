@@ -24,22 +24,59 @@ export const fmtTotal = (s: number) => {
  * URL if the upgraded one ever 404s.
  */
 export const hiResArtwork = (url?: string) =>
-  url ? url.replace(/-(?:50|150|250)x(?:50|150|250)(\.(?:jpe?g|png|webp))/i, '-500x500$1') : url
+  typeof url === 'string' && url
+    ? url.replace(/-(?:50|150|250)x(?:50|150|250)(\.(?:jpe?g|png|webp))/i, '-500x500$1')
+    : url
+
+const asText = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 export const cleanTitle = (t: string) =>
-  t.replace(/\s*\(From\s+"[^"]+"\)\s*/gi, '').replace(/\s*\(From\s+[^)]+\)\s*/gi, '').trim()
+  asText(t).replace(/\s*\(From\s+"[^"]+"\)\s*/gi, '').replace(/\s*\(From\s+[^)]+\)\s*/gi, '').trim()
+
+/** decodeURIComponent that never throws on malformed % escapes in a URL. */
+export const safeDecode = (v: string): string => {
+  try { return decodeURIComponent(v) } catch { return v }
+}
+
+/**
+ * Validate/normalize a track coming from storage, Firebase or the API.
+ * Corrupt entries return null instead of crashing renders downstream
+ * (title/artist are assumed strings everywhere).
+ */
+export function sanitizeTrack(v: unknown): Track | null {
+  if (!v || typeof v !== 'object') return null
+  const t = v as Record<string, unknown>
+  const id = typeof t.id === 'string' ? t.id : typeof t.id === 'number' ? String(t.id) : ''
+  const title = asText(t.title).trim()
+  if (!id || !title) return null
+  const duration = Number(t.duration)
+  return {
+    id,
+    title,
+    artist: asText(t.artist).trim() || 'Unknown artist',
+    duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+    artwork: asText(t.artwork),
+    albumArtwork: asText(t.albumArtwork) || undefined,
+    primaryArtist: asText(t.primaryArtist).trim() || undefined,
+  }
+}
+
+export const sanitizeTracks = (v: unknown): Track[] =>
+  (Array.isArray(v) ? v : [])
+    .map(sanitizeTrack)
+    .filter((t): t is Track => t !== null)
 
 export const albumTitleOf = (t: Track) => {
   const m = t.title.match(/\(From\s+"([^"]+)"\)/i) || t.title.match(/\(From\s+([^)]+)\)/i)
   return m ? m[1].trim() : cleanTitle(t.title)
 }
 
-export const primaryArtist = (artist: string) => artist.split(',')[0]?.trim() || artist
+export const primaryArtist = (artist: string) => asText(artist).split(',')[0]?.trim() || asText(artist) || 'Unknown artist'
 
 export const displayArtist = (artist: string, query = '') => {
-  const parts = artist.split(',').map((p) => p.trim()).filter(Boolean)
+  const parts = asText(artist).split(',').map((p) => p.trim()).filter(Boolean)
   if (query) {
-    const q = query.toLowerCase()
+    const q = asText(query).toLowerCase()
     let i = parts.findIndex((p) => p.toLowerCase() === q)
     if (i < 0) i = parts.findIndex((p) => p.toLowerCase().includes(q))
     if (i > 0) {
@@ -75,7 +112,7 @@ const SUFFIXES = [
 ]
 
 export const normTitle = (t: string) => {
-  let s = cleanTitle(t).toLowerCase()
+  let s = cleanTitle(asText(t)).toLowerCase()
     .replace(/\(.*?\)/g, ' ')
     .replace(/\[.*?\]/g, ' ')
     .replace(/\bfeat\.?\b.*$/, ' ')
@@ -95,7 +132,7 @@ export const normTitle = (t: string) => {
 }
 
 const artistTokens = (a: string) =>
-  new Set(a.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))
+  new Set(asText(a).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))
 
 export function dedupe(tracks: Track[]): Track[] {
   const out: Track[] = []
@@ -125,7 +162,7 @@ export function dedupeTitles(tracks: Track[]): Track[] {
 }
 
 export function rankTracks(tracks: Track[], query: string): Track[] {
-  const q = query.toLowerCase().trim().replace(/\s+/g, ' ')
+  const q = asText(query).toLowerCase().trim().replace(/\s+/g, ' ')
   if (!q) return tracks
   const words = q.split(/\s+/).filter((w) => w.length > 2)
 
@@ -133,7 +170,7 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
   // A phrase match ("arijit singh") or, for one-word queries, a word match
   // ("arijit") inside a single credit counts; scattered words don't.
   const artistMatchIndex = (artist: string) => {
-    const parts = artist.split(',').map((p) => p.trim().toLowerCase())
+    const parts = asText(artist).split(',').map((p) => p.trim().toLowerCase())
     let idx = parts.findIndex((p) => p === q)
     if (idx >= 0) return idx
     idx = parts.findIndex((p) => p.startsWith(q))
@@ -148,7 +185,7 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
   }
 
   const score = (t: Track) => {
-    const title = cleanTitle(t.title).toLowerCase()
+    const title = cleanTitle(asText(t.title)).toLowerCase()
     let s = 0
     const ai = artistMatchIndex(t.artist)
     if (ai >= 0) {
@@ -156,12 +193,12 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
       // "Arijit Singh, Mithoon" must outrank "Sachin-Jigar, Ed Sheeran,
       // Arijit Singh, …" for the query "arijit".
       s += 1000 + Math.max(0, 400 - ai * 120)
-      const part = t.artist.split(',')[ai]?.trim().toLowerCase() || ''
+      const part = asText(t.artist).split(',')[ai]?.trim().toLowerCase() || ''
       if (part === q) s += 200
       else if (part.startsWith(q)) s += 120
     } else {
       // Partial artist-word hits still beat unrelated tracks.
-      const a = t.artist.toLowerCase()
+      const a = asText(t.artist).toLowerCase()
       for (const w of words) if (a.includes(w)) s += 60
     }
     if (title === q) s += 500
@@ -181,7 +218,7 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
       // even after the track leaves the search context.
       const ai = artistMatchIndex(t.artist)
       if (ai < 0) return t
-      const parts = t.artist.split(',').map((p) => p.trim()).filter(Boolean)
+      const parts = asText(t.artist).split(',').map((p) => p.trim()).filter(Boolean)
       const [hit] = parts.splice(ai, 1)
       return { ...t, artist: [hit, ...parts].join(', '), primaryArtist: hit }
     })
@@ -211,7 +248,7 @@ export function deriveAlbums(tracks: Track[]): Album[] {
 export function deriveArtists(tracks: Track[]): Artist[] {
   const map = new Map<string, Artist>()
   for (const t of tracks) {
-    for (const name of t.artist.split(',').map((p) => p.trim()).filter(Boolean).slice(0, 2)) {
+    for (const name of asText(t.artist).split(',').map((p) => p.trim()).filter(Boolean).slice(0, 2)) {
       const existing = map.get(name.toLowerCase())
       if (existing) {
         if (!existing.tracks.some((x) => x.id === t.id)) existing.tracks.push(t)
@@ -225,4 +262,4 @@ export function deriveArtists(tracks: Track[]): Artist[] {
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
 
-export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export const slugify = (s: string) => asText(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
