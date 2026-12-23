@@ -7,7 +7,7 @@
    - API/stream requests: network only, never cached (streams expire).
    Updates: skipWaiting + clients.claim, old caches purged on activate —
    no stale lock-in. Bump VERSION to force a clean shell. */
-const VERSION = 'vibeify-v2'
+const VERSION = 'vibeify-v3'
 const SHELL_CACHE = `${VERSION}-shell`
 const RUNTIME_CACHE = `${VERSION}-runtime`
 const ART_CACHE = `${VERSION}-artwork`
@@ -80,7 +80,14 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(async () => {
           const cache = await caches.open(SHELL_CACHE)
-          return (await cache.match('./index.html')) || (await cache.match('./'))
+          return (
+            (await cache.match('./index.html')) ||
+            (await cache.match('./')) ||
+            new Response('VIBEIFY is offline. Reconnect and try again.', {
+              status: 503,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            })
+          )
         }),
     )
     return
@@ -95,12 +102,16 @@ self.addEventListener('fetch', (event) => {
       caches.open(ART_CACHE).then(async (cache) => {
         const hit = await cache.match(request)
         if (hit) return hit
-        const res = await fetch(request)
-        if (res.ok) {
-          cache.put(request, res.clone())
-          trimCache(ART_CACHE, ART_LIMIT)
+        try {
+          const res = await fetch(request)
+          if (res.ok) {
+            cache.put(request, res.clone())
+            trimCache(ART_CACHE, ART_LIMIT)
+          }
+          return res
+        } catch {
+          return new Response('', { status: 504 })
         }
-        return res
       }),
     )
     return
@@ -116,7 +127,7 @@ self.addEventListener('fetch', (event) => {
             if (res.ok) cache.put(request, res.clone())
             return res
           })
-          .catch(() => hit)
+          .catch(() => hit || new Response('', { status: 504 }))
         return hit || network
       }),
     )
