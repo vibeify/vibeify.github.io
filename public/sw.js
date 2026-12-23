@@ -7,7 +7,7 @@
    - API/stream requests: network only, never cached (streams expire).
    Updates: skipWaiting + clients.claim, old caches purged on activate —
    no stale lock-in. Bump VERSION to force a clean shell. */
-const VERSION = 'vibeify-v3'
+const VERSION = 'vibeify-v4'
 const SHELL_CACHE = `${VERSION}-shell`
 const RUNTIME_CACHE = `${VERSION}-runtime`
 const ART_CACHE = `${VERSION}-artwork`
@@ -18,14 +18,18 @@ self.addEventListener('install', (event) => {
     caches
       .open(SHELL_CACHE)
       .then((cache) =>
-        cache.addAll([
-          './',
-          './index.html',
-          './manifest.webmanifest',
-          './favicon.svg',
-          './icons/icon-192.png',
-          './icons/icon-512.png',
-        ]),
+        // Individually, not addAll: one missing asset must not abort
+        // the whole install and leave the app with no offline shell.
+        Promise.allSettled(
+          [
+            './',
+            './index.html',
+            './manifest.webmanifest',
+            './favicon.svg',
+            './icons/icon-192.png',
+            './icons/icon-512.png',
+          ].map((url) => cache.add(url)),
+        ),
       )
       .then(() => self.skipWaiting()),
   )
@@ -74,8 +78,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const copy = res.clone()
-          caches.open(SHELL_CACHE).then((c) => c.put('./index.html', copy))
+          if (res.ok) {
+            const copy = res.clone()
+            caches.open(SHELL_CACHE).then((c) => c.put('./index.html', copy))
+          }
           return res
         })
         .catch(async () => {
@@ -104,7 +110,9 @@ self.addEventListener('fetch', (event) => {
         if (hit) return hit
         try {
           const res = await fetch(request)
-          if (res.ok) {
+          // Cross-origin <img> loads are opaque (status 0, ok=false);
+          // without this the artwork cache would never store anything.
+          if (res.ok || res.type === 'opaque') {
             cache.put(request, res.clone())
             trimCache(ART_CACHE, ART_LIMIT)
           }
@@ -117,6 +125,20 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
+  // Web fonts: cache-first so the offline shell keeps its typography.
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(
+      caches.open(RUNTIME_CACHE).then(async (cache) => {
+        const hit = await cache.match(request)
+        if (hit) return hit
+        const res = await fetch(request)
+        if (res.ok || res.type === 'opaque') cache.put(request, res.clone())
+        return res
+      }),
+    )
+    return
+  }
+
   // Same-origin static assets: stale-while-revalidate.
   if (url.origin === self.location.origin) {
     event.respondWith(
@@ -124,7 +146,8 @@ self.addEventListener('fetch', (event) => {
         const hit = await cache.match(request)
         const network = fetch(request)
           .then((res) => {
-            if (res.ok) cache.put(request, res.clone())
+            // Only full 200s — cache.put rejects 206 range responses.
+            if (res.status === 200) cache.put(request, res.clone())
             return res
           })
           .catch(() => hit || new Response('', { status: 504 }))
