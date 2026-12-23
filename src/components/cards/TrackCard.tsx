@@ -2,7 +2,6 @@ import { Disc3, Download, Heart, ListPlus, Mic2, MoreHorizontal, Play, Plus, Rad
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Track } from '../../types'
-import { searchRich } from '../../services/api/saavn'
 import { albumTitleOf, cleanTitle, creditLine, fmtTime, leadArtist } from '../../utils/format'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
@@ -11,15 +10,8 @@ import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
 import { Artwork } from '../common/Artwork'
+import { prefetchArtist, prefetchStream } from '../../utils/prefetch'
 import { EqBars } from '../common/ui'
-
-/** Warm the API cache so artist/album pages open instantly on click. */
-export const prefetchArtist = (name: string) => {
-  void searchRich(name, 18).catch(() => {})
-}
-export const prefetchAlbum = (title: string) => {
-  void searchRich(title, 18).catch(() => {})
-}
 
 export function TrackMenu({ track, queue }: { track: Track; queue?: Track[] }) {
   const [open, setOpen] = useState(false)
@@ -164,7 +156,7 @@ export function TrackCard({ track, queue, reason }: { track: Track; queue?: Trac
   const player = usePlayer()
   const isCurrent = player.current?.id === track.id
   return (
-    <article className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
+    <article onMouseEnter={() => prefetchStream(track)} className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
         {track.artwork ? (
           <Artwork
@@ -231,6 +223,7 @@ export function TrackRow({
   const liked = library.isLiked(track)
   return (
     <div
+      onMouseEnter={() => prefetchStream(track)}
       className={`group flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-white/[0.04] ${isCurrent ? 'bg-cobalt/[0.14]' : ''}`}
     >
       {index != null && (
@@ -284,7 +277,7 @@ export function TrackRow({
         {fmtTime(track.duration)}
       </span>
       {onRemove ? (
-        <button className="icon-btn h-10 w-10 text-[13px] font-semibold" onClick={onRemove} aria-label="Remove from playlist">
+        <button className="icon-btn h-10 w-10 text-[13px] font-semibold" onClick={onRemove} aria-label="Remove from playlist" title="Remove from playlist">
           ✕
         </button>
       ) : (

@@ -4,7 +4,7 @@ import type { Album, Artist, Track } from '../../types'
 import { usePlayer } from '../../store/player'
 import { ArtistAvatar } from '../common/ArtistAvatar'
 import { Artwork } from '../common/Artwork'
-import { prefetchAlbum, prefetchArtist } from './TrackCard'
+import { prefetchAlbum, prefetchArtist } from '../../utils/prefetch'
 
 export function AlbumCard({ album }: { album: Album }) {
   const player = usePlayer()
