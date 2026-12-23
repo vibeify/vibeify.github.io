@@ -18,8 +18,27 @@ document.addEventListener(
   },
   true,
 )
+// If a reused <img> later gets a working src, un-hide it.
+document.addEventListener(
+  'load',
+  (e) => {
+    const el = e.target as HTMLElement | null
+    if (el?.tagName === 'IMG') (el as HTMLImageElement).style.visibility = ''
+  },
+  true,
+)
 
-createRoot(document.getElementById('root')!).render(
+// Global safety nets: log-free recovery for stray async failures so a
+// single rejected promise never surfaces as a broken page.
+window.addEventListener('unhandledrejection', (e) => {
+  // Media play() interruptions and aborted fetches are expected noise.
+  const reason = e.reason as { name?: string } | null
+  if (reason?.name === 'AbortError') e.preventDefault()
+})
+
+const rootEl = document.getElementById('root')
+if (!rootEl) throw new Error('VIBEIFY root element missing')
+createRoot(rootEl).render(
   <StrictMode>
     <ErrorBoundary>
       <App />
