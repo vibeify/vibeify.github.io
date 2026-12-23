@@ -11,7 +11,7 @@ import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, rankTracks } from '..
  *   CORS: *  (browser calls from GitHub Pages work)
  * /api/album, /api/artist, /api/playlist, /api/lyrics, /api/song return 404,
  * so album/artist/playlist views are derived from search metadata and
- * lyrics are unavailable (documented limitation — never invented).
+ * Lyrics come from LRCLIB (src/services/lyrics.ts) — never invented.
  */
 const BASE = 'https://saavn-extension.work06731.workers.dev'
 
@@ -26,7 +26,8 @@ interface RawTrack {
 
 const cache = new Map<string, { at: number; data: Track[] }>()
 const inflight = new Map<string, Promise<Track[]>>()
-const streamCache = new Map<string, string>()
+const streamCache = new Map<string, { at: number; url: string }>()
+const STREAM_TTL = 30 * 60 * 1000 // CDN URLs expire; never serve stale ones
 const TTL = 5 * 60 * 1000
 
 /** True for user/navigation aborts — these must never surface as errors. */
@@ -123,7 +124,7 @@ export async function searchTracks(query: string, signal?: AbortSignal): Promise
           signal,
         )) as { tracks?: RawTrack[] }
         const tracks = dedupe(normalize(data.tracks || []))
-        if (cache.size > 80) cache.clear()
+        if (cache.size > 80) cache.delete(cache.keys().next().value as string)
         cache.set(q, { at: Date.now(), data: tracks })
         return tracks
       } catch (e) {
@@ -191,7 +192,7 @@ export async function getStreamUrl(id: string, force = false, kbps?: number): Pr
   if (!id) throw new Error('Stream unavailable for this track')
   if (!force) {
     const hit = streamCache.get(id)
-    if (hit) return applyQuality(hit, kbps)
+    if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
   }
   let lastErr: unknown
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -203,8 +204,8 @@ export async function getStreamUrl(id: string, force = false, kbps?: number): Pr
       if (!data.url || typeof data.url !== 'string' || !/^https:\/\//i.test(data.url)) {
         throw new Error('Stream unavailable for this track')
       }
-      if (streamCache.size > 200) streamCache.clear()
-      streamCache.set(id, data.url)
+      if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value as string)
+      streamCache.set(id, { at: Date.now(), url: data.url })
       return applyQuality(data.url, kbps)
     } catch (e) {
       lastErr = e
