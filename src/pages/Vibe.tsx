@@ -1,10 +1,15 @@
 import { MoodCard } from '../components/cards/CollectionCards'
-import { PageShell } from '../components/common/ui'
+import { TrackCard } from '../components/cards/TrackCard'
+import { CardSkeletons, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS } from '../services/api/saavn'
+import { preferFullLength } from '../utils/format'
 
 const MOODS = ['happy', 'sad', 'romantic', 'energetic', 'relaxed', 'focus', 'late-night', 'nostalgic']
 
 export default function Vibe() {
+  const raw = useTracks(COLLECTIONS.trending.query)
+  const tracks = preferFullLength(raw.tracks)
   return (
     <PageShell>
       <div className="px-5 pt-2 md:px-8">
@@ -27,6 +32,21 @@ export default function Vibe() {
           />
         ))}
       </div>
+      <Section eyebrow="While you decide" title="Trending Now" to="/collection/trending">
+        {raw.loading ? (
+          <CardSkeletons />
+        ) : raw.error ? (
+          <ErrorState message={raw.error} onRetry={raw.retry} />
+        ) : !tracks.length ? (
+          <EmptyState title="No trending songs right now" hint="Pick a mood above, or try again in a moment." actionLabel="Try again" onAction={raw.retry} />
+        ) : (
+          <RowScroller>
+            {tracks.slice(0, 14).map((t) => (
+              <TrackCard key={t.id} track={t} queue={tracks} />
+            ))}
+          </RowScroller>
+        )}
+      </Section>
     </PageShell>
   )
 }

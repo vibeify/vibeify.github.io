@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom'
 import { AlbumCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
-import { Breadcrumbs, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { Breadcrumbs, EmptyState, ErrorState, PageShell, RowScroller, Section, TrackRowSkeletons } from '../components/common/ui'
 import { useArtistImage } from '../hooks/useArtistImage'
 import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
@@ -50,13 +50,20 @@ export default function ArtistPage() {
           <div className="flex flex-wrap items-end gap-5 md:gap-7">
             <ArtistAvatar
               name={decoded}
+              eager
               className="h-24 w-24 flex-none shadow-2xl sm:h-28 sm:w-28 shadow-black/60 ring-4 ring-ink/40 md:h-44 md:w-44"
             />
             <div className="min-w-0 pb-1">
               <p className="eyebrow">Artist</p>
               <h1 className="mt-2 break-words font-display text-[34px] font-semibold leading-[1.02] text-cream sm:text-[40px] md:text-[68px]">
-                {decoded}
+                {decoded || 'Artist'}
               </h1>
+              {!loading && !error && tracks.length > 0 && (
+                <p className="mt-2 text-[13px] font-medium text-silver">
+                  {tracks.length} popular {tracks.length === 1 ? 'track' : 'tracks'}
+                  {albums.length > 0 && ` · ${albums.length} ${albums.length === 1 ? 'album' : 'albums'}`}
+                </p>
+              )}
             </div>
           </div>
           <div className="mt-6 flex flex-wrap gap-3">
@@ -79,6 +86,7 @@ export default function ArtistPage() {
                 following ? 'bg-cobalt text-cream' : 'border border-cream/25 bg-ink/40 text-cream backdrop-blur hover:bg-ink/70'
               }`}
               aria-pressed={following}
+              disabled={!decoded}
               onClick={() =>
                 toast(library.toggleFollow(decoded) ? `Following ${decoded}` : `Unfollowed ${decoded}`)
               }
@@ -87,7 +95,8 @@ export default function ArtistPage() {
               {following ? 'Following' : 'Follow'}
             </button>
             <button
-              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70"
+              className="btn-glass flex min-h-[50px] items-center gap-2.5 rounded-full px-7 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
+              disabled={!decoded}
               onClick={() => void player.startArtistRadio(decoded)}
             >
               <Radio size={17} /> Start radio
@@ -99,11 +108,7 @@ export default function ArtistPage() {
       <Section eyebrow="Essential" title="Popular Tracks">
         <div className="px-2 md:px-5">
           {loading ? (
-            <div className="space-y-2 px-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="skeleton h-16 rounded-xl" />
-              ))}
-            </div>
+            <TrackRowSkeletons count={6} />
           ) : error ? (
             <ErrorState message={error} onRetry={retry} />
           ) : !tracks.length ? (

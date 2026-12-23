@@ -55,6 +55,10 @@ export default function PlaylistPage() {
               className="mt-3 space-y-3"
               onSubmit={(e) => {
                 e.preventDefault()
+                if (!name.trim()) {
+                  toast('Playlist name cannot be empty')
+                  return
+                }
                 library.renamePlaylist(playlist.id, name, desc)
                 setEditing(false)
                 toast('Playlist updated')
@@ -76,9 +80,18 @@ export default function PlaylistPage() {
                 className="w-full max-w-md rounded-xl border border-line bg-panel px-4 py-3 text-[16px] text-cream outline-none focus:border-cobalt-bright"
                 aria-label="Playlist description"
               />
-              <button type="submit" className="btn-primary flex min-h-[48px] items-center gap-2 rounded-full px-6 text-sm font-bold">
-                <Check size={16} /> Save
-              </button>
+              <div className="flex flex-wrap gap-3">
+                <button type="submit" disabled={!name.trim()} className="btn-primary flex min-h-[48px] items-center gap-2 rounded-full px-6 text-sm font-bold disabled:opacity-50">
+                  <Check size={16} /> Save
+                </button>
+                <button
+                  type="button"
+                  className="btn-glass flex min-h-[48px] items-center rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           ) : (
             <>
@@ -144,10 +157,17 @@ export default function PlaylistPage() {
       </div>
 
       <div className="mt-8 px-2 md:px-5">
+        {playlist.tracks.length > 1 && (
+          <p className="px-3 pb-2 text-[12px] text-fog">
+            Drag songs to reorder, or use Move up / Move down in each song's ⋯ menu.
+          </p>
+        )}
         {!playlist.tracks.length ? (
           <EmptyState
             title="This playlist is empty"
-            hint="Use the + button on any song to add it here."
+            hint="Find a song, open its ⋯ menu and choose Add to playlist."
+            actionLabel="Find songs"
+            actionTo="/search"
           />
         ) : (
           playlist.tracks.map((t, i) => (
@@ -173,6 +193,16 @@ export default function PlaylistPage() {
                   library.removeFromPlaylist(playlist.id, t.id)
                   toast('Removed from playlist')
                 }}
+                onMoveUp={
+                  i > 0
+                    ? () => library.reorderPlaylist(playlist.id, i, i - 1)
+                    : undefined
+                }
+                onMoveDown={
+                  i < playlist.tracks.length - 1
+                    ? () => library.reorderPlaylist(playlist.id, i, i + 1)
+                    : undefined
+                }
               />
             </div>
           ))

@@ -1,8 +1,10 @@
 import { Check, Play, Plus, Shuffle } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
+import { AlbumCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
-import { Breadcrumbs, EmptyState, ErrorState, PageShell } from '../components/common/ui'
+import { Artwork } from '../components/common/Artwork'
+import { Breadcrumbs, EmptyState, ErrorState, PageShell, RowScroller, Section, TrackRowSkeletons } from '../components/common/ui'
 import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
@@ -27,6 +29,7 @@ export default function AlbumPage() {
   const list = albumTracks.length ? albumTracks : tracks
   const total = list.reduce((sum, t) => sum + (t.duration || 0), 0)
   const saved = album ? library.savedAlbums.some((a) => a.key === album.key) : false
+  const moreAlbums = albums.filter((a) => a.key !== album?.key).slice(0, 12)
 
   return (
     <PageShell>
@@ -34,9 +37,11 @@ export default function AlbumPage() {
       <div className="flex flex-col gap-6 px-5 pt-4 sm:flex-row sm:items-end md:px-8">
         <div className="aspect-square w-44 flex-none sm:w-52 overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 md:w-64">
           {album?.artwork ? (
-            <img src={album.artwork} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+            <Artwork src={album.artwork} eager className="h-full w-full object-cover" />
+          ) : loading ? (
+            <div className="skeleton h-full" role="status" aria-label="Loading album" />
           ) : (
-            <div className="skeleton h-full" />
+            <div aria-hidden="true" className="grid h-full place-items-center font-display text-6xl text-fog">V</div>
           )}
         </div>
         <div className="min-w-0">
@@ -48,7 +53,7 @@ export default function AlbumPage() {
             {album?.artist && (
               <Link
                 to={`/artist/${encodeURIComponent(album.artist)}`}
-                className="flex items-center gap-2 font-semibold text-cream transition hover:text-cobalt-bright"
+                className="-my-2 flex min-h-[44px] items-center gap-2 font-semibold text-cream transition hover:text-[#8fb0e8]"
               >
                 <ArtistAvatar name={album.artist} className="h-7 w-7" />
                 {album.artist}
@@ -99,11 +104,7 @@ export default function AlbumPage() {
 
       <div className="mt-8 px-2 md:px-5">
         {loading ? (
-          <div className="space-y-2 px-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="skeleton h-16 rounded-xl" />
-            ))}
-          </div>
+          <TrackRowSkeletons count={6} />
         ) : error ? (
           <ErrorState message={error} onRetry={retry} />
         ) : !list.length ? (
@@ -112,6 +113,16 @@ export default function AlbumPage() {
           list.map((t, i) => <TrackRow key={t.id} track={t} queue={list} index={i} />)
         )}
       </div>
+
+      {!loading && !error && moreAlbums.length > 0 && (
+        <Section eyebrow="Keep listening" title="More Albums Like This">
+          <RowScroller>
+            {moreAlbums.map((a) => (
+              <AlbumCard key={a.key} album={a} />
+            ))}
+          </RowScroller>
+        </Section>
+      )}
     </PageShell>
   )
 }

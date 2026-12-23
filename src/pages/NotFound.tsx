@@ -1,4 +1,4 @@
-import { Compass, Disc3, Home } from 'lucide-react'
+import { Compass, Disc3, Home, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { PageShell } from '../components/common/ui'
 
@@ -31,6 +31,12 @@ export default function NotFound() {
               className="btn-glass flex min-h-[52px] items-center justify-center gap-2 rounded-full px-7 text-sm font-bold text-cream"
             >
               <Compass size={17} /> Explore music
+            </Link>
+            <Link
+              to="/search"
+              className="btn-glass flex min-h-[52px] items-center justify-center gap-2 rounded-full px-7 text-sm font-bold text-cream"
+            >
+              <Search size={17} /> Search songs
             </Link>
           </div>
         </div>

@@ -1,11 +1,12 @@
-import { BarChart3, Clock3, Download, Heart, Play, Plus, Trash2, Trophy, Upload } from 'lucide-react'
-import { useRef } from 'react'
+import { BarChart3, Clock3, Download, Heart, Play, Plus, Shuffle, Trash2, Trophy, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { Artwork } from '../components/common/Artwork'
 import { EmptyState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { ConfirmModal } from '../components/modals/Modals'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { exportAllPlaylists, parsePlaylistImport } from '../services/playlistIO'
@@ -60,7 +61,7 @@ function StatsSection() {
               <Link
                 key={a.name}
                 to={`/artist/${encodeURIComponent(a.name)}`}
-                className="group flex items-center gap-3"
+                className="group flex min-h-[44px] items-center gap-3"
               >
                 <span className="w-5 flex-none text-center font-display text-[15px] font-semibold text-fog">
                   {i + 1}
@@ -146,12 +147,33 @@ export default function Library() {
   const setCreateOpen = useUi((s) => s.setCreatePlaylistOpen)
   const toast = useUi((s) => s.toast)
   const importRef = useRef<HTMLInputElement>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
   const onImport = async (file: File | undefined) => {
     if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      toast('That file is too large to import (max 5 MB)')
+      return
+    }
     try {
       const list = parsePlaylistImport(await file.text())
-      list.forEach((p) => library.createPlaylistWithTracks(p.name, p.tracks, p.description))
-      toast(list.length === 1 ? `Imported “${list[0].name}”` : `Imported ${list.length} playlists`)
+      // Skip exact duplicates (same name + same songs) so re-importing
+      // the same export does not multiply playlists.
+      const existing = new Set(
+        library.playlists.map(
+          (p) => `${p.name.toLowerCase()}|${p.tracks.map((t) => t.id).join(',')}`,
+        ),
+      )
+      const fresh = list.filter(
+        (p) => !existing.has(`${p.name.toLowerCase()}|${p.tracks.map((t) => t.id).join(',')}`),
+      )
+      fresh.forEach((p) => library.createPlaylistWithTracks(p.name, p.tracks, p.description))
+      toast(
+        fresh.length === 0
+          ? 'Already imported — nothing new added'
+          : fresh.length === 1
+            ? `Imported “${fresh[0].name}”`
+            : `Imported ${fresh.length} playlists`,
+      )
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Import failed')
     }
@@ -209,12 +231,24 @@ export default function Library() {
       <Section eyebrow="Favorites" title="Liked Songs">
         {library.liked.length ? (
           <>
-            <div className="mb-3 px-5 md:px-8">
+            <div className="mb-3 flex flex-wrap gap-3 px-5 md:px-8">
               <button
                 className="btn-primary flex min-h-[48px] items-center gap-2.5 rounded-full px-6 text-sm font-bold"
                 onClick={() => void player.playQueue(library.liked)}
               >
                 <Play size={17} className="fill-current" /> Play liked
+              </button>
+              <button
+                className="btn-glass flex min-h-[48px] items-center gap-2.5 rounded-full px-6 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                onClick={() =>
+                  void player.playQueue(
+                    library.liked,
+                    Math.floor(Math.random() * library.liked.length),
+                    true,
+                  )
+                }
+              >
+                <Shuffle size={16} /> Shuffle liked
               </button>
             </div>
             <div className="px-2 md:px-5">
@@ -261,10 +295,7 @@ export default function Library() {
             <div className="mb-3 px-5 md:px-8">
               <button
                 className="flex min-h-[44px] items-center gap-2 text-[13px] font-semibold text-fog transition hover:text-cream"
-                onClick={() => {
-                  library.clearRecent()
-                  toast('Listening history cleared')
-                }}
+                onClick={() => setConfirmClear(true)}
               >
                 <Trash2 size={15} /> Clear listening history
               </button>
@@ -284,6 +315,17 @@ export default function Library() {
         <Heart size={14} className="fill-current text-cobalt-bright" />
         Your library is saved on this device and survives refresh.
       </p>
+      <ConfirmModal
+        open={confirmClear}
+        title="Clear listening history?"
+        message="Your recently played songs will be removed from this device. Liked songs and playlists are not affected."
+        confirmLabel="Clear history"
+        onClose={() => setConfirmClear(false)}
+        onConfirm={() => {
+          library.clearRecent()
+          toast('Listening history cleared')
+        }}
+      />
     </PageShell>
   )
 }

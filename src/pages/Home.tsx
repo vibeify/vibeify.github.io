@@ -2,10 +2,10 @@ import { motion } from 'framer-motion'
 import { Clock3, Flame, Heart, History, Pause, Play, RotateCcw, Shuffle, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlbumCard, ArtistCard } from '../components/cards/CollectionCards'
+import { AlbumCard, ArtistCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
 import { Artwork } from '../components/common/Artwork'
-import { CardSkeletons, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { CardSkeletons, EmptyState, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS, englishHits } from '../services/api/saavn'
@@ -48,6 +48,8 @@ function TrackSection({
           <CardSkeletons />
         ) : error ? (
           <ErrorState message={error} onRetry={retry} />
+        ) : !tracks.length ? (
+          <EmptyState title={`No ${title.toLowerCase()} right now`} hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={retry} />
         ) : (
           <RowScroller>
             {tracks.slice(0, 14).map((t) => (
@@ -61,20 +63,39 @@ function TrackSection({
 }
 
 function EnglishSection() {
-  const [tracks, setTracks] = useState<Track[]>([])
-  const [loading, setLoading] = useState(true)
+  const [nonce, setNonce] = useState(0)
+  const [state, setState] = useState<{ nonce: number; tracks: Track[]; error: boolean }>({
+    nonce: -1,
+    tracks: [],
+    error: false,
+  })
+  const loading = state.nonce !== nonce
+  const tracks = loading ? [] : state.tracks
+  const error = !loading && state.error
   useEffect(() => {
+    let alive = true
     englishHits()
-      .then((t) => setTracks(preferFullLength(t, 8)))
-      .catch(() => setTracks([]))
-      .finally(() => setLoading(false))
-  }, [])
-  if (!loading && !tracks.length) return null
+      .then((t) => {
+        if (alive) setState({ nonce, tracks: preferFullLength(t, 8), error: false })
+      })
+      .catch(() => {
+        if (alive) setState({ nonce, tracks: [], error: true })
+      })
+    return () => {
+      alive = false
+    }
+  }, [nonce])
+  if (!loading && !error && !tracks.length) return null
   return (
     <Reveal>
       <Section eyebrow="Global" title="English Hits" subtitle="Global chart energy" to="/collection/english">
         {loading ? (
           <CardSkeletons />
+        ) : error ? (
+          <ErrorState
+            message="Could not load English hits. Check your connection and try again."
+            onRetry={() => setNonce((n) => n + 1)}
+          />
         ) : (
           <RowScroller>
             {tracks.map((t) => (
@@ -217,7 +238,7 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
         />
       )}
       <span className="absolute inset-0 bg-gradient-to-t from-ink/85 via-ink/25 to-transparent" />
-      <span className="absolute -right-4 -top-9 font-display text-[104px] italic leading-none text-cream/[0.08] transition duration-500 group-hover:scale-110">
+      <span aria-hidden="true" className="absolute -right-4 -top-9 font-display text-[104px] italic leading-none text-cream/[0.08] transition duration-500 group-hover:scale-110">
         {c.title.charAt(0)}
       </span>
       <span className="absolute inset-x-0 bottom-0 p-4 md:p-5">
@@ -226,7 +247,7 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
         </span>
         <span className="mt-0.5 block truncate text-[12px] text-silver">{c.blurb}</span>
       </span>
-      <span className="absolute bottom-4 right-4 grid h-10 w-10 translate-y-1 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-lg shadow-black/50 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+      <span aria-hidden="true" className="absolute bottom-4 right-4 grid h-10 w-10 translate-y-1 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-lg shadow-black/50 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
         <Play size={16} className="ml-0.5 fill-current" />
       </span>
     </Link>
@@ -289,15 +310,11 @@ function DailyMixCard({ tracks, label, loading }: { tracks: Track[]; label: stri
       )}
       <div className="absolute inset-0 bg-gradient-to-br from-cobalt/45 via-ink/80 to-ink" />
       <div className="relative flex flex-col gap-6 p-6 sm:flex-row sm:items-center md:gap-8 md:p-8">
-        <div className="grid aspect-square w-40 flex-none grid-cols-2 grid-rows-2 overflow-hidden rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-cream/15 md:w-48">
-          {(covers.length ? covers : ['']).map((c, i) =>
-            c ? (
-              <Artwork key={c} src={c} className={`h-full min-h-0 w-full object-cover ${covers.length === 1 ? 'col-span-2 row-span-2' : ''}`} />
-            ) : (
-              <span key={i} className="col-span-2 row-span-2 grid place-items-center bg-panel2 font-display text-5xl text-fog">V</span>
-            ),
-          )}
-        </div>
+        <PlaylistCover
+          tracks={tracks}
+          iconSize={56}
+          className="w-40 flex-none rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-cream/15 md:w-48"
+        />
         <div className="min-w-0 flex-1">
           <p className="eyebrow">Made for today</p>
           <h3 className="mt-2 font-display text-[34px] font-semibold leading-none text-cream md:text-[42px]">
@@ -531,7 +548,7 @@ export default function Home() {
                 </span>
               </span>
               <span className="min-w-0">
-                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.22em] text-cobalt-bright">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.22em] text-[#8fb0e8]">
                   <Flame size={12} /> Now trending
                 </span>
                 <span className="block truncate text-[13px] font-semibold text-cream">
@@ -539,8 +556,24 @@ export default function Home() {
                 </span>
               </span>
             </motion.button>
-          ) : (
+          ) : trending.error ? (
+            <motion.div variants={heroItem} className="mt-7 flex flex-wrap items-center gap-3">
+              <p role="alert" className="text-[13px] font-medium text-silver">
+                Could not load trending songs.
+              </p>
+              <button
+                onClick={trending.retry}
+                className="flex min-h-[44px] items-center gap-2 rounded-full border border-cream/25 bg-ink/40 px-5 text-[13px] font-bold text-cream backdrop-blur transition hover:bg-ink/70"
+              >
+                <RotateCcw size={15} /> Try again
+              </button>
+            </motion.div>
+          ) : trending.loading ? (
             <div className="skeleton mt-7 h-[52px] w-72 max-w-full rounded-full" aria-hidden="true" />
+          ) : (
+            <motion.p variants={heroItem} className="mt-7 text-[13px] font-medium text-silver">
+              No trending songs right now — explore a mood instead.
+            </motion.p>
           )}
         </motion.div>
       </div>
@@ -650,6 +683,8 @@ export default function Home() {
             <CardSkeletons />
           ) : trending.error ? (
             <ErrorState message={trending.error} onRetry={trending.retry} />
+          ) : !trendingTracks.length ? (
+            <EmptyState title="No trending songs right now" hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={trending.retry} />
           ) : (
             <RowScroller>
               {trendingTracks.slice(0, 14).map((t) => (

@@ -6,12 +6,12 @@ import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { EmptyState, ErrorState, PageShell } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
-import { COLLECTIONS, isAbortError, searchRich } from '../services/api/saavn'
+import { COLLECTIONS, isAbortError, searchRich, searchTracks } from '../services/api/saavn'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import type { Track } from '../types'
-import { cleanTitle, deriveAlbums, deriveArtists } from '../utils/format'
+import { cleanTitle, dedupe, deriveAlbums, deriveArtists, rankTracks, searchFallbackQueries } from '../utils/format'
 
 type Tab = 'songs' | 'albums' | 'artists'
 
@@ -48,6 +48,8 @@ export default function SearchPage() {
   // Loading/error are derived from this tag — no setState-in-effect.
   const [settledQuery, setSettledQuery] = useState('')
   const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null)
+  // Set when typo/filler fallback queries rescued a thin search.
+  const [corrected, setCorrected] = useState<{ key: string; used: string } | null>(null)
   const [nonce, setNonce] = useState(0)
   const searchKey = `${query}:${nonce}`
   const error = errorState?.key === searchKey ? errorState.message : null
@@ -103,9 +105,34 @@ export default function SearchPage() {
     const ctrl = new AbortController()
     const key = `${query}:${nonce}`
     searchRich(query, 18, ctrl.signal)
-      .then((t) => {
+      .then(async (t) => {
+        // Typo tolerance: a near-empty result set retries conservative
+        // variants (filler stripped, stretched letters collapsed, shorter
+        // query) and merges whatever they find. Only on thin results, so
+        // normal searches cost no extra API calls.
+        let results = t
+        let usedVariant = ''
+        if (t.length < 4 && !ctrl.signal.aborted) {
+          for (const variant of searchFallbackQueries(query)) {
+            if (ctrl.signal.aborted || seq.current !== mySeq) break
+            try {
+              const extra = await searchTracks(variant, ctrl.signal)
+              if (extra.length) {
+                const merged = rankTracks(dedupe([...t, ...extra]), variant)
+                if (merged.length > results.length) {
+                  results = merged
+                  usedVariant = variant
+                }
+                if (results.length >= 8) break
+              }
+            } catch {
+              /* variant failed — try the next one */
+            }
+          }
+        }
         if (seq.current === mySeq && !ctrl.signal.aborted) {
-          setTracks(t)
+          setTracks(results)
+          setCorrected(usedVariant ? { key, used: usedVariant } : null)
           setErrorState(null)
           setSettledQuery(key)
         }
@@ -341,27 +368,51 @@ export default function SearchPage() {
 
       {query && (
         <div className="mt-8">
-          <div className="flex gap-2 px-5 md:px-8" role="tablist" aria-label="Search results">
-            {(['songs', 'albums', 'artists'] as Tab[]).map((t) => (
-              <button
-                key={t}
-                role="tab"
-                aria-selected={tab === t}
-                onClick={() => setTab(t)}
-                className={`min-h-[44px] rounded-full px-5 text-sm font-bold capitalize transition ${
-                  tab === t
-                    ? 'bg-cream text-ink'
-                    : 'border border-line bg-panel text-fog hover:text-cream'
-                }`}
-              >
-                {t}
-              </button>
-            ))}
+          <div
+            className="flex gap-2 px-5 md:px-8"
+            role="tablist"
+            aria-label="Search results"
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+              const order: Tab[] = ['songs', 'albums', 'artists']
+              const i = order.indexOf(tab)
+              const next = order[(i + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length]
+              setTab(next)
+              document.getElementById(`search-tab-${next}`)?.focus()
+            }}
+          >
+            {(['songs', 'albums', 'artists'] as Tab[]).map((t) => {
+              const count = t === 'songs' ? tracks.length : t === 'albums' ? albums.length : artists.length
+              return (
+                <button
+                  key={t}
+                  id={`search-tab-${t}`}
+                  role="tab"
+                  aria-selected={tab === t}
+                  tabIndex={tab === t ? 0 : -1}
+                  onClick={() => setTab(t)}
+                  className={`min-h-[44px] rounded-full px-5 text-sm font-bold capitalize transition ${
+                    tab === t
+                      ? 'bg-cream text-ink'
+                      : 'border border-line bg-panel text-fog hover:text-cream'
+                  }`}
+                >
+                  {t}
+                  {!searching && count > 0 && (
+                    <span className={`ml-1.5 text-[11px] font-bold ${tab === t ? 'text-ink/60' : 'text-fog'}`}>
+                      {count}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </div>
-          <p className="mt-4 px-5 text-sm text-fog md:px-8">
+          <p className="mt-4 px-5 text-sm text-fog md:px-8" aria-live="polite">
             {searching
               ? `Searching for “${query}”…`
-              : `Results for “${query}” — ${tracks.length} songs`}
+              : corrected?.key === searchKey
+                ? `Few matches for “${query}” — showing results for “${corrected.used}” too (${tracks.length} songs)`
+                : `Results for “${query}” — ${tracks.length} songs`}
           </p>
 
           {/* Keep previous results visible (dimmed) while typing — no flicker. */}
@@ -435,17 +486,23 @@ export default function SearchPage() {
                 ))}
               </>
             ) : tab === 'albums' ? (
-              <div className="grid grid-cols-2 gap-4 px-3 [&>*]:w-full sm:flex sm:flex-wrap sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
-                {albums.map((a) => (
-                  <AlbumCard key={a.key} album={a} />
-                ))}
-              </div>
-            ) : (
+              albums.length ? (
+                <div className="grid grid-cols-2 gap-4 px-3 [&>*]:w-full sm:flex sm:flex-wrap sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
+                  {albums.map((a) => (
+                    <AlbumCard key={a.key} album={a} />
+                  ))}
+                </div>
+              ) : (
+                <EmptyState title="No albums found" hint="Try the Songs tab, or search the album name directly." />
+              )
+            ) : artists.length ? (
               <div className="grid grid-cols-2 gap-4 px-3 [&>*]:w-full sm:flex sm:flex-wrap sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
                 {artists.map((a) => (
                   <ArtistCard key={a.name} artist={a} />
                 ))}
               </div>
+            ) : (
+              <EmptyState title="No artists found" hint="Try the Songs tab, or check the spelling." />
             )}
           </div>
         </div>

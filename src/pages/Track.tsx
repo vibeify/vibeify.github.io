@@ -1,8 +1,10 @@
 import { Heart, Pause, Play, Share2 } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { TrackRow } from '../components/cards/TrackCard'
 import { Artwork } from '../components/common/Artwork'
-import { Breadcrumbs, PageShell } from '../components/common/ui'
+import { Breadcrumbs, ErrorState, PageShell, Section, TrackRowSkeletons } from '../components/common/ui'
+import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
@@ -24,20 +26,46 @@ export default function TrackPage() {
   const track: Track | null = useMemo(() => {
     if (!id) return null
     const art = params.get('art') || ''
+    // Only artwork hosts the CSP allows — anything else would be blocked
+    // by the browser and render as a broken image.
+    let artwork = ''
+    try {
+      const host = new URL(art).hostname
+      if (/(^|\.)(saavncdn\.com|dzcdn\.net|googleusercontent\.com)$/.test(host)) artwork = art
+    } catch {
+      artwork = ''
+    }
     return {
       id,
       title: (params.get('t') || 'Shared song').slice(0, 200),
       artist: (params.get('a') || 'VIBEIFY').slice(0, 200),
       duration: Math.max(0, Math.min(3600, Number(params.get('d')) || 0)),
-      artwork: art.startsWith('https://') ? art : '',
+      artwork,
     }
   }, [id, params])
+  // More by this artist so a shared link is not a dead end. Skips the
+  // generic placeholder artist (no real catalog query to make).
+  const moreQuery =
+    track && track.artist !== 'VIBEIFY'
+      ? track.artist
+      : track && track.title !== 'Shared song'
+        ? track.title
+        : 'trending hindi songs'
+  const more = useTracks(moreQuery, 12)
+  const moreTracks = more.tracks.filter((t) => t.id !== track?.id).slice(0, 8)
 
   useEffect(() => {
     if (!track) return
     document.title = `${track.title} — ${track.artist} | VIBEIFY`
-    const meta = document.querySelector('meta[property="og:title"]')
-    meta?.setAttribute('content', `${track.title} — ${track.artist} on VIBEIFY`)
+    const setMeta = (sel: string, value: string) =>
+      document.querySelector(sel)?.setAttribute('content', value)
+    setMeta('meta[property="og:title"]', `${track.title} — ${track.artist} on VIBEIFY`)
+    setMeta('meta[name="twitter:title"]', `${track.title} — ${track.artist} on VIBEIFY`)
+    setMeta('meta[name="description"]', `Listen to ${track.title} by ${track.artist} on VIBEIFY — free streaming in up to 320 kbps.`)
+    if (track.artwork) {
+      setMeta('meta[property="og:image"]', track.artwork)
+      setMeta('meta[name="twitter:image"]', track.artwork)
+    }
     if (started.current !== track.id) {
       started.current = track.id
       void usePlayer.getState().playTrack(track, [track])
@@ -78,6 +106,7 @@ export default function TrackPage() {
           {track.artwork ? (
             <Artwork
               src={track.artwork}
+              eager
               className="mt-6 aspect-square w-64 max-w-[80vw] rounded-[28px] object-cover shadow-2xl shadow-black/70 sm:w-80"
             />
           ) : (
@@ -89,7 +118,16 @@ export default function TrackPage() {
             {track.title}
           </h1>
           <p className="mt-2 text-[15px] text-fog">
-            {track.artist}
+            {track.artist !== 'VIBEIFY' ? (
+              <Link
+                to={`/artist/${encodeURIComponent(track.artist)}`}
+                className="-my-2 inline-flex min-h-[44px] items-center font-semibold text-silver transition hover:text-[#8fb0e8]"
+              >
+                {track.artist}
+              </Link>
+            ) : (
+              track.artist
+            )}
             {track.duration > 0 && ` · ${fmtTime(track.duration)}`}
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
@@ -124,6 +162,25 @@ export default function TrackPage() {
           )}
         </div>
       </div>
+
+      {(more.loading || more.error || moreTracks.length > 0) && (
+        <Section
+          eyebrow="Keep listening"
+          title={track.artist !== 'VIBEIFY' ? `More by ${track.artist}` : 'More to Explore'}
+        >
+          <div className="px-2 md:px-5">
+            {more.loading ? (
+              <TrackRowSkeletons count={5} />
+            ) : more.error ? (
+              <ErrorState message={more.error} onRetry={more.retry} />
+            ) : (
+              moreTracks.map((t, i) => (
+                <TrackRow key={t.id} track={t} queue={moreTracks} index={i} />
+              ))
+            )}
+          </div>
+        </Section>
+      )}
     </PageShell>
   )
 }

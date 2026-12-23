@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom'
-import { MoodCard } from '../components/cards/CollectionCards'
+import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
-import { CardSkeletons, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { CardSkeletons, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS } from '../services/api/saavn'
-import { preferFullLength } from '../utils/format'
+import { deriveAlbums, deriveArtists, preferFullLength } from '../utils/format'
 
 const GENRES = [
   'romantic', 'sad', 'party', 'workout', 'chill', 'indie',
@@ -16,6 +16,9 @@ export default function Explore() {
   const freshRaw = useTracks(COLLECTIONS['new-releases'].query)
   const trending = { ...trendingRaw, tracks: preferFullLength(trendingRaw.tracks) }
   const fresh = { ...freshRaw, tracks: preferFullLength(freshRaw.tracks) }
+  // Derived from tracks already fetched — no extra API calls.
+  const artists = deriveArtists([...trending.tracks, ...fresh.tracks]).slice(0, 12)
+  const albums = deriveAlbums([...fresh.tracks, ...trending.tracks]).slice(0, 12)
   return (
     <PageShell>
       <div className="px-5 pt-2 md:px-8">
@@ -30,6 +33,8 @@ export default function Explore() {
           <CardSkeletons />
         ) : trending.error ? (
           <ErrorState message={trending.error} onRetry={trending.retry} />
+        ) : !trending.tracks.length ? (
+          <EmptyState title="No trending songs right now" hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={trending.retry} />
         ) : (
           <RowScroller>
             {trending.tracks.slice(0, 14).map((t) => (
@@ -44,6 +49,8 @@ export default function Explore() {
           <CardSkeletons />
         ) : fresh.error ? (
           <ErrorState message={fresh.error} onRetry={fresh.retry} />
+        ) : !fresh.tracks.length ? (
+          <EmptyState title="No new music right now" hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={fresh.retry} />
         ) : (
           <RowScroller>
             {fresh.tracks.slice(0, 14).map((t) => (
@@ -52,6 +59,34 @@ export default function Explore() {
           </RowScroller>
         )}
       </Section>
+
+      {(artists.length > 0 || trending.loading || fresh.loading) && (
+        <Section eyebrow="Voices" title="Popular Artists">
+          {artists.length ? (
+            <RowScroller>
+              {artists.map((a) => (
+                <ArtistCard key={a.name} artist={a} />
+              ))}
+            </RowScroller>
+          ) : (
+            <CardSkeletons />
+          )}
+        </Section>
+      )}
+
+      {(albums.length > 0 || trending.loading || fresh.loading) && (
+        <Section eyebrow="Collections" title="Albums to Explore">
+          {albums.length ? (
+            <RowScroller>
+              {albums.map((a) => (
+                <AlbumCard key={a.key} album={a} />
+              ))}
+            </RowScroller>
+          ) : (
+            <CardSkeletons />
+          )}
+        </Section>
+      )}
 
       <Section eyebrow="Genres & moods" title="Browse Collections">
         <div className="grid grid-cols-2 gap-3 px-5 md:grid-cols-3 md:px-8 xl:grid-cols-4">
@@ -65,7 +100,7 @@ export default function Explore() {
           ))}
           <Link
             to="/vibe"
-            className="grid h-[132px] place-items-center rounded-2xl bg-cobalt p-5 text-center transition hover:-translate-y-1"
+            className="grid h-[132px] place-items-center rounded-2xl bg-cobalt p-5 text-center transition hover:-translate-y-1 focus-visible:-translate-y-1"
           >
             <span>
               <span className="block font-display text-[24px] font-semibold text-cream">
