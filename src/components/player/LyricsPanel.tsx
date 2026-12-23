@@ -116,11 +116,17 @@ export function LyricsPanel({ track }: { track: Track }) {
   // + offset = lyrics shown earlier (fixes lyrics that feel late).
   const offset = globalOffset + songOffset
   const offsetRef = useRef(offset)
-  offsetRef.current = offset
+  useEffect(() => {
+    offsetRef.current = offset
+  }, [offset])
   // Reduced motion: calm bright-bold only, no flash effects.
   const effectiveStyle = reducedMotion() ? 'minimal' : flashStyle
   // Instant first paint when lyrics were prefetched.
-  const [lyrics, setLyrics] = useState<Lyrics | null | undefined>(() => peekLyrics(track))
+  const [fetched, setFetched] = useState<{ id: string; lyrics: Lyrics | null } | null>(null)
+  // Prefetched lyrics render instantly (derived); fetched state is tagged
+  // by track id so a track change never shows the previous song's lyrics.
+  const lyrics: Lyrics | null | undefined =
+    peekLyrics(track) ?? (fetched?.id === track.id ? fetched.lyrics : undefined)
   const [activeIndex, setActiveIndex] = useState(-1)
   const [activeWord, setActiveWord] = useState(-1)
   const [inGap, setInGap] = useState(false)
@@ -142,16 +148,15 @@ export function LyricsPanel({ track }: { track: Track }) {
   // Load (or reuse in-flight prefetch). Keyed by track id via parent `key`,
   // but stay correct if the track prop ever changes in place.
   useEffect(() => {
+    if (peekLyrics(track) !== undefined) return
     let alive = true
-    const cached = peekLyrics(track)
-    if (cached !== undefined) {
-      setLyrics(cached)
-      return
-    }
-    setLyrics(undefined)
-    getLyrics(track).then((result) => {
-      if (alive) setLyrics(result)
-    })
+    getLyrics(track)
+      .then((result) => {
+        if (alive) setFetched({ id: track.id, lyrics: result })
+      })
+      .catch(() => {
+        if (alive) setFetched({ id: track.id, lyrics: null })
+      })
     return () => {
       alive = false
     }
@@ -292,17 +297,8 @@ export function LyricsPanel({ track }: { track: Track }) {
     return () => cancelAnimationFrame(raf)
   }, [synced, wordTimings, scrollToLine])
 
-  // Offset changed (sync buttons/slider): re-evaluate line + scroll now.
-  const firstOffsetRef = useRef(true)
-  useEffect(() => {
-    if (firstOffsetRef.current) { firstOffsetRef.current = false; return }
-    if (!synced) return
-    const idx = activeAt(synced, engine.audio.currentTime, offset)
-    activeRef.current = idx
-    setActiveIndex(idx)
-    wordRef.current = -1
-    if (idx >= 0) scrollToLine(idx)
-  }, [offset, synced, scrollToLine])
+  // Offset changes need no effect: the rAF tick re-evaluates the active
+  // line with the new offset on its next frame and glides to it.
 
   // First paint of synced lyrics: jump straight to the current line
   // (before paint, so there's no visible scroll from the top).

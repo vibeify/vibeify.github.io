@@ -4,7 +4,7 @@ import {
   Moon, Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack,
   SkipForward, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { QUALITY_KBPS, SPEEDS, useSettings } from '../../store/settings'
@@ -86,9 +86,12 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
   const duration = usePlayer((s) => s.duration)
   const seek = usePlayer((s) => s.seek)
   const currentId = usePlayer((s) => s.current?.id)
-  const [drag, setDrag] = useState<number | null>(null)
-  // A drag value from the previous track must never paint onto the next.
-  useEffect(() => setDrag(null), [currentId])
+  // Drag is tagged with its track: a drag value from the previous track
+  // must never paint onto the next (derived, no effect reset needed).
+  const [dragState, setDragState] = useState<{ id?: string; value: number } | null>(null)
+  const drag = dragState && dragState.id === currentId ? dragState.value : null
+  const setDrag = (v: number | null) =>
+    setDragState(v == null ? null : { id: currentId, value: v })
   const value = drag ?? progress
   return (
     <div className="flex w-full items-center gap-2.5">
