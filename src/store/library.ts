@@ -33,6 +33,7 @@ interface LibraryState {
   pushRecent: (t: Track) => void
   clearRecent: () => void
   pushSearch: (q: string) => void
+  removeSearch: (q: string) => void
   clearSearchHistory: () => void
 }
 
@@ -146,6 +147,8 @@ export const useLibrary = create<LibraryState>()(
           searchHistory: [v, ...s.searchHistory.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 12),
         }))
       },
+      removeSearch: (q) =>
+        set((s) => ({ searchHistory: s.searchHistory.filter((x) => x.toLowerCase() !== q.toLowerCase()) })),
       clearSearchHistory: () => set({ searchHistory: [] }),
     }),
     {

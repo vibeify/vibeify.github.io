@@ -23,6 +23,8 @@ interface StatsState {
   totalSeconds: number
   byTrack: Record<string, TrackStat>
   byArtist: Record<string, ArtistStat>
+  /** Plays per local day, key yyyy-mm-dd (last ~60 days). */
+  byDay: Record<string, number>
   recordPlay: (t: Track) => void
   recordSeconds: (t: Track, seconds: number) => void
   reset: () => void
@@ -37,12 +39,19 @@ export const useStats = create<StatsState>()(
       totalSeconds: 0,
       byTrack: {},
       byArtist: {},
+      byDay: {},
       recordPlay: (t) =>
         set((s) => {
           const artist = leadArtist(t)
           const prev = s.byTrack[t.id]
           const prevA = s.byArtist[artist]
+          const day = new Date()
+          const dayKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+          const byDay = { ...s.byDay, [dayKey]: (s.byDay[dayKey] || 0) + 1 }
+          const dayKeys = Object.keys(byDay).sort()
+          for (const k of dayKeys.slice(0, Math.max(0, dayKeys.length - 60))) delete byDay[k]
           return {
+            byDay,
             totalPlays: s.totalPlays + 1,
             byTrack: {
               ...s.byTrack,
@@ -95,7 +104,7 @@ export const useStats = create<StatsState>()(
           }
         })
       },
-      reset: () => set({ totalPlays: 0, totalSeconds: 0, byTrack: {}, byArtist: {} }),
+      reset: () => set({ totalPlays: 0, totalSeconds: 0, byTrack: {}, byArtist: {}, byDay: {} }),
     }),
     {
       name: 'vibeify-stats',
@@ -131,8 +140,13 @@ export const useStats = create<StatsState>()(
             seconds: num(a.seconds),
           }
         }
+        const byDay: Record<string, number> = {}
+        for (const [k, v] of entries(p.byDay).slice(-60)) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && num(v) > 0) byDay[k] = num(v)
+        }
         return {
           ...current,
+          byDay,
           totalPlays: num(p.totalPlays),
           totalSeconds: num(p.totalSeconds),
           byTrack,
@@ -159,4 +173,20 @@ export const fmtListening = (seconds: number): string => {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min`
   const h = seconds / 3600
   return `${h >= 10 ? Math.round(h) : h.toFixed(1)} hrs`
+}
+
+/** Last 7 days (oldest first) for the weekly plays chart. */
+export const weeklyPlays = (s: StatsState): { label: string; plays: number; today: boolean }[] => {
+  const out: { label: string; plays: number; today: boolean }[] = []
+  const now = new Date()
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    out.push({
+      label: d.toLocaleDateString('en-IN', { weekday: 'narrow' }),
+      plays: s.byDay[key] || 0,
+      today: i === 0,
+    })
+  }
+  return out
 }

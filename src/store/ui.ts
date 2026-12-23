@@ -2,11 +2,22 @@ import { create } from 'zustand'
 import type { Track } from '../types'
 import { uid } from '../utils/format'
 
-export interface Toast { id: string; message: string }
+export interface Toast {
+  id: string
+  message: string
+  actionLabel?: string
+  onAction?: () => void
+}
+
+export interface ToastOptions {
+  actionLabel?: string
+  onAction?: () => void
+  duration?: number
+}
 
 interface UiState {
   toasts: Toast[]
-  toast: (message: string) => void
+  toast: (message: string, options?: ToastOptions) => void
   dismiss: (id: string) => void
   playlistPickerTrack: Track | null
   openPlaylistPicker: (t: Track) => void
@@ -23,14 +34,34 @@ interface UiState {
   setAboutOpen: (open: boolean) => void
 }
 
-export const useUi = create<UiState>((set) => ({
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+const MAX_TOASTS = 3
+
+export const useUi = create<UiState>((set, get) => ({
   toasts: [],
-  toast: (message) => {
-    const id = uid()
-    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message }] }))
-    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 2800)
+  toast: (message, options) => {
+    const text = message.trim().slice(0, 160)
+    if (!text) return
+    // Dedupe: repeating the same toast refreshes it instead of stacking.
+    const existing = get().toasts.find((t) => t.message === text)
+    const id = existing?.id ?? uid()
+    const toast: Toast = { id, message: text, actionLabel: options?.actionLabel, onAction: options?.onAction }
+    set((s) => ({
+      toasts: [...s.toasts.filter((t) => t.id !== id), toast].slice(-MAX_TOASTS),
+    }))
+    const old = timers.get(id)
+    if (old) clearTimeout(old)
+    timers.set(
+      id,
+      setTimeout(() => get().dismiss(id), options?.duration ?? (options?.actionLabel ? 6000 : 2800)),
+    )
   },
-  dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  dismiss: (id) => {
+    const timer = timers.get(id)
+    if (timer) clearTimeout(timer)
+    timers.delete(id)
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
+  },
   playlistPickerTrack: null,
   openPlaylistPicker: (t) => set({ playlistPickerTrack: t }),
   closePlaylistPicker: () => set({ playlistPickerTrack: null }),

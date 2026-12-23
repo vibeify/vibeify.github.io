@@ -43,6 +43,23 @@ export const LYRICS_FLASH_STYLES: { id: LyricsFlashStyle; label: string; hint: s
   { id: 'minimal', label: 'Minimal', hint: 'Just bright and bold' },
 ]
 
+export type AccentTheme = 'cobalt' | 'emerald' | 'amber' | 'rose' | 'violet'
+export const ACCENT_THEMES: { id: AccentTheme; label: string; color: string; bright: string; deep: string }[] = [
+  { id: 'cobalt', label: 'Cobalt', color: '#3454a1', bright: '#4a6fc4', deep: '#2a4484' },
+  { id: 'emerald', label: 'Emerald', color: '#0f7a5c', bright: '#17a37c', deep: '#0a5c45' },
+  { id: 'amber', label: 'Amber', color: '#b45309', bright: '#d97706', deep: '#92400e' },
+  { id: 'rose', label: 'Rose', color: '#be3455', bright: '#e04a6d', deep: '#962845' },
+  { id: 'violet', label: 'Violet', color: '#6d4fc2', bright: '#8b6fe0', deep: '#543a9c' },
+]
+export function applyAccent(id: AccentTheme) {
+  const t = ACCENT_THEMES.find((x) => x.id === id) || ACCENT_THEMES[0]
+  const r = document.documentElement
+  r.dataset.accent = t.id
+  r.style.setProperty('--color-cobalt', t.color)
+  r.style.setProperty('--color-cobalt-bright', t.bright)
+  r.style.setProperty('--accent-deep', t.deep)
+}
+
 export const LYRICS_SYNC_MIN = -3
 export const LYRICS_SYNC_MAX = 3
 /** Round to 0.25s steps and clamp — the granularity users can actually feel. */
@@ -62,6 +79,7 @@ interface SettingsState {
   lyricsFlashStyle: LyricsFlashStyle
   /** Streaming audio quality. */
   audioQuality: AudioQuality
+  accentTheme: AccentTheme
   /** Global lyrics timing offset in seconds (+ = lyrics shown earlier). */
   lyricsSyncOffsetSec: number
   /** Per-song lyrics timing offset in seconds, keyed by track id. */
@@ -71,6 +89,7 @@ interface SettingsState {
   setSpeed: (v: number) => void
   setLyricsFlashStyle: (v: LyricsFlashStyle) => void
   setAudioQuality: (v: AudioQuality) => void
+  setAccentTheme: (v: AccentTheme) => void
   setLyricsSyncOffsetSec: (v: number) => void
   setLyricsSyncForSong: (trackId: string, v: number) => void
 }
@@ -83,6 +102,7 @@ export const useSettings = create<SettingsState>()(
       speed: 1,
       lyricsFlashStyle: 'light-sweep',
       audioQuality: 'high',
+      accentTheme: 'cobalt',
       lyricsSyncOffsetSec: 0,
       lyricsSyncBySong: {},
       setAutoplaySimilar: (v) => set({ autoplaySimilar: v === true }),
@@ -96,6 +116,11 @@ export const useSettings = create<SettingsState>()(
         }),
       setAudioQuality: (v) =>
         set({ audioQuality: AUDIO_QUALITIES.some((q) => q.id === v) ? v : 'high' }),
+      setAccentTheme: (v) => {
+        const id = ACCENT_THEMES.some((t) => t.id === v) ? v : 'cobalt'
+        applyAccent(id)
+        set({ accentTheme: id })
+      },
       setLyricsSyncOffsetSec: (v) =>
         set({ lyricsSyncOffsetSec: clampSync(v) }),
       setLyricsSyncForSong: (trackId, v) =>
@@ -115,6 +140,9 @@ export const useSettings = create<SettingsState>()(
       storage: safeJSONStorage(),
       // Validate persisted values so corrupt/tampered storage can't put
       // the player into an impossible state.
+      onRehydrateStorage: () => (state) => {
+        if (state) applyAccent(state.accentTheme)
+      },
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SettingsState>
         const styles = LYRICS_FLASH_STYLES.map((s) => s.id)
@@ -131,6 +159,9 @@ export const useSettings = create<SettingsState>()(
           audioQuality: AUDIO_QUALITIES.some((q) => q.id === p.audioQuality)
             ? (p.audioQuality as AudioQuality)
             : current.audioQuality,
+          accentTheme: ACCENT_THEMES.some((t) => t.id === p.accentTheme)
+            ? (p.accentTheme as AccentTheme)
+            : current.accentTheme,
           lyricsSyncOffsetSec: clampSync(p.lyricsSyncOffsetSec as number),
           lyricsSyncBySong:
             p.lyricsSyncBySong && typeof p.lyricsSyncBySong === 'object'
