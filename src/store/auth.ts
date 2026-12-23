@@ -1,6 +1,6 @@
 import type { User } from 'firebase/auth'
 import { create } from 'zustand'
-import { initAnalytics, loadFirebase } from '../services/firebase'
+import { loadFirebase } from '../services/firebase'
 import { pullAndMerge, setSyncErrorHandler, startSync, stopSync } from '../services/sync'
 import { recordUserProfile, setPresenceIdentity } from '../services/admin'
 import { useUi } from './ui'
@@ -39,7 +39,7 @@ export function friendlyAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code ?? ''
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'This sign-in method is not enabled yet. Enable Google (and Email/Password) in Firebase console \u2192 Authentication \u2192 Sign-in method.'
+      return 'This sign-in method is not available yet. Please try another way to log in.'
     case 'auth/popup-closed-by-user':
       return 'Google sign-in was cancelled \u2014 the popup was closed before finishing.'
     case 'auth/cancelled-popup-request':
@@ -67,7 +67,7 @@ export function friendlyAuthError(err: unknown): string {
     case 'auth/network-request-failed':
       return 'Network error \u2014 check your connection and try again.'
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized in Firebase. Add vibeify.github.io in Authentication \u2192 Settings \u2192 Authorized domains, and enable the Google provider in Sign-in method.'
+      return 'Sign-in is not available on this site yet. Please try again later.'
     default:
       return 'Something went wrong. Please try again.'
   }
@@ -84,7 +84,6 @@ export const useAuth = create<AuthState>((set) => ({
   init: () => {
     if (initialized) return
     initialized = true
-    void initAnalytics()
     setSyncErrorHandler((message) => useUi.getState().toast(message))
     void (async () => {
       try {
@@ -103,6 +102,7 @@ export const useAuth = create<AuthState>((set) => ({
         }
         onAuthStateChanged(auth, (fbUser) => {
           if (fbUser) {
+            const uid = fbUser.uid
             const authUser = toAuthUser(fbUser)
             set({ user: authUser, loading: false })
             setPresenceIdentity(authUser)
@@ -114,15 +114,24 @@ export const useAuth = create<AuthState>((set) => ({
                   : 'email',
             })
             // Pull + merge cloud library, then keep it synced on changes.
-            void pullAndMerge(fbUser.uid).then(() => startSync(fbUser.uid))
+            // Guard the race: if the user signed out / switched account
+            // while pulling, never start sync for the stale uid.
+            void pullAndMerge(uid).then(() => {
+              if (useAuth.getState().user?.uid === uid) startSync(uid)
+            })
           } else {
             stopSync()
             setPresenceIdentity(null)
             set({ user: null, loading: false })
           }
+        }, () => {
+          // Auth listener error: fall back to logged-out, app still works.
+          set({ user: null, loading: false })
         })
       } catch {
         // Firebase unreachable — app keeps working fully logged out.
+        // Allow a later init() retry instead of latching the failure.
+        initialized = false
         set({ user: null, loading: false })
       }
     })()
@@ -181,8 +190,14 @@ export const useAuth = create<AuthState>((set) => ({
         password,
       )
       if (name.trim()) {
-        await updateProfile(cred.user, { displayName: name.trim() })
-        set({ user: toAuthUser(cred.user) })
+        try {
+          await updateProfile(cred.user, { displayName: name.trim().slice(0, 60) })
+        } catch {
+          /* account exists; profile name is cosmetic */
+        }
+        set({
+          user: { ...toAuthUser(cred.user), displayName: name.trim().slice(0, 60) },
+        })
       }
     } finally {
       set({ busy: false })
@@ -191,10 +206,16 @@ export const useAuth = create<AuthState>((set) => ({
 
   logout: async () => {
     stopSync()
-    const [{ auth }, { signOut }] = await Promise.all([
-      loadFirebase(),
-      import('firebase/auth'),
-    ])
-    await signOut(auth)
+    try {
+      const [{ auth }, { signOut }] = await Promise.all([
+        loadFirebase(),
+        import('firebase/auth'),
+      ])
+      await signOut(auth)
+    } catch {
+      // Even if Firebase is unreachable, clear local auth state.
+      set({ user: null, loading: false })
+      setPresenceIdentity(null)
+    }
   },
 }))

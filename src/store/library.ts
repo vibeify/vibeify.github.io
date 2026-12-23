@@ -1,13 +1,16 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Album, Playlist, Track } from '../types'
-import { normTitle, uid } from '../utils/format'
+import { normTitle, sanitizeTrack, sanitizeTracks, uid } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 
 export const sameSong = (a: Track, b: Track) =>
-  a.id === b.id ||
-  (normTitle(a.title) === normTitle(b.title) &&
-    a.artist.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 2 && b.artist.toLowerCase().includes(w)))
+  !!a && !!b &&
+  (a.id === b.id ||
+    (normTitle(a.title) === normTitle(b.title) &&
+      (a.artist || '').toLowerCase().split(/[^a-z]+/).some(
+        (w) => w.length > 2 && (b.artist || '').toLowerCase().includes(w),
+      )))
 
 interface LibraryState {
   liked: Track[]
@@ -44,6 +47,7 @@ export const useLibrary = create<LibraryState>()(
       searchHistory: [],
       isLiked: (t) => get().liked.some((x) => sameSong(x, t)),
       toggleLike: (t) => {
+        if (!sanitizeTrack(t)) return false
         const exists = get().isLiked(t)
         set((s) => ({
           liked: exists ? s.liked.filter((x) => !sameSong(x, t)) : [t, ...s.liked],
@@ -118,16 +122,22 @@ export const useLibrary = create<LibraryState>()(
         set((s) => ({
           playlists: s.playlists.map((p) => {
             if (p.id !== id) return p
+            if (
+              !Number.isInteger(from) || !Number.isInteger(to) ||
+              from < 0 || to < 0 || from >= p.tracks.length || to >= p.tracks.length
+            ) return p
             const tracks = [...p.tracks]
             const [moved] = tracks.splice(from, 1)
             tracks.splice(to, 0, moved)
             return { ...p, tracks }
           }),
         })),
-      pushRecent: (t) =>
+      pushRecent: (t) => {
+        if (!sanitizeTrack(t)) return
         set((s) => ({
           recent: [t, ...s.recent.filter((x) => !sameSong(x, t))].slice(0, 40),
-        })),
+        }))
+      },
       clearRecent: () => set({ recent: [] }),
       pushSearch: (q) => {
         const v = q.trim().slice(0, 120)
@@ -148,13 +158,29 @@ export const useLibrary = create<LibraryState>()(
         const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
         return {
           ...current,
-          liked: arr(p.liked),
-          savedAlbums: arr(p.savedAlbums),
-          followedArtists: arr<string>(p.followedArtists).filter((x) => typeof x === 'string'),
-          playlists: arr<Playlist>(p.playlists).filter(
-            (x) => x && typeof x.id === 'string' && Array.isArray(x.tracks),
+          liked: sanitizeTracks(p.liked),
+          savedAlbums: arr<Album>(p.savedAlbums)
+            .filter((x) => x && typeof x.key === 'string' && typeof x.title === 'string')
+            .map((x) => ({
+              key: x.key,
+              title: x.title,
+              artist: typeof x.artist === 'string' ? x.artist : '',
+              artwork: typeof x.artwork === 'string' ? x.artwork : '',
+              tracks: sanitizeTracks(x.tracks),
+            })),
+          followedArtists: arr<string>(p.followedArtists).filter(
+            (x) => typeof x === 'string' && x.trim(),
           ),
-          recent: arr(p.recent),
+          playlists: arr<Playlist>(p.playlists)
+            .filter((x) => x && typeof x.id === 'string' && x.id)
+            .map((x) => ({
+              id: x.id,
+              name: typeof x.name === 'string' && x.name.trim() ? x.name.slice(0, 80) : 'Untitled playlist',
+              description: typeof x.description === 'string' ? x.description.slice(0, 300) : '',
+              tracks: sanitizeTracks(x.tracks),
+              createdAt: Number.isFinite(x.createdAt) ? x.createdAt : Date.now(),
+            })),
+          recent: sanitizeTracks(p.recent).slice(0, 40),
           searchHistory: arr<string>(p.searchHistory)
             .filter((x) => typeof x === 'string')
             .slice(0, 12),

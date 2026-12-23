@@ -103,14 +103,40 @@ export const useStats = create<StatsState>()(
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<StatsState>
         const num = (v: unknown) => (Number.isFinite(v) && (v as number) >= 0 ? (v as number) : 0)
-        const rec = <T,>(v: unknown): Record<string, T> =>
-          v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, T>) : {}
+        const entries = (v: unknown) =>
+          v && typeof v === 'object' && !Array.isArray(v)
+            ? Object.entries(v as Record<string, unknown>)
+            : []
+        const byTrack: Record<string, TrackStat> = {}
+        for (const [k, v] of entries(p.byTrack).slice(-500)) {
+          if (!v || typeof v !== 'object') continue
+          const t = v as Partial<TrackStat>
+          if (typeof t.title !== 'string') continue
+          byTrack[k] = {
+            id: typeof t.id === 'string' ? t.id : k,
+            title: t.title,
+            artist: typeof t.artist === 'string' ? t.artist : '',
+            artwork: typeof t.artwork === 'string' ? t.artwork : '',
+            plays: num(t.plays),
+            seconds: num(t.seconds),
+          }
+        }
+        const byArtist: Record<string, ArtistStat> = {}
+        for (const [k, v] of entries(p.byArtist).slice(-500)) {
+          if (!v || typeof v !== 'object') continue
+          const a = v as Partial<ArtistStat>
+          byArtist[k] = {
+            name: typeof a.name === 'string' && a.name ? a.name : k,
+            plays: num(a.plays),
+            seconds: num(a.seconds),
+          }
+        }
         return {
           ...current,
           totalPlays: num(p.totalPlays),
           totalSeconds: num(p.totalSeconds),
-          byTrack: rec(p.byTrack),
-          byArtist: rec(p.byArtist),
+          byTrack,
+          byArtist,
         }
       },
     },
@@ -128,6 +154,7 @@ export const topArtists = (s: StatsState, n = 5): ArtistStat[] =>
     .slice(0, n)
 
 export const fmtListening = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0s'
   if (seconds < 60) return `${Math.floor(seconds)}s`
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min`
   const h = seconds / 3600

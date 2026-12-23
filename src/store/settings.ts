@@ -85,11 +85,17 @@ export const useSettings = create<SettingsState>()(
       audioQuality: 'high',
       lyricsSyncOffsetSec: 0,
       lyricsSyncBySong: {},
-      setAutoplaySimilar: (v) => set({ autoplaySimilar: v }),
-      setCrossfadeSec: (v) => set({ crossfadeSec: Math.min(8, Math.max(0, v)) }),
-      setSpeed: (v) => set({ speed: v }),
-      setLyricsFlashStyle: (v) => set({ lyricsFlashStyle: v }),
-      setAudioQuality: (v) => set({ audioQuality: v }),
+      setAutoplaySimilar: (v) => set({ autoplaySimilar: v === true }),
+      setCrossfadeSec: (v) =>
+        set({ crossfadeSec: Number.isFinite(v) ? Math.min(8, Math.max(0, v)) : 0 }),
+      setSpeed: (v) =>
+        set({ speed: (SPEEDS as readonly number[]).includes(v) ? v : 1 }),
+      setLyricsFlashStyle: (v) =>
+        set({
+          lyricsFlashStyle: LYRICS_FLASH_STYLES.some((x) => x.id === v) ? v : 'light-sweep',
+        }),
+      setAudioQuality: (v) =>
+        set({ audioQuality: AUDIO_QUALITIES.some((q) => q.id === v) ? v : 'high' }),
       setLyricsSyncOffsetSec: (v) =>
         set({ lyricsSyncOffsetSec: clampSync(v) }),
       setLyricsSyncForSong: (trackId, v) =>

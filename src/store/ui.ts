@@ -19,6 +19,8 @@ interface UiState {
   setSettingsOpen: (open: boolean) => void
   shortcutsOpen: boolean
   setShortcutsOpen: (open: boolean) => void
+  aboutOpen: boolean
+  setAboutOpen: (open: boolean) => void
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -40,4 +42,6 @@ export const useUi = create<UiState>((set) => ({
   setSettingsOpen: (open) => set({ settingsOpen: open }),
   shortcutsOpen: false,
   setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
+  aboutOpen: false,
+  setAboutOpen: (open) => set({ aboutOpen: open }),
 }))

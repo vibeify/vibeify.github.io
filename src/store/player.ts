@@ -10,7 +10,7 @@ import { useUi } from './ui'
 import { radioFromArtist, radioFromTrack, similarTracks } from '../services/radio'
 import { recordGlobalPlay } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
-import { cleanTitle, creditLine, hiResArtwork, leadArtist } from '../utils/format'
+import { cleanTitle, creditLine, hiResArtwork, leadArtist, sanitizeTrack, sanitizeTracks } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 
 interface PlayerState {
@@ -65,9 +65,14 @@ let autoplayFetching = false
 // --- Crossfade (volume ramp; single audio element, so fade out -> switch
 // -> fade in rather than overlapping two streams) ---
 let fadeTimer: ReturnType<typeof setInterval> | null = null
+let fadeResolve: (() => void) | null = null
 function cancelFade() {
   if (fadeTimer) clearInterval(fadeTimer)
   fadeTimer = null
+  // Resolve any pending ramp: cancelling mid-crossfade (e.g. user drags
+  // volume) must not leave loadAndPlay awaiting forever.
+  fadeResolve?.()
+  fadeResolve = null
 }
 function rampVolume(to: number, ms: number): Promise<void> {
   cancelFade()
@@ -78,6 +83,7 @@ function rampVolume(to: number, ms: number): Promise<void> {
   const from = engine.audio.volume
   const started = performance.now()
   return new Promise((resolve) => {
+    fadeResolve = resolve
     fadeTimer = setInterval(() => {
       const p = Math.min(1, (performance.now() - started) / ms)
       engine.setVolume(from + (to - from) * p)
@@ -95,19 +101,24 @@ let loadInFlight = false
 function waitForMetadata(): Promise<void> {
   if (engine.audio.readyState >= 1) return Promise.resolve()
   return new Promise((resolve) => {
+    let finished = false
     const done = () => {
+      if (finished) return
+      finished = true
+      clearTimeout(timer)
       engine.audio.removeEventListener('loadedmetadata', done)
       engine.audio.removeEventListener('canplay', done)
       resolve()
     }
+    const timer = setTimeout(done, 4000) // never block playback on metadata
     engine.audio.addEventListener('loadedmetadata', done)
     engine.audio.addEventListener('canplay', done)
-    setTimeout(done, 4000) // never block playback on metadata
   })
 }
 
 let failureStreak = 0
 async function loadAndPlay(track: Track, retried: boolean | number = false, startAt = 0): Promise<void> {
+  if (!track?.id) return
   const attempt = retried === true ? 1 : retried === false ? 0 : retried
   const seq = ++loadSeq
   const crossfade = useSettings.getState().crossfadeSec
@@ -160,9 +171,15 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     useStats.getState().recordPlay(track)
     recordGlobalPlay(track)
     updateMediaSession(track)
-  } catch {
+  } catch (err) {
     if (seq !== loadSeq) return
     loadInFlight = false
+    // play() interrupted by a pause/new load (rapid clicking) rejects
+    // with AbortError — not a stream failure, never retry/toast for it.
+    if (err instanceof Error && err.name === 'AbortError') {
+      usePlayer.setState({ playing: false, buffering: false })
+      return
+    }
     // Expired/broken stream: refetch a fresh URL up to twice with a
     // short backoff before giving up on this track.
     if (attempt < 2) {
@@ -189,6 +206,7 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
 
 function updateMediaSession(track: Track) {
   if (!('mediaSession' in navigator)) return
+  try {
   navigator.mediaSession.metadata = new MediaMetadata({
     title: track.title,
     artist: creditLine(track),
@@ -203,6 +221,9 @@ function updateMediaSession(track: Track) {
   navigator.mediaSession.setActionHandler('seekto', (e) => {
     if (e.seekTime != null) s.seek(e.seekTime)
   })
+  } catch {
+    /* media session is progressive enhancement */
+  }
 }
 
 export const usePlayer = create<PlayerState>()(
@@ -227,18 +248,25 @@ export const usePlayer = create<PlayerState>()(
       history: [],
 
       playQueue: async (tracks, startIndex = 0, shuffle = false) => {
-        if (!tracks.length) return
+        const clean = sanitizeTracks(tracks)
+        if (!clean.length) return
+        const start = Number.isInteger(startIndex)
+          ? Math.min(clean.length - 1, Math.max(0, startIndex))
+          : 0
         const queue = shuffle
-          ? [tracks[startIndex], ...tracks.filter((_, i) => i !== startIndex).sort(() => Math.random() - 0.5)]
-          : tracks
-        const index = shuffle ? 0 : startIndex
+          ? [clean[start], ...clean.filter((_, i) => i !== start).sort(() => Math.random() - 0.5)]
+          : clean
+        const index = shuffle ? 0 : start
         set({ queue, index, history: [], shuffle: shuffle || get().shuffle })
         await loadAndPlay(queue[index])
       },
 
       playTrack: async (track, queue) => {
-        const q = queue && queue.length ? queue : [track]
-        const index = Math.max(0, q.findIndex((t) => t.id === track.id))
+        const cleanTrack = sanitizeTrack(track)
+        if (!cleanTrack) return
+        const cleanQueue = sanitizeTracks(queue)
+        const q = cleanQueue.length ? cleanQueue : [cleanTrack]
+        const index = Math.max(0, q.findIndex((t) => t.id === cleanTrack.id))
         set({ queue: q, index, history: [] })
         await loadAndPlay(q[index])
       },
@@ -260,7 +288,11 @@ export const usePlayer = create<PlayerState>()(
               await engine.play()
               set({ playing: true })
             }
-          } catch {
+          } catch (err) {
+            if (err instanceof Error && err.name === 'AbortError') {
+              set({ playing: false })
+              return
+            }
             await loadAndPlay(current, true, Math.max(resumeAt, progress))
           }
         }
@@ -317,8 +349,9 @@ export const usePlayer = create<PlayerState>()(
       },
 
       prev: async () => {
-        const { queue, index, history, progress } = get()
-        if (progress > 3) {
+        const { queue, index, history, progress, current } = get()
+        if (!current && !queue.length) return
+        if (progress > 3 && current) {
           engine.seek(0)
           set({ progress: 0, resumeAt: 0 })
           return
@@ -339,10 +372,18 @@ export const usePlayer = create<PlayerState>()(
       },
 
       seek: (seconds) => {
-        if (engine.audio.src) engine.seek(seconds)
-        set({ progress: seconds, resumeAt: seconds })
+        if (!Number.isFinite(seconds)) return
+        const dur = get().duration || engine.audio.duration
+        const clamped = Math.max(
+          0,
+          Number.isFinite(dur) && dur > 0 ? Math.min(seconds, Math.max(0, dur - 0.25)) : seconds,
+        )
+        if (engine.audio.src) engine.seek(clamped)
+        set({ progress: clamped, resumeAt: clamped })
       },
       setVolume: (v) => {
+        if (!Number.isFinite(v)) return
+        v = Math.min(1, Math.max(0, v))
         cancelFade()
         engine.setVolume(v)
         set({ volume: v, muted: v === 0 ? get().muted : false })
@@ -367,24 +408,44 @@ export const usePlayer = create<PlayerState>()(
         )
       },
       addToQueue: (t) => {
-        set((s) => ({ queue: [...s.queue, t] }))
+        const clean = sanitizeTrack(t)
+        if (!clean) return
+        set((s) => ({
+          queue: [...s.queue, clean],
+          index: s.index < 0 ? 0 : s.index,
+        }))
         useUi.getState().toast('Added to queue')
       },
       playNext: (t) => {
+        const clean = sanitizeTrack(t)
+        if (!clean) return
         set((s) => {
           const queue = [...s.queue]
-          queue.splice(s.index + 1, 0, t)
-          return { queue }
+          queue.splice(Math.max(0, s.index + 1), 0, clean)
+          return { queue, index: s.index < 0 ? 0 : s.index }
         })
         useUi.getState().toast('Playing next')
       },
       removeFromQueue: (i) =>
-        set((s) => ({
-          queue: s.queue.filter((_, x) => x !== i),
-          index: i < s.index ? s.index - 1 : s.index,
-        })),
+        set((s) => {
+          if (!Number.isInteger(i) || i < 0 || i >= s.queue.length) return s
+          const queue = s.queue.filter((_, x) => x !== i)
+          // Removing the current track: playback continues, index now
+          // points at the following track (clamped); empty queue resets.
+          const index = !queue.length
+            ? -1
+            : i < s.index
+              ? s.index - 1
+              : Math.min(s.index, queue.length - 1)
+          return { queue, index }
+        }),
       reorderQueue: (from, to) =>
         set((s) => {
+          if (
+            !Number.isInteger(from) || !Number.isInteger(to) ||
+            from < 0 || to < 0 || from >= s.queue.length || to >= s.queue.length ||
+            from === to
+          ) return s
           const queue = [...s.queue]
           const [moved] = queue.splice(from, 1)
           queue.splice(to, 0, moved)
@@ -396,13 +457,14 @@ export const usePlayer = create<PlayerState>()(
         }),
       jumpTo: async (i) => {
         const { queue, current, history } = get()
-        if (!queue[i]) return
+        if (!Number.isInteger(i) || !queue[i]) return
         if (current) set({ history: [...history.slice(-30), current] })
         // Reset seek UI now, not when the stream arrives.
         set({ index: i, current: queue[i], progress: 0, resumeAt: 0, duration: queue[i].duration || 0 })
         await loadAndPlay(queue[i])
       },
       setSpeed: (rate) => {
+        if (!Number.isFinite(rate) || rate <= 0) return
         useSettings.getState().setSpeed(rate)
         engine.setRate(rate)
         useUi.getState().toast(rate === 1 ? 'Speed: Normal' : `Speed: ${rate}×`)
@@ -453,7 +515,7 @@ export const usePlayer = create<PlayerState>()(
       setQueueOpen: (v) => set({ queueOpen: v }),
       setSleepTimer: (minutes) => {
         if (sleepTimer) clearInterval(sleepTimer)
-        if (!minutes) {
+        if (!minutes || !Number.isFinite(minutes) || minutes <= 0) {
           set({ sleepEndsAt: null })
           useUi.getState().toast('Sleep timer off')
           return
@@ -486,7 +548,7 @@ export const usePlayer = create<PlayerState>()(
       }) as PlayerState,
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<PlayerState>
-        const queue = Array.isArray(p.queue) ? p.queue : []
+        const queue = sanitizeTracks(p.queue)
         const index =
           Number.isInteger(p.index) && (p.index as number) >= 0 && (p.index as number) < queue.length
             ? (p.index as number)
@@ -498,7 +560,7 @@ export const usePlayer = create<PlayerState>()(
           volume: Number.isFinite(p.volume) ? Math.min(1, Math.max(0, p.volume as number)) : current.volume,
           shuffle: typeof p.shuffle === 'boolean' ? p.shuffle : current.shuffle,
           repeat: p.repeat === 'all' || p.repeat === 'one' || p.repeat === 'off' ? p.repeat : 'off',
-          current: p.current && typeof p.current === 'object' ? p.current : null,
+          current: sanitizeTrack(p.current),
           queue,
           index,
           resumeAt: Number.isFinite(p.resumeAt) && (p.resumeAt as number) >= 0 ? (p.resumeAt as number) : 0,
@@ -665,5 +727,8 @@ window.addEventListener('beforeunload', savePosition)
 engine.audio.addEventListener('ended', () => void usePlayer.getState().next(true))
 engine.audio.addEventListener('error', () => {
   const { current, playing, progress } = usePlayer.getState()
-  if (current && playing && !loadInFlight) void loadAndPlay(current, true, progress)
+  // Ignore errors from an empty/reset src; loadAndPlay caps retries.
+  if (current && playing && !loadInFlight && engine.audio.src) {
+    void loadAndPlay(current, true, progress)
+  }
 })
