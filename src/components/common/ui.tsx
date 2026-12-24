@@ -63,7 +63,7 @@ export function CardSkeletons({ count = 6 }: { count?: number }) {
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div role="alert" className="mx-5 flex flex-col items-center gap-3 rounded-2xl border border-line bg-panel px-5 py-8 text-center md:mx-8 md:px-6 md:py-10">
+    <div role="alert" className="empty-state-in mx-5 flex flex-col items-center gap-3 rounded-2xl border border-line bg-panel px-5 py-8 text-center md:mx-8 md:px-6 md:py-10">
       <AlertCircle className="text-fog" size={28} />
       <p className="text-sm text-fog">{message || 'Something went wrong loading music.'}</p>
       <button
@@ -89,8 +89,8 @@ export function EmptyState({
   const actionCls =
     'btn-cobalt mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold'
   return (
-    <div className="mx-5 flex flex-col items-center rounded-2xl border border-dashed border-line bg-panel/40 px-5 py-9 text-center md:mx-8 md:px-6 md:py-12">
-      <span className="grid h-14 w-14 place-items-center rounded-full border border-cobalt/40 bg-cobalt/[0.14] text-cobalt-bright">
+    <div className="empty-state-in mx-5 flex flex-col items-center rounded-2xl border border-dashed border-line bg-panel/40 px-5 py-9 text-center md:mx-8 md:px-6 md:py-12">
+      <span className="empty-state-icon grid h-14 w-14 place-items-center rounded-full border border-cobalt/40 bg-cobalt/[0.14] text-cobalt-bright">
         <Icon size={24} />
       </span>
       <p className="mt-4 font-display text-xl text-cream">{title}</p>
@@ -144,9 +144,9 @@ export function TrackRowSkeletons({ count = 6 }: { count?: number }) {
 export function PageShell({ children }: { children: ReactNode }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
       className="pb-10"
     >
       {children}

@@ -1,11 +1,14 @@
+import { Music2 } from 'lucide-react'
 import { useState } from 'react'
 import { hiResArtwork } from '../../utils/format'
 
 /**
- * Artwork image with a smooth fade-in on load (no pop-in), lazy by default.
- * Requests the 500x500 CDN variant; if that 404s, falls back to the
- * original URL, and if that fails too, hides instead of showing a
- * broken-image icon. Cached images show instantly.
+ * Artwork with a branded placeholder behind it: while the image loads
+ * (or if it never does) the tile shows a soft cobalt gradient + note
+ * instead of a blank/black square, then the cover fades in over it.
+ * Lazy by default; 250px CDN variant (500 eager), original-URL fallback.
+ * The wrapper carries the caller's sizing/rounding classes; the img
+ * always fills it, so existing layouts are unchanged.
  */
 export function Artwork({
   src,
@@ -29,27 +32,33 @@ export function Artwork({
     )
   const setFailed = (fn: (f: number) => number) =>
     setState({ src, loaded: false, failed: fn(failed) })
-  if (!src || failed >= 2) return null
-  const hiRes = hiResArtwork(src, eager ? 500 : 250)
+  const hiRes = src ? hiResArtwork(src, eager ? 500 : 250) : ''
   const current = failed === 0 ? hiRes : src
   return (
-    <img
-      src={current}
-      alt={alt}
-      loading={eager ? 'eager' : 'lazy'}
-      decoding="async"
-      referrerPolicy="no-referrer"
-      draggable={false}
-      fetchPriority={eager ? 'high' : 'low'}
-      ref={(el) => {
-        if (el?.complete && el.naturalWidth > 0) setLoaded(true)
-      }}
-      onLoad={() => setLoaded(true)}
-      onError={() => {
-        setLoaded(false)
-        setFailed((f) => (hiRes === src ? 2 : f + 1))
-      }}
-      className={`artwork-fade ${loaded ? 'is-loaded' : ''} ${className}`}
-    />
+    <span className={`artwork-wrap ${className}`} aria-hidden={alt ? undefined : true}>
+      <span className="artwork-placeholder" aria-hidden="true">
+        <Music2 className="artwork-placeholder-icon" strokeWidth={1.6} />
+      </span>
+      {src && failed < 2 && (
+        <img
+          src={current}
+          alt={alt}
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          draggable={false}
+          fetchPriority={eager ? 'high' : 'low'}
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth > 0) setLoaded(true)
+          }}
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setLoaded(false)
+            setFailed((f) => (hiRes === src ? 2 : f + 1))
+          }}
+          className={`artwork-fade ${loaded ? 'is-loaded' : ''}`}
+        />
+      )}
+    </span>
   )
 }
