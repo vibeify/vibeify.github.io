@@ -10,6 +10,7 @@ import { useUi } from '../../store/ui'
 import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
+import { useSiteConfig } from '../../store/siteConfig'
 import { Artwork } from '../common/Artwork'
 import { prefetchArtist, prefetchStream } from '../../utils/prefetch'
 import { EqBars } from '../common/ui'
@@ -32,6 +33,8 @@ export function TrackMenu({
   const ui = useUi.getState()
   const liked = useLibrary((st) => st.isLiked(track))
   const isAdmin = useAuth((s) => isAdminUser(s.user))
+  const downloadForAll = useSiteConfig((s) => s.downloadForAll)
+  const canDownload = isAdmin || downloadForAll
 
   useEffect(() => {
     if (!open) return
@@ -122,12 +125,12 @@ export function TrackMenu({
           >
             <Radio size={16} /> Start radio
           </button>
-          {isAdmin && (
+          {canDownload && (
             <button
               className={item}
               onClick={() => { setOpen(false); void downloadTrack(track) }}
             >
-              <Download size={16} /> Download (admin)
+              <Download size={16} /> Download
             </button>
           )}
           {(onMoveUp || onMoveDown || onRemove) && (
