@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, ArtistCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
+import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
 import { CardSkeletons, EmptyState, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
@@ -607,6 +608,11 @@ export default function Home() {
           </Section>
         </Reveal>
       )}
+
+      {/* Advertisement (admin ads toggle; hidden when off) */}
+      <div className="px-5 md:px-8">
+        <AdSlot placement="home" className="mt-8" />
+      </div>
 
       {/* Continue Listening */}
       {recent.length > 0 && (

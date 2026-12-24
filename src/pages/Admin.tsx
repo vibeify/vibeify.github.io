@@ -1,6 +1,6 @@
 import {
-  Activity, Download, Lock, Music2, Play, Search, ShieldCheck, Trophy,
-  UserPlus, Users,
+  Activity, Download, Lock, Megaphone, Music2, Play, Power, Search,
+  ShieldCheck, Trophy, UserPlus, Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { PageShell, Section } from '../components/common/ui'
@@ -10,6 +10,8 @@ import {
   type PresenceEntry, type UserProfile,
 } from '../services/admin'
 import { useAuth } from '../store/auth'
+import { useSiteConfig, type SiteConfig } from '../store/siteConfig'
+import { useUi } from '../store/ui'
 
 interface TopSong { id: string; title: string; artist: string; artwork: string; count: number }
 
@@ -48,6 +50,183 @@ function StatCard({
         {label}
       </p>
       {sub && <p className="mt-1 text-[12px] text-fog">{sub}</p>}
+    </div>
+  )
+}
+
+function Toggle({
+  icon: Icon, title, desc, on, danger, busy, onChange,
+}: {
+  icon: typeof Power; title: string; desc: string; on: boolean
+  danger?: boolean; busy?: boolean; onChange: (v: boolean) => void
+}) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5">
+      <span
+        className={`grid h-10 w-10 flex-none place-items-center rounded-full ${
+          danger && !on
+            ? 'bg-red-500/[0.16] text-red-300 ring-1 ring-red-400/40'
+            : 'bg-cobalt/[0.18] text-cobalt-bright ring-1 ring-cobalt/40'
+        }`}
+      >
+        <Icon size={18} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-semibold text-cream">{title}</span>
+        <span className="block text-[12px] leading-relaxed text-fog">{desc}</span>
+      </span>
+      <span className={`flex-none text-[11px] font-bold uppercase tracking-wider ${on ? 'text-emerald-300' : 'text-fog'}`}>
+        {on ? 'ON' : 'OFF'}
+      </span>
+      <button
+        role="switch"
+        aria-checked={on}
+        aria-label={title}
+        disabled={busy}
+        onClick={() => onChange(!on)}
+        className={`relative h-8 w-[52px] flex-none rounded-full transition disabled:opacity-50 ${
+          on ? 'bg-cobalt' : 'bg-white/[0.12]'
+        }`}
+      >
+        <span
+          className={`absolute top-1 h-6 w-6 rounded-full bg-cream transition-all ${
+            on ? 'left-[24px]' : 'left-1'
+          }`}
+        />
+      </button>
+    </div>
+  )
+}
+
+/** Killer switch + feature toggles (RTDB config; admin-only page). */
+function SiteControls() {
+  const siteEnabled = useSiteConfig((s) => s.siteEnabled)
+  const downloadForAll = useSiteConfig((s) => s.downloadForAll)
+  const adsEnabled = useSiteConfig((s) => s.adsEnabled)
+  const adsensePublisherId = useSiteConfig((s) => s.adsensePublisherId)
+  const adsenseSlotId = useSiteConfig((s) => s.adsenseSlotId)
+  const update = useSiteConfig((s) => s.update)
+  const toast = useUi((s) => s.toast)
+  const [busy, setBusy] = useState(false)
+  const [pub, setPub] = useState<string | null>(null)
+  const [slot, setSlot] = useState<string | null>(null)
+
+  const apply = async (patch: Partial<SiteConfig>, label: string) => {
+    setBusy(true)
+    const ok = await update(patch)
+    setBusy(false)
+    toast(
+      ok
+        ? label
+        : 'Save nahi hua — Firebase rules mein config node add karke Publish karo, phir try karo.',
+    )
+    return ok
+  }
+
+  const flipSite = (on: boolean) => {
+    if (
+      !on &&
+      !window.confirm(
+        'Website BAND kar dein? Sab listeners ko maintenance screen dikhega — sirf aap (admin) website khol paoge.',
+      )
+    )
+      return
+    void apply(
+      { siteEnabled: on },
+      on ? 'Website ON ho gayi — sabke liye khul gayi.' : 'Website BAND — maintenance screen sabko dikh raha hai.',
+    )
+  }
+
+  const saveAdSense = async () => {
+    const ok = await apply(
+      {
+        adsensePublisherId: (pub ?? adsensePublisherId).trim(),
+        adsenseSlotId: (slot ?? adsenseSlotId).trim(),
+      },
+      'AdSense ids save ho gaye.',
+    )
+    if (ok) {
+      setPub(null)
+      setSlot(null)
+    }
+  }
+
+  const inputCls =
+    'min-h-[44px] w-full min-w-0 rounded-full border border-line bg-ink px-4 text-[16px] text-cream outline-none placeholder:text-fog sm:text-[14px]'
+
+  return (
+    <div className="divide-y divide-line rounded-3xl border border-line bg-panel">
+      <Toggle
+        icon={Power}
+        title="Website (Killer Switch)"
+        desc="OFF karte hi poori website band — sabko maintenance screen, sirf admin ko khulegi."
+        on={siteEnabled}
+        danger
+        busy={busy}
+        onChange={flipSite}
+      />
+      <Toggle
+        icon={Download}
+        title="Download sabke liye"
+        desc="ON = har listener gaana download kar sakega. OFF = sirf admin (abhi jaisa)."
+        on={downloadForAll}
+        busy={busy}
+        onChange={(v) =>
+          void apply(
+            { downloadForAll: v },
+            v ? 'Download sabke liye ON.' : 'Download sirf admin ke liye.',
+          )
+        }
+      />
+      <Toggle
+        icon={Megaphone}
+        title="Advertisement"
+        desc="ON = home aur player mein ad slot dikhega. AdSense ids neeche bharo, warna VIBEIFY ka apna placeholder ad chalega."
+        on={adsEnabled}
+        busy={busy}
+        onChange={(v) =>
+          void apply(
+            { adsEnabled: v },
+            v ? 'Advertisement ON.' : 'Advertisement band.',
+          )
+        }
+      />
+      <div className="space-y-2.5 px-4 py-4">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-fog">
+          Google AdSense (optional)
+        </p>
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <input
+            value={pub ?? adsensePublisherId}
+            onChange={(e) => setPub(e.target.value)}
+            maxLength={32}
+            placeholder="Publisher ID · ca-pub-…"
+            aria-label="AdSense publisher ID"
+            className={inputCls}
+          />
+          <input
+            value={slot ?? adsenseSlotId}
+            onChange={(e) => setSlot(e.target.value)}
+            maxLength={20}
+            inputMode="numeric"
+            placeholder="Ad slot ID"
+            aria-label="AdSense ad slot ID"
+            className={inputCls}
+          />
+          <button
+            onClick={() => void saveAdSense()}
+            disabled={busy || (pub === null && slot === null)}
+            className="btn-glass flex min-h-[44px] flex-none items-center justify-center rounded-full px-5 text-[13px] font-semibold text-cream disabled:opacity-50"
+          >
+            Save
+          </button>
+        </div>
+        <p className="text-[12px] leading-relaxed text-fog">
+          Dono ids bharne par asli AdSense ad chalega; khaali rakho to
+          placeholder ad dikhega. AdSense account banana aur site approve
+          karwana Google par hota hai — yahan sirf ids lagti hain.
+        </p>
+      </div>
     </div>
   )
 }
@@ -273,6 +452,12 @@ export default function Admin() {
           </div>
         )}
       </div>
+
+      <Section eyebrow="Control" title="Website controls">
+        <div className="px-5 md:px-8">
+          <SiteControls />
+        </div>
+      </Section>
 
       <Section eyebrow="Live" title="Overview">
         <div className="grid grid-cols-2 gap-3 px-5 sm:gap-4 md:px-8 lg:grid-cols-4">
