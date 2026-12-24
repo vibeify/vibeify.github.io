@@ -214,7 +214,7 @@ export function DailyAdModal() {
 
   return (
     <AdBreakCard
-      note="Aaj ka ek ad ho gaya — baaki poora din ad-free 🎵"
+      note="That was today’s one ad — enjoy the rest of the day ad-free 🎵"
       onDone={() => setOpen(false)}
     />
   )
