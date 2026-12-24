@@ -9,7 +9,7 @@ import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
 import { Logo } from '../common/Logo'
-import { AdBreakOverlay, DailyAdModal } from '../common/AdSlot'
+import { AdBreakOverlay, DailyAdModal, MonetagLoader } from '../common/AdSlot'
 import { FullPlayer, PlayerBar, QueueDrawer } from '../player/Player'
 import { AuthModal } from '../modals/AuthModal'
 import { AboutModal, CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
@@ -596,6 +596,7 @@ export function Layout() {
       <QueueDrawer />
       <PlaylistPicker />
       <CreatePlaylistModal />
+      <MonetagLoader />
       <DailyAdModal />
       <AdBreakOverlay />
       <AuthModal />
