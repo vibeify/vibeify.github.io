@@ -16,6 +16,8 @@
 
 html, body, #root { height: 100%; }
 html { overflow-x: clip; }
+img, video { max-width: 100%; }
+h1, h2, h3 { overflow-wrap: break-word; }
 
 body {
   overflow-x: hidden;
@@ -550,14 +552,20 @@ img, canvas, video { max-width: 100%; }
 }
 /* Huge bold Inter lyrics, left-aligned, no boxes/borders anywhere. */
 .lyr-list {
-  mask-image: linear-gradient(to bottom, transparent, black 11%, black 86%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, black 11%, black 86%, transparent);
+  /* Wide fully-visible band: the active line (44% anchor) must never sit
+     in the fade even while the spring is still settling. */
+  mask-image: linear-gradient(to bottom, transparent, black 7%, black 93%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 7%, black 93%, transparent);
   scroll-behavior: auto;
   contain: strict;
+  container-type: size;
 }
-/* Off-screen lines skip rendering entirely -> smooth scroll on low-end phones */
-.lyr-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
-@media (max-width: 767px) { .lyr-row { contain-intrinsic-size: auto 58px; } }
+/* NO content-visibility here: estimated row heights (64px) vs real wrapped
+   lines (up to ~170px) made scroll targets stale, so the active/flash line
+   drifted below the screen while auto-scroll ran. ~60 rows render fine. */
+.lyr-row { }
+.lyr-spacer-top { height: 30dvh; height: 42cqh; }
+.lyr-spacer-bottom { height: 40dvh; height: 58cqh; }
 .lyr-line {
   font-family: var(--font-sans);
   font-size: clamp(23px, 6.8vw, 30px);
