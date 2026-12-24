@@ -1,8 +1,10 @@
-import { Megaphone, X } from 'lucide-react'
+import { Megaphone, SkipForward } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { isAdminUser } from '../../services/admin'
 import { useAuth } from '../../store/auth'
 import { useSiteConfig } from '../../store/siteConfig'
+import { usePlayer } from '../../store/player'
+import { registerAdBreakHandler } from '../../services/adGate'
 
 declare global {
   interface Window {
@@ -207,55 +209,101 @@ export function DailyAdModal() {
     }
   }, [isAdmin, authLoading, loaded, adsEnabled, dailyOneAd])
 
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
 
   if (!open || isAdmin || authLoading) return null
 
   return (
-    <div
-      className="fixed inset-0 z-[95] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Advertisement"
-      onClick={() => setOpen(false)}
-    >
-      <div
-        className="w-full max-w-md overflow-hidden rounded-3xl border border-line bg-panel shadow-2xl shadow-black/70"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-4 pt-3">
-          <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-fog/70">
-            Advertisement
-          </p>
-          <button
-            onClick={() => setOpen(false)}
-            aria-label="Close advertisement"
-            title="Close"
-            className="grid h-11 w-11 flex-none place-items-center rounded-full text-fog transition hover:bg-white/[0.06] hover:text-cream"
-          >
-            <X size={18} />
-          </button>
+    <AdBreakCard
+      note="Aaj ka ek ad ho gaya — baaki poora din ad-free 🎵"
+      onDone={() => setOpen(false)}
+    />
+  )
+}
+
+const AD_BREAK_SEC = 15
+
+/**
+ * Spotify-style full-screen ad break card: blurred artwork backdrop,
+ * "Ad" label, sponsored message, countdown + progress bar, Skip
+ * unlocks after the admin-set seconds, auto-ends at AD_BREAK_SEC.
+ */
+function AdBreakCard({ note, onDone }: { note?: string; onDone: () => void }) {
+  const skipAfter = useSiteConfig((s) => s.adSkipAfterSec)
+  const artwork = usePlayer((s) => s.current?.artwork)
+  const [elapsed, setElapsed] = useState(0)
+  const doneRef = useRef(false)
+  const finish = () => {
+    if (doneRef.current) return
+    doneRef.current = true
+    onDone()
+  }
+  useEffect(() => {
+    const t0 = Date.now()
+    const iv = setInterval(() => {
+      const e = (Date.now() - t0) / 1000
+      setElapsed(e)
+      if (e >= AD_BREAK_SEC) finish()
+    }, 100)
+    return () => clearInterval(iv)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const canSkip = elapsed >= skipAfter
+  const remaining = Math.max(0, Math.ceil(AD_BREAK_SEC - elapsed))
+  return (
+    <div className="fixed inset-0 z-[96] flex items-center justify-center overflow-hidden bg-ink p-4" role="dialog" aria-modal="true" aria-label="Advertisement">
+      {artwork && (
+        <img src={artwork} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-40 blur-3xl" />
+      )}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/80" />
+      <div className="relative w-full max-w-md overflow-hidden rounded-[28px] border border-white/10 bg-panel/95 shadow-2xl shadow-black/70">
+        <div className="flex items-center justify-between px-5 pt-4">
+          <span className="rounded-full bg-cream px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-ink">Ad</span>
+          <span className="text-[12px] font-semibold tabular-nums text-fog" aria-live="polite">
+            {canSkip ? 'You can skip' : `Skip in ${Math.ceil(skipAfter - elapsed)}s`} · {remaining}s
+          </span>
         </div>
+        <p className="px-5 pt-2 text-[11px] font-bold uppercase tracking-[0.24em] text-fog/70">Sponsored</p>
         <AdCreative large />
-        <div className="px-4 pb-4 pt-1">
-          <button
-            onClick={() => setOpen(false)}
-            className="btn-cobalt flex min-h-[48px] w-full items-center justify-center rounded-full text-[14px] font-bold"
-          >
-            Continue listening
+        <div className="px-5 pb-5">
+          <div className="h-1 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={AD_BREAK_SEC} aria-valuenow={Math.min(AD_BREAK_SEC, Math.floor(elapsed))}>
+            <div className="h-full rounded-full bg-cobalt transition-[width] duration-100 ease-linear" style={{ width: `${Math.min(100, (elapsed / AD_BREAK_SEC) * 100)}%` }} />
+          </div>
+          <button onClick={finish} disabled={!canSkip} className="btn-cobalt mt-4 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full text-[14px] font-bold disabled:opacity-40">
+            <SkipForward size={17} /> {canSkip ? 'Skip ad · Back to music' : `Skip in ${Math.ceil(skipAfter - elapsed)}s`}
           </button>
-          <p className="mt-2.5 text-center text-[12px] text-fog">
-            Aaj ka ek ad ho gaya — baaki poora din ad-free 🎵
-          </p>
+          {note && <p className="mt-2.5 text-center text-[12px] text-fog">{note}</p>}
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * Registers the ad-break handler the player calls between songs
+ * (every N finished songs, admin-configured). Admin never sees it;
+ * Daily One Ad mode disables breaks (its own daily card instead).
+ */
+export function AdBreakOverlay() {
+  const [open, setOpen] = useState(false)
+  const resolveRef = useRef<((v: boolean) => void) | null>(null)
+  useEffect(() => {
+    registerAdBreakHandler(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveRef.current = resolve
+          setOpen(true)
+        }),
+    )
+    return () => registerAdBreakHandler(null)
+  }, [])
+  if (!open) return null
+  return (
+    <AdBreakCard
+      onDone={() => {
+        setOpen(false)
+        resolveRef.current?.(true)
+        resolveRef.current = null
+      }}
+    />
   )
 }
