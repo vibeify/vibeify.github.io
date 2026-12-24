@@ -147,9 +147,10 @@ const LyricRow = memo(function LyricRow(props: {
   // past melts away. Blur ONLY on the two nearest lines (static filter,
   // never transitioned) so the compositor isn't repainting the list.
   const opacity = isActive ? 1
-    : signed < 0 ? (dist === 1 ? 0.32 : dist === 2 ? 0.2 : 0.13)
-    : dist === 1 ? 0.48 : dist === 2 ? 0.3 : 0.19
-  const blur = !isActive && dist <= 2 ? dist * 0.55 : 0
+    : signed < 0 ? (dist === 1 ? 0.3 : dist === 2 ? 0.18 : 0.11)
+    : dist === 1 ? 0.52 : dist === 2 ? 0.32 : 0.2
+  const blur = !isActive && dist <= 2 ? dist * 0.7 : 0
+  const scale = isActive ? 1.012 : dist === 1 ? 0.968 : dist === 2 ? 0.952 : 0.94
   return (
     <div className="lyr-row">
       {props.gapBefore && (
@@ -159,10 +160,11 @@ const LyricRow = memo(function LyricRow(props: {
         ref={(el) => props.registerRef(index, el)}
         onClick={() => props.onTapLine(line, index)}
         aria-current={isActive ? 'true' : undefined}
+        aria-label={`Jump to: ${line.text || 'instrumental'}`}
         className={`lyr-line block w-full origin-left py-[0.3em] text-left md:py-[0.38em] ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
         style={{
           opacity,
-          transform: `scale(${isActive ? 1 : 0.962}) translateY(${isActive ? 0 : signed < 0 ? -3 : 6}px) translateZ(0)`,
+          transform: `scale(${scale}) translateY(${isActive ? 0 : signed < 0 ? -4 : 7}px) translateZ(0)`,
           filter: blur ? `blur(${blur}px)` : undefined,
           willChange: dist <= 1 ? 'transform, opacity' : undefined,
         }}
@@ -584,7 +586,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           >
             <Minus size={15} />
           </button>
-          <span className="min-w-[76px] text-center text-[10px] font-bold uppercase tracking-[0.14em] text-cream/75">
+          <span key={offset} className="lyr-sync-value inline-block min-w-[76px] text-center text-[10px] font-bold uppercase tracking-[0.14em] text-cream/80">
             Sync {offset === 0 ? '0s' : fmtOffset(offset)}
           </span>
           <button
