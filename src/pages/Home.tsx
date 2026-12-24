@@ -476,7 +476,7 @@ export default function Home() {
         <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent" />
         {/* Trending artwork collage, tilted on the right (desktop/tablet). */}
         {collage.length > 1 && (
-          <div aria-hidden="true" className="pointer-events-none absolute -right-10 top-1/2 hidden w-[340px] -translate-y-1/2 rotate-6 grid-cols-2 gap-3 opacity-90 lg:grid xl:right-6">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-10 top-1/2 hidden w-[340px] -translate-y-1/2 rotate-6 grid-cols-2 gap-3 opacity-90 xl:grid xl:right-6">
             {collage.map((src, i) => (
               <motion.div
                 key={src}
