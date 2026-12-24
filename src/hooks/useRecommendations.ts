@@ -46,6 +46,12 @@ export function useRecommendations() {
 
   useEffect(() => {
     let alive = true
+    // Hard cap: loading can never stick on skeletons. If pools hang past
+    // 9s the section settles (stale bundle below keeps showing, or the
+    // row hides) instead of "Loading songs…" forever.
+    const cap = setTimeout(() => {
+      if (alive) setSettledFingerprint(fingerprint)
+    }, 9000)
     fetchRecommendations(profile)
       .then((b) => {
         if (alive) setFetched({ fingerprint, bundle: b })
@@ -58,6 +64,7 @@ export function useRecommendations() {
       })
     return () => {
       alive = false
+      clearTimeout(cap)
     }
     // Fingerprint is the real dependency: profile object identity changes
     // on every stats tick, the fingerprint only when taste meaningfully does.
@@ -66,9 +73,11 @@ export function useRecommendations() {
 
   // Session cache renders instantly; fetched bundle only counts for the
   // fingerprint it was fetched for (no stale personalization flash).
-  const bundle =
-    getCachedBundle(profile) ??
-    (fetched?.fingerprint === fingerprint ? fetched.bundle : null)
+  // Keep the previous bundle on screen while a taste change refetches:
+  // fingerprint moves on every new song, and dropping to skeletons each
+  // time read as "Made for You stuck loading". Fresh bundle swaps in
+  // when it lands; loading only shows when we have nothing at all.
+  const bundle = getCachedBundle(profile) ?? fetched?.bundle ?? null
   const loading = !bundle && settledFingerprint !== fingerprint
   return { bundle, loading, profile }
 }
