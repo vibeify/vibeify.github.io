@@ -25,11 +25,59 @@ declare global {
  * The verified admin never sees any ad (slots or daily modal), and
  * ads stay hidden until auth resolves so they cannot flash for admin.
  *
- * Real ads run via the Monetag In-Page Push tag in index.html.
+ * Real ads run via Monetag, loaded dynamically by MonetagLoader
+ * below (admin per-format toggles in RTDB config).
  * The house placeholder is disabled: inline slots, the daily modal
  * and ad breaks render only when the admin saves a Google AdSense
  * publisher + slot id, otherwise they stay hidden entirely.
  */
+
+
+/**
+ * Dynamic Monetag loader — replaces the static index.html tag so the
+ * admin per-format toggles actually control it:
+ * - Master Advertisement OFF, config not loaded yet, auth still
+ *   resolving, or the verified admin → no script at all (admin ad-free).
+ * - All Monetag formats OFF → no script.
+ * - Only In-Page Push ON → the single In-Page Push zone script.
+ * - Popunder / Vignette / Push Notifications ON → Monetag Multitag
+ *   (one script serves those formats; Monetag controls their mix).
+ * Loads once per page; toggling formats off stops it on next visit.
+ */
+let monetagLoaded = false
+export function MonetagLoader() {
+  const loaded = useSiteConfig((s) => s.loaded)
+  const adsEnabled = useSiteConfig((s) => s.adsEnabled)
+  const adsPopunder = useSiteConfig((s) => s.adsPopunder)
+  const adsInPagePush = useSiteConfig((s) => s.adsInPagePush)
+  const adsVignette = useSiteConfig((s) => s.adsVignette)
+  const adsPushNotifications = useSiteConfig((s) => s.adsPushNotifications)
+  const user = useAuth((s) => s.user)
+  const authLoading = useAuth((s) => s.loading)
+
+  useEffect(() => {
+    if (monetagLoaded || !loaded || !adsEnabled || authLoading) return
+    if (isAdminUser(user)) return
+    const anyMonetag = adsPopunder || adsInPagePush || adsVignette || adsPushNotifications
+    if (!anyMonetag) return
+    monetagLoaded = true
+    const script = document.createElement('script')
+    script.async = true
+    script.dataset.cfasync = 'false'
+    if (!adsPopunder && !adsVignette && !adsPushNotifications && adsInPagePush) {
+      // In-Page Push only: single-format zone.
+      script.dataset.zone = '12559557'
+      script.src = 'https://nap5k.com/tag.min.js'
+    } else {
+      // Multitag: Popunder + In-Page Push + Vignette + Push Notifications.
+      script.dataset.zone = '327134'
+      script.src = 'https://quge5.com/88/tag.min.js'
+    }
+    document.head.appendChild(script)
+  }, [loaded, adsEnabled, adsPopunder, adsInPagePush, adsVignette, adsPushNotifications, user, authLoading])
+
+  return null
+}
 
 const DAILY_AD_KEY = 'vibeify:daily-ad-date'
 let memorySeenDate = ''
