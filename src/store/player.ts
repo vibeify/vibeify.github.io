@@ -705,7 +705,7 @@ function progressLoop() {
   }
   if (!loadInFlight && engine.audio.src) {
     const t = engine.audio.currentTime
-    if (Math.abs(t - progress) > 0.04) usePlayer.setState({ progress: t })
+    if (Math.abs(t - progress) > 0.9) usePlayer.setState({ progress: t })
   }
   progressRaf = requestAnimationFrame(progressLoop)
 }
