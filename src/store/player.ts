@@ -9,6 +9,10 @@ import { useStats } from './stats'
 import { useUi } from './ui'
 import { radioFromArtist, radioFromTrack, similarTracks } from '../services/radio'
 import { recordGlobalPlay } from '../services/admin'
+import { maybeAdBreak } from '../services/adGate'
+import { useSiteConfig } from './siteConfig'
+import { useAuth } from './auth'
+import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { cleanTitle, creditLine, hiResArtwork, leadArtist, sanitizeTrack, sanitizeTracks } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
@@ -347,6 +351,19 @@ export const usePlayer = create<PlayerState>()(
           useStats.getState().recordPlay(current)
           recordGlobalPlay(current)
           return
+        }
+        if (auto) {
+          // Spotify-style ad break between songs (admin ad-free,
+          // Daily One Ad mode uses its own once-a-day break instead).
+          const cfg = useSiteConfig.getState()
+          const auth = useAuth.getState()
+          if (
+            cfg.adsEnabled && !cfg.dailyOneAd && !auth.loading &&
+            !isAdminUser(auth.user)
+          ) {
+            set({ playing: false })
+            await maybeAdBreak(cfg.adBreakEverySongs)
+          }
         }
         let nextIndex: number
         if (shuffle && queue.length > 1) {

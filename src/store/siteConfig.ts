@@ -32,6 +32,10 @@ export interface SiteConfig {
   downloadForAll: boolean
   adsEnabled: boolean
   dailyOneAd: boolean
+  /** Spotify-style ad break after every N finished songs (0 = off) */
+  adBreakEverySongs: number
+  /** Seconds before the ad-break Skip button unlocks */
+  adSkipAfterSec: number
   adsensePublisherId: string
   adsenseSlotId: string
 }
@@ -41,6 +45,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   downloadForAll: false,
   adsEnabled: false,
   dailyOneAd: false,
+  adBreakEverySongs: 3,
+  adSkipAfterSec: 5,
   adsensePublisherId: '',
   adsenseSlotId: '',
 }
@@ -55,6 +61,10 @@ interface SiteConfigState extends SiteConfig {
 
 const bool = (v: unknown, fallback: boolean) =>
   typeof v === 'boolean' ? v : fallback
+const num = (v: unknown, fallback: number, min: number, max: number) =>
+  typeof v === 'number' && Number.isFinite(v)
+    ? Math.min(max, Math.max(min, Math.round(v)))
+    : fallback
 const str = (v: unknown) =>
   typeof v === 'string' ? v.trim().slice(0, 64) : ''
 
@@ -65,6 +75,8 @@ function sanitise(raw: unknown): SiteConfig {
     downloadForAll: bool(c.downloadForAll, DEFAULT_SITE_CONFIG.downloadForAll),
     adsEnabled: bool(c.adsEnabled, DEFAULT_SITE_CONFIG.adsEnabled),
     dailyOneAd: bool(c.dailyOneAd, DEFAULT_SITE_CONFIG.dailyOneAd),
+    adBreakEverySongs: num(c.adBreakEverySongs, DEFAULT_SITE_CONFIG.adBreakEverySongs, 0, 20),
+    adSkipAfterSec: num(c.adSkipAfterSec, DEFAULT_SITE_CONFIG.adSkipAfterSec, 0, 30),
     // AdSense ids look like ca-pub-1234567890123456 / 1234567890 —
     // anything else is treated as "not set" (house placeholder).
     adsensePublisherId: /^ca-pub-\d{10,20}$/.test(str(c.adsensePublisherId))
@@ -122,6 +134,8 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
       downloadForAll: get().downloadForAll,
       adsEnabled: get().adsEnabled,
       dailyOneAd: get().dailyOneAd,
+      adBreakEverySongs: get().adBreakEverySongs,
+      adSkipAfterSec: get().adSkipAfterSec,
       adsensePublisherId: get().adsensePublisherId,
       adsenseSlotId: get().adsenseSlotId,
     }
