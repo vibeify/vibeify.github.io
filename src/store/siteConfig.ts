@@ -12,6 +12,8 @@ import { useAuth } from './auth'
  *   config/downloadForAll  true = download button for every listener
  *                          (default false = admin only, as before)
  *   config/adsEnabled      true = advertisement slots are shown
+ *   config/dailyOneAd      true (with adsEnabled) = one ad on first
+ *                          open of the day, then ad-free all day
  *   config/adsensePublisherId / adsenseSlotId
  *                          Google AdSense ids; while empty the ad
  *                          slots show a VIBEIFY house placeholder
@@ -29,6 +31,7 @@ export interface SiteConfig {
   siteEnabled: boolean
   downloadForAll: boolean
   adsEnabled: boolean
+  dailyOneAd: boolean
   adsensePublisherId: string
   adsenseSlotId: string
 }
@@ -37,6 +40,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   siteEnabled: true,
   downloadForAll: false,
   adsEnabled: false,
+  dailyOneAd: false,
   adsensePublisherId: '',
   adsenseSlotId: '',
 }
@@ -60,6 +64,7 @@ function sanitise(raw: unknown): SiteConfig {
     siteEnabled: bool(c.siteEnabled, DEFAULT_SITE_CONFIG.siteEnabled),
     downloadForAll: bool(c.downloadForAll, DEFAULT_SITE_CONFIG.downloadForAll),
     adsEnabled: bool(c.adsEnabled, DEFAULT_SITE_CONFIG.adsEnabled),
+    dailyOneAd: bool(c.dailyOneAd, DEFAULT_SITE_CONFIG.dailyOneAd),
     // AdSense ids look like ca-pub-1234567890123456 / 1234567890 —
     // anything else is treated as "not set" (house placeholder).
     adsensePublisherId: /^ca-pub-\d{10,20}$/.test(str(c.adsensePublisherId))
@@ -116,6 +121,7 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
       siteEnabled: get().siteEnabled,
       downloadForAll: get().downloadForAll,
       adsEnabled: get().adsEnabled,
+      dailyOneAd: get().dailyOneAd,
       adsensePublisherId: get().adsensePublisherId,
       adsenseSlotId: get().adsenseSlotId,
     }
