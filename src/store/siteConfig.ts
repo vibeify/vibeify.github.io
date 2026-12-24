@@ -89,6 +89,12 @@ function sanitise(raw: unknown): SiteConfig {
 }
 
 let started = false
+// Race guard: a poll that started before/during an admin write must
+// never overwrite the optimistic value with the stale server value
+// (that made the killer switch flip OFF, then back ON by itself).
+let writeInFlight = 0
+let lastWriteDoneAt = 0
+let fetchSeq = 0
 
 export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
   ...DEFAULT_SITE_CONFIG,
@@ -98,6 +104,9 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
     if (started) return
     started = true
     const fetchConfig = async () => {
+      if (writeInFlight > 0) return
+      const seq = ++fetchSeq
+      const startedAt = Date.now()
       try {
         const ctrl = new AbortController()
         const timer = setTimeout(() => ctrl.abort(), 5000)
@@ -107,7 +116,11 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
             cache: 'no-store',
           })
           if (!res.ok) return // rules not pasted yet / outage: stay as-is
-          set({ ...sanitise(await res.json()), loaded: true })
+          const data = await res.json()
+          // Drop stale responses: a newer fetch started, a write is in
+          // flight, or a write finished after this fetch began.
+          if (seq !== fetchSeq || writeInFlight > 0 || lastWriteDoneAt > startedAt) return
+          set({ ...sanitise(data), loaded: true })
         } finally {
           clearTimeout(timer)
         }
@@ -141,18 +154,59 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
     }
     const next = sanitise({ ...prev, ...patch })
     set({ ...next, loaded: true }) // optimistic
+    writeInFlight++
     try {
-      const [{ db }, { ref, update }] = await Promise.all([
-        loadFirebase(),
-        import('firebase/database'),
-      ])
-      await update(ref(db, 'config'), { ...patch })
-      const verify = await fetch(`${DATABASE_URL}/config.json`, { cache: 'no-store' })
-      if (verify.ok) set({ ...sanitise(await verify.json()), loaded: true })
-      return true
+      // REST PATCH with a freshly refreshed ID token: deterministic
+      // (SDK update can queue offline and resolve late), and HTTP
+      // status tells us immediately if rules/auth rejected the write.
+      const { auth } = await loadFirebase()
+      const user = auth.currentUser
+      if (!user) throw new Error('not signed in')
+      const token = await user.getIdToken(true)
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 10000)
+      let res: Response
+      try {
+        res = await fetch(
+          `${DATABASE_URL}/config.json?auth=${encodeURIComponent(token)}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+            signal: ctrl.signal,
+          },
+        )
+      } finally {
+        clearTimeout(timer)
+      }
+      if (!res.ok) throw new Error(`config write rejected: ${res.status}`)
+      // Verified read-back: only trust the server value when every
+      // patched field matches. A null/stale read must NOT reset the
+      // switch to defaults (siteEnabled=true) or claim success.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const verify = await fetch(`${DATABASE_URL}/config.json?ts=${Date.now()}`, {
+          cache: 'no-store',
+        })
+        if (verify.ok) {
+          const server = sanitise(await verify.json())
+          const matches = (Object.keys(patch) as (keyof SiteConfig)[]).every(
+            (k) => server[k] === next[k],
+          )
+          if (matches) {
+            set({ ...server, loaded: true })
+            return true
+          }
+        }
+        await new Promise((r) => setTimeout(r, 600))
+      }
+      throw new Error('config write did not persist')
     } catch {
-      set(prev) // roll back — rules may not include config yet
+      set(prev) // roll back — write truly failed, show real state
       return false
+    } finally {
+      writeInFlight--
+      lastWriteDoneAt = Date.now()
+      fetchSeq++ // invalidate any poll response still in flight
     }
   },
 }))
