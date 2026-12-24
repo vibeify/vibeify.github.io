@@ -30,7 +30,7 @@ export function Artwork({
   const setFailed = (fn: (f: number) => number) =>
     setState({ src, loaded: false, failed: fn(failed) })
   if (!src || failed >= 2) return null
-  const hiRes = hiResArtwork(src)
+  const hiRes = hiResArtwork(src, eager ? 500 : 250)
   const current = failed === 0 ? hiRes : src
   return (
     <img
