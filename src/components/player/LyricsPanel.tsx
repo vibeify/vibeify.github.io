@@ -20,7 +20,7 @@ import { cleanTitle } from '../../utils/format'
  *  - Prefetched lyrics render instantly from cache (no skeleton flash).
  */
 
-const LEAD = 0.12 // highlight a hair early so it feels locked to the vocal
+const LEAD = -0.1 // flash a hair BEHIND the vocal: ahead feels broken, a touch late feels locked
 const HOLD_MS = 2500 // manual-scroll hold before auto-scroll resumes
 const ANCHOR = 0.44 // active line held just above centre (Apple-Music style)
 
@@ -41,31 +41,54 @@ interface WordTiming {
  * Long instrumental gaps are capped so words don't crawl.
  */
 function buildWordTimings(lines: LyricLine[]): WordTiming[][] {
+  // Song pace: median seconds/word across normal sung lines, so a slow
+  // ballad's words stretch with the vocal instead of racing ahead of it.
+  const paces: number[] = []
+  lines.forEach((line, i) => {
+    const n = line.text.split(/\s+/).filter(Boolean).length
+    const gap = (lines[i + 1]?.time ?? line.time + 4.5) - line.time
+    if (n >= 3 && gap >= 1.5 && gap <= 9) paces.push(gap / n)
+  })
+  paces.sort((a, b) => a - b)
+  const pace = paces.length
+    ? Math.min(0.95, Math.max(0.45, paces[Math.floor(paces.length / 2)]))
+    : 0.68
   return lines.map((line, i) => {
     const words = line.text.split(/\s+/).filter(Boolean)
     if (!words.length) return []
     const next = lines[i + 1]?.time
-    const gap = next != null ? next - line.time : 4.5
-    // Ballad pace: ~0.62s/word feels sung, not rushed. Long lines get the
-    // time they need (no early cap); huge gaps are instrumental, so the
-    // line still finishes and the dots take over instead of words crawling.
-    const natural = Math.max(2.6, words.length * 0.62)
-    const span = Math.max(0.6, Math.min(gap - 0.22, natural, 12))
-    // Syllable-ish weight: vowel clusters approximate how long a word is
-    // actually held. Last word gets a hold (singers sustain line endings);
-    // first word a touch of attack time.
+    const gap = next != null ? next - line.time : Math.max(3.5, words.length * pace)
+    const natural = Math.max(2.4, words.length * pace)
+    // Sweep covers ~90% of the line span (last word then holds); only a
+    // truly long instrumental gap caps it so words don't crawl forever.
+    const span = Math.max(
+      0.6,
+      gap > natural * 1.9 ? natural * 1.15 : Math.min(gap - 0.12, Math.max(natural, gap * 0.9)),
+    )
+    // Syllable weight: vowel clusters + Devanagari matras approximate how
+    // long a word is held. Last word sustains, first gets attack time.
     const weights = words.map((w, k) => {
-      const clean = w.replace(/[^\p{L}\p{N}]/gu, '')
-      const syllables = Math.max(1, (clean.toLowerCase().match(/[aeiouy]+/g) ?? []).length)
-      let weight = 0.55 + syllables * 0.42 + Math.sqrt(clean.length || 1) * 0.18
-      if (k === 0) weight *= 1.12
-      if (k === words.length - 1) weight *= 1.85 // hold the last word
+      const clean = w.replace(/[^\p{L}\p{N}\p{M}]/gu, '')
+      const syllables = Math.max(
+        1,
+        (clean.toLowerCase().match(/[aeiouy]+/g) ?? []).length +
+          (clean.match(/[\u093e-\u094c\u0902\u0903]/g) ?? []).length * 0.7,
+      )
+      let weight = 0.5 + syllables * 0.45 + Math.sqrt(clean.length || 1) * 0.16
+      if (k === 0) weight *= 1.1
+      if (k === words.length - 1) weight *= 2.2 // hold the last word
       return weight
     })
     const total = weights.reduce((a, b) => a + b, 0)
-    // Minimum word duration (no blink-and-miss flashes) via water-filling.
-    const MIN = Math.min(0.18, span / words.length)
-    let durs = weights.map((w) => (w / total) * span)
+    // Phrase breaths live INSIDE the span (previously added on top, which
+    // pushed later words out of sync with the line end).
+    const pauses: number[] = words.map((w, k) =>
+      k >= words.length - 1 ? 0 : /[.!?…]$/.test(w) ? 0.16 : /[,;:]$/.test(w) ? 0.1 : 0,
+    )
+    const pauseTotal = pauses.reduce((a, b) => a + b, 0)
+    const singSpan = Math.max(0.4, span - pauseTotal)
+    const MIN = Math.min(0.16, singSpan / words.length)
+    let durs = weights.map((w) => (w / total) * singSpan)
     for (let pass = 0; pass < 3; pass++) {
       const short = durs.filter((d) => d < MIN)
       if (!short.length) break
@@ -74,16 +97,10 @@ function buildWordTimings(lines: LyricLine[]): WordTiming[][] {
       if (longTotal <= deficit) break
       durs = durs.map((d) => (d < MIN ? MIN : d - deficit * (d / longTotal)))
     }
-    // Phrase breaths: a real micro-pause after , ; : . ! ? — the sweep
-    // rests there instead of dragging across the punctuation.
     let cursor = line.time
     return words.map((word, k) => {
       const timing = { word, start: cursor, end: cursor + durs[k] }
-      cursor += durs[k]
-      if (k < words.length - 1) {
-        if (/[.!?…]$/.test(word)) cursor += 0.16
-        else if (/[,;:]$/.test(word)) cursor += 0.1
-      }
+      cursor += durs[k] + pauses[k]
       return timing
     })
   })
