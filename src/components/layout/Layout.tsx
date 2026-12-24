@@ -1,6 +1,6 @@
 import {
   Cloud, Compass, Download, Code2, Heart, Home, Keyboard, Library, ListMusic, Plus, Search,
-  Settings, ShieldCheck, Sparkles, User, WifiOff, X,
+  Settings, ShieldCheck, Sparkles, User, WifiOff, Wrench, X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -9,6 +9,7 @@ import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
 import { Logo } from '../common/Logo'
+import { DailyAdModal } from '../common/AdSlot'
 import { FullPlayer, PlayerBar, QueueDrawer } from '../player/Player'
 import { AuthModal } from '../modals/AuthModal'
 import { AboutModal, CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
@@ -16,6 +17,7 @@ import { SettingsModal } from '../modals/SettingsModal'
 import { preloadRoute } from '../../app/routes'
 import { usePwa } from '../../services/pwa'
 import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
+import { useSiteConfig } from '../../store/siteConfig'
 import { safeDecode } from '../../utils/format'
 import { COLLECTIONS } from '../../services/api/saavn'
 
@@ -107,6 +109,23 @@ export function Layout() {
   const showInstallBanner = !!installEvent && !installDismissed && !pwaInstalled
   const hasPlayer = usePlayer((s) => !!s.current)
   const navigate = useNavigate()
+  // Admin killer switch (RTDB config): siteEnabled=false shows the
+  // maintenance screen to everyone except the verified admin.
+  const siteEnabled = useSiteConfig((s) => s.siteEnabled)
+  const initSiteConfig = useSiteConfig((s) => s.init)
+  const authLoading = useAuth((s) => s.loading)
+  const isAdmin = isAdminUser(authUser)
+  const maintenance = !siteEnabled && !isAdmin
+  useEffect(() => {
+    initSiteConfig()
+  }, [initSiteConfig])
+  useEffect(() => {
+    // Killer switch flipped while music plays: stop playback for
+    // non-admin listeners (admin keeps full access).
+    if (maintenance && usePlayer.getState().playing) {
+      void usePlayer.getState().toggle()
+    }
+  }, [maintenance])
 
   // Scroll restoration per route: remember where each page was left and
   // return there; first visit to a page starts at the top.
@@ -186,6 +205,34 @@ export function Layout() {
   useEffect(() => {
     updatePresencePage(location.pathname)
   }, [location.pathname])
+
+  if (maintenance) {
+    return (
+      <div className="flex h-dvh flex-col items-center justify-center bg-ink px-6 text-center text-cream">
+        <Logo />
+        <span className="mt-10 grid h-16 w-16 place-items-center rounded-full bg-cobalt/[0.18] text-cobalt-bright ring-1 ring-cobalt/40">
+          <Wrench size={26} />
+        </span>
+        <h1 className="mt-6 font-display text-[30px] font-semibold leading-tight sm:text-[36px]">
+          VIBEIFY is under maintenance
+        </h1>
+        <p className="mt-3 max-w-md text-[14px] leading-relaxed text-fog">
+          Website abhi band hai — kuch kaam chal raha hai. Thodi der mein
+          wapas aao, music phir se chalega. (We&apos;ll be back soon.)
+        </p>
+        {!authUser && !authLoading && (
+          <button
+            onClick={() => setAuthOpen(true)}
+            className="btn-glass mt-8 flex min-h-[44px] items-center rounded-full px-5 text-[13px] font-semibold text-cream"
+          >
+            Admin login
+          </button>
+        )}
+        <AuthModal />
+        <Toasts />
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-dvh flex-col bg-ink text-cream">
@@ -535,6 +582,7 @@ export function Layout() {
       <QueueDrawer />
       <PlaylistPicker />
       <CreatePlaylistModal />
+      <DailyAdModal />
       <AuthModal />
       <SettingsModal />
       <ShortcutsModal />
