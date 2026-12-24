@@ -41,7 +41,7 @@ export function friendlyApiError(_e: unknown, fallback = 'Could not load songs. 
   return fallback
 }
 
-async function fetchJSON(url: string, signal?: AbortSignal, timeoutMs = 8000): Promise<unknown> {
+async function fetchJSON(url: string, signal?: AbortSignal, timeoutMs = 10000): Promise<unknown> {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const ctrl = new AbortController()
   let timedOut = false
@@ -124,14 +124,23 @@ export async function searchTracks(query: string, signal?: AbortSignal): Promise
           signal,
         )) as { tracks?: RawTrack[] }
         const tracks = dedupe(normalize(data.tracks || []))
-        if (cache.size > 80) cache.delete(cache.keys().next().value as string)
-        cache.set(q, { at: Date.now(), data: tracks })
+        // The catalog occasionally answers 200 with an empty list on the
+        // first hit (cold worker); treat that as transient and retry once
+        // instead of caching/showing "0 songs".
+        if (!tracks.length && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 600))
+          continue
+        }
+        if (tracks.length) {
+          if (cache.size > 80) cache.delete(cache.keys().next().value as string)
+          cache.set(q, { at: Date.now(), data: tracks })
+        }
         return tracks
       } catch (e) {
         lastErr = e
         if (signal?.aborted || isAbortError(e)) throw e
         // Transient failure (timeout/5xx/network): auto-retry once.
-        if (attempt === 0) await new Promise((r) => setTimeout(r, 450))
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 650))
       }
     }
     throw new Error(friendlyApiError(lastErr, 'Search failed. Check your connection and try again.'))
@@ -146,7 +155,17 @@ export async function searchTracks(query: string, signal?: AbortSignal): Promise
 
 /** Search, widening with parallel related queries only if results are thin. */
 export async function searchRich(query: string, min = 14, signal?: AbortSignal): Promise<Track[]> {
-  const first = await searchTracks(query, signal)
+  let first: Track[]
+  try {
+    first = await searchTracks(query, signal)
+  } catch (e) {
+    // One whole-search auto-retry: a cold/slow first attempt must not
+    // surface as "Search failed" when a manual retry would succeed.
+    if (signal?.aborted || isAbortError(e)) throw e
+    await new Promise((r) => setTimeout(r, 700))
+    if (signal?.aborted) throw e
+    first = await searchTracks(query, signal)
+  }
   if (first.length >= min) return rankTracks(first, query)
   const extra = await Promise.allSettled([
     searchTracks(`best of ${query}`, signal),
