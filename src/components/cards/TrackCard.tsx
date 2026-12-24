@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Disc3, Download, Heart, ListPlus, Mic2, MoreHorizontal, Pause, Play, Plus, Radio, Share2, SkipForward, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Track } from '../../types'
 import { albumTitleOf, cleanTitle, creditLine, fmtTime, leadArtist } from '../../utils/format'
@@ -27,9 +27,10 @@ export function TrackMenu({
   const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
-  const player = usePlayer()
-  const library = useLibrary()
-  const ui = useUi()
+  const player = usePlayer.getState()
+  const library = useLibrary.getState()
+  const ui = useUi.getState()
+  const liked = useLibrary((st) => st.isLiked(track))
   const isAdmin = useAuth((s) => isAdminUser(s.user))
 
   useEffect(() => {
@@ -112,8 +113,8 @@ export function TrackMenu({
               setOpen(false)
             }}
           >
-            <Heart size={16} className={library.isLiked(track) ? 'fill-current text-cobalt-bright' : ''} />
-            {library.isLiked(track) ? 'Unlike' : 'Like'}
+            <Heart size={16} className={liked ? 'fill-current text-cobalt-bright' : ''} />
+            {liked ? 'Unlike' : 'Like'}
           </button>
           <button
             className={item}
@@ -183,12 +184,13 @@ export function TrackMenu({
   )
 }
 
-export function TrackCard({ track, queue, reason }: { track: Track; queue?: Track[]; reason?: string }) {
-  const player = usePlayer()
-  const isCurrent = player.current?.id === track.id
-  const playing = isCurrent && player.playing
-  const togglePlay = () =>
-    isCurrent ? void player.toggle() : void player.playTrack(track, queue)
+export const TrackCard = memo(function TrackCard({ track, queue, reason }: { track: Track; queue?: Track[]; reason?: string }) {
+  const isCurrent = usePlayer((st) => st.current?.id === track.id)
+  const playing = usePlayer((st) => st.current?.id === track.id && st.playing)
+  const togglePlay = () => {
+    const p = usePlayer.getState()
+    isCurrent ? void p.toggle() : void p.playTrack(track, queue)
+  }
   return (
     <article onMouseEnter={() => prefetchStream(track)} className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
@@ -213,8 +215,8 @@ export function TrackCard({ track, queue, reason }: { track: Track; queue?: Trac
         >
           {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
         </span>
-        {isCurrent && player.playing && (
-          <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1.5 backdrop-blur">
+        {playing && (
+          <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1.5">
             <EqBars />
           </span>
         )}
@@ -246,9 +248,9 @@ export function TrackCard({ track, queue, reason }: { track: Track; queue?: Trac
       </div>
     </article>
   )
-}
+})
 
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
   track, queue, index, onRemove, onMoveUp, onMoveDown, reason,
 }: {
   track: Track
@@ -259,14 +261,13 @@ export function TrackRow({
   onMoveDown?: () => void
   reason?: string
 }) {
-  const player = usePlayer()
-  const library = useLibrary()
-  const ui = useUi()
-  const isCurrent = player.current?.id === track.id
-  const playing = isCurrent && player.playing
-  const liked = library.isLiked(track)
-  const togglePlay = () =>
-    isCurrent ? void player.toggle() : void player.playTrack(track, queue)
+  const isCurrent = usePlayer((st) => st.current?.id === track.id)
+  const playing = usePlayer((st) => st.current?.id === track.id && st.playing)
+  const liked = useLibrary((st) => st.isLiked(track))
+  const togglePlay = () => {
+    const p = usePlayer.getState()
+    isCurrent ? void p.toggle() : void p.playTrack(track, queue)
+  }
   return (
     <div
       onMouseEnter={() => prefetchStream(track)}
@@ -274,7 +275,7 @@ export function TrackRow({
     >
       {index != null && (
         <span className="hidden w-6 flex-none text-center text-[13px] font-medium text-fog sm:block">
-          {isCurrent && player.playing ? <EqBars /> : index + 1}
+          {playing ? <EqBars /> : index + 1}
         </span>
       )}
       <button
@@ -318,8 +319,8 @@ export function TrackRow({
         aria-label={`${liked ? 'Unlike' : 'Like'} ${cleanTitle(track.title)}`}
         aria-pressed={liked}
         onClick={() => {
-          const added = library.toggleLike(track)
-          ui.toast(added ? 'Added to Liked Songs' : 'Removed from Liked Songs')
+          const added = useLibrary.getState().toggleLike(track)
+          useUi.getState().toast(added ? 'Added to Liked Songs' : 'Removed from Liked Songs')
         }}
       >
         <Heart size={18} className={liked ? 'fill-current text-cobalt-bright' : ''} />
@@ -336,4 +337,4 @@ export function TrackRow({
       />
     </div>
   )
-}
+})

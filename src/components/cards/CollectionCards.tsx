@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { ListMusic, Pause, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Album, Artist, Track } from '../../types'
@@ -6,10 +7,9 @@ import { ArtistAvatar } from '../common/ArtistAvatar'
 import { Artwork } from '../common/Artwork'
 import { prefetchAlbum, prefetchArtist } from '../../utils/prefetch'
 
-export function AlbumCard({ album }: { album: Album }) {
-  const player = usePlayer()
-  const playingThis =
-    player.playing && album.tracks.some((t) => t.id === player.current?.id)
+export const AlbumCard = memo(function AlbumCard({ album }: { album: Album }) {
+  const currentId = usePlayer((st) => st.current?.id)
+  const playingThis = usePlayer((st) => st.playing && album.tracks.some((t) => t.id === st.current?.id))
   return (
     <article className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
@@ -29,9 +29,9 @@ export function AlbumCard({ album }: { album: Album }) {
           aria-label={`${playingThis ? 'Pause' : 'Play'} album ${album.title}`}
           disabled={!album.tracks.length}
           onClick={() =>
-            playingThis || album.tracks.some((t) => t.id === player.current?.id)
-              ? void player.toggle()
-              : void player.playQueue(album.tracks)
+            playingThis || album.tracks.some((t) => t.id === currentId)
+              ? void usePlayer.getState().toggle()
+              : void usePlayer.getState().playQueue(album.tracks)
           }
           className="play-fab absolute bottom-3 right-3 grid h-12 w-12 translate-y-2 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-xl shadow-black/60 disabled:hidden"
         >
@@ -44,9 +44,9 @@ export function AlbumCard({ album }: { album: Album }) {
       <p className="truncate text-[13px] text-fog">{album.artist}</p>
     </article>
   )
-}
+})
 
-export function ArtistCard({ artist }: { artist: Artist }) {
+export const ArtistCard = memo(function ArtistCard({ artist }: { artist: Artist }) {
   return (
     <Link to={`/artist/${encodeURIComponent(artist.name)}`} aria-label={`Open artist ${artist.name}`} onMouseEnter={() => prefetchArtist(artist.name)} onFocus={() => prefetchArtist(artist.name)} className="group w-[128px] flex-none snap-start text-center sm:w-[140px] md:w-[160px]">
       <ArtistAvatar
@@ -58,14 +58,14 @@ export function ArtistCard({ artist }: { artist: Artist }) {
       <p className="text-[12px] uppercase tracking-[0.18em] text-fog">Artist</p>
     </Link>
   )
-}
+})
 
 const MOOD_TONES: Record<string, string> = {
   happy: '#3d4a2a', sad: '#2c3444', romantic: '#4a2e35', energetic: '#54401f',
   relaxed: '#2a4038', focus: '#2e3a4a', 'late-night': '#26263a', nostalgic: '#4a3a28',
 }
 
-export function MoodCard({ slug, title, blurb }: { slug: string; title: string; blurb: string }) {
+export const MoodCard = memo(function MoodCard({ slug, title, blurb }: { slug: string; title: string; blurb: string }) {
   return (
     <Link
       to={`/collection/${slug}`}
@@ -82,7 +82,7 @@ export function MoodCard({ slug, title, blurb }: { slug: string; title: string; 
       </span>
     </Link>
   )
-}
+})
 
 /**
  * Adaptive playlist mosaic: 1 cover fills the square, 2 sit side by side,
