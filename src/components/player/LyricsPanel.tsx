@@ -209,6 +209,7 @@ export function LyricsPanel({ track }: { track: Track }) {
   const animRef = useRef(0)
   const scrollVelRef = useRef(0) // spring velocity (px/s), kept across retargets
   const scrollTargetRef = useRef<number | null>(null)
+  const scrollIndexRef = useRef<number | null>(null) // line the spring is centring
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const positionedRef = useRef(false)
   const programmaticRef = useRef(false) // our own scroll must not trigger manual-hold
@@ -246,23 +247,42 @@ export function LyricsPanel({ track }: { track: Track }) {
     animRef.current = 0
     scrollVelRef.current = 0
     scrollTargetRef.current = null
+    scrollIndexRef.current = null
+  }, [])
+
+  // ScrollTop that puts `index`'s centre on the anchor, measured from live
+  // rects — NOT offsetTop. offsetTop was computed against estimated
+  // (content-visibility) row heights above, so as rows rendered at their
+  // real (often taller, wrapped) height the active/flash line drifted
+  // below the visible area while auto-scroll kept "working".
+  const targetForLine = useCallback((index: number): number | null => {
+    const box = listRef.current
+    const line = lineRefs.current[index]
+    if (!box || !line) return null
+    const boxRect = box.getBoundingClientRect()
+    const lineRect = line.getBoundingClientRect()
+    const max = Math.max(0, box.scrollHeight - box.clientHeight)
+    return Math.min(
+      max,
+      Math.max(0, box.scrollTop + (lineRect.top - boxRect.top) + lineRect.height / 2 - box.clientHeight * ANCHOR),
+    )
   }, [])
 
   const scrollToLine = useCallback(
     (index: number, instant = false) => {
       const box = listRef.current
-      const line = lineRefs.current[index]
-      if (!box || !line) return
-      const target = Math.max(
-        0,
-        line.offsetTop + line.offsetHeight / 2 - box.clientHeight * ANCHOR,
-      )
+      const target = targetForLine(index)
+      if (!box || target == null) return
       if (instant || reducedMotion()) {
         cancelScrollAnim()
-        scrollVelRef.current = 0
-        scrollTargetRef.current = null
         programmaticRef.current = true
         box.scrollTop = target
+        // Second pass next frame: activating a line re-renders it as word
+        // spans, which can change its height/wrapping after this measure.
+        requestAnimationFrame(() => {
+          const again = targetForLine(index)
+          if (again != null && listRef.current) listRef.current.scrollTop = again
+        })
         setTimeout(() => { programmaticRef.current = false }, 80)
         return
       }
@@ -270,12 +290,18 @@ export function LyricsPanel({ track }: { track: Track }) {
       // (next line arrives) keeps velocity, so motion never restarts or
       // jitters — it just bends toward the new line. Buttery at 60fps.
       scrollTargetRef.current = target
+      scrollIndexRef.current = index
       programmaticRef.current = true
       if (animRef.current) return // spring already running; it reads the new target
       let last = performance.now()
       const step = (now: number) => {
-        const dest = scrollTargetRef.current
+        // Re-measure the destination every frame: row heights change as
+        // lines activate (word spans) and neighbours scale, so a target
+        // captured once goes stale and parks the flash line off-screen.
+        const live = scrollIndexRef.current != null ? targetForLine(scrollIndexRef.current) : null
+        const dest = live ?? scrollTargetRef.current
         if (dest == null) { animRef.current = 0; return }
+        scrollTargetRef.current = dest
         const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000))
         last = now
         // Substepped spring: stable at any refresh rate (60/90/120Hz),
@@ -293,6 +319,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           box.scrollTop = dest
           scrollVelRef.current = 0
           scrollTargetRef.current = null
+          scrollIndexRef.current = null
           animRef.current = 0
           setTimeout(() => { programmaticRef.current = false }, 80)
           return
@@ -301,7 +328,7 @@ export function LyricsPanel({ track }: { track: Track }) {
       }
       animRef.current = requestAnimationFrame(step)
     },
-    [cancelScrollAnim],
+    [cancelScrollAnim, targetForLine],
   )
 
   /* ---------- rAF sync against the audio clock ---------- */
@@ -364,19 +391,18 @@ export function LyricsPanel({ track }: { track: Track }) {
       // reopen, missed scroll) and user isn't holding, glide back.
       if (idx >= 0 && !animRef.current && Date.now() >= holdUntilRef.current) {
         const box = listRef.current
-        const line = lineRefs.current[idx]
-        if (box && line && box.scrollHeight > box.clientHeight + 4) {
-          const target = line.offsetTop + line.offsetHeight / 2 - box.clientHeight * ANCHOR
-          if (Math.abs(box.scrollTop - target) > box.clientHeight * 0.35) {
-            scrollToLine(idx, !positionedRef.current)
-            positionedRef.current = true
-          }
+        const target = targetForLine(idx)
+        // Tight threshold: the old 35%-of-height slack let the active line
+        // sit below the fold (past the mask fade) before correcting.
+        if (box && target != null && Math.abs(box.scrollTop - target) > Math.max(40, box.clientHeight * 0.1)) {
+          scrollToLine(idx, !positionedRef.current)
+          positionedRef.current = true
         }
       }
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [synced, wordTimings, scrollToLine])
+  }, [synced, wordTimings, scrollToLine, targetForLine])
 
   // Offset changes need no effect: the rAF tick re-evaluates the active
   // line with the new offset on its next frame and glides to it.
@@ -417,6 +443,22 @@ export function LyricsPanel({ track }: { track: Track }) {
       cancelScrollAnim()
     }
   }, [synced, cancelScrollAnim, scrollToLine])
+
+  // Container resize (rotation, panel open animation, dvh change): the
+  // anchor moves with clientHeight, so re-centre the active line at once.
+  useEffect(() => {
+    const box = listRef.current
+    if (!box || !synced || typeof ResizeObserver === 'undefined') return
+    let first = true
+    const ro = new ResizeObserver(() => {
+      if (first) { first = false; return }
+      if (activeRef.current >= 0 && Date.now() >= holdUntilRef.current) {
+        scrollToLine(activeRef.current, true)
+      }
+    })
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [synced, scrollToLine])
 
   const onTapLine = useCallback((line: LyricLine, index: number) => {
     seek(Math.max(0, line.time - offsetRef.current))
@@ -484,7 +526,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         aria-label="Synced lyrics"
       >
         {/* Spacers let the first/last lines reach the 40% anchor point. */}
-        <div className="h-[30dvh]" aria-hidden />
+        <div className="lyr-spacer-top" aria-hidden />
         {synced.map((line, i) => {
           const signed = activeIndex < 0 ? i + 1 : i - activeIndex
           const isActive = i === activeIndex
@@ -510,7 +552,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         <p className="pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.3em] text-cream/35">
           Lyrics via LRCLIB · tap a line to jump
         </p>
-        <div className="h-[36dvh]" aria-hidden />
+        <div className="lyr-spacer-bottom" aria-hidden />
       </div>
       {/* Sync adjust: LRCLIB timing vs this stream version can drift.
           + shows lyrics earlier (lyrics feel late), − delays them.

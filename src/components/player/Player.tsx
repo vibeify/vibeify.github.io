@@ -479,7 +479,7 @@ export function FullPlayer() {
                   : 'flex flex-col'
               }
             >
-            <div className={`relative flex-none ${lyricsOpen ? 'mt-3 md:mx-auto md:mt-2 md:w-[min(430px,100%,42dvh)]' : 'mx-auto mt-3 w-[min(440px,84vw,42dvh)] sm:mt-6 sm:w-[min(440px,86vw,46dvh)]'}`}>
+            <div className={`relative flex-none ${lyricsOpen ? 'mt-3 md:mx-auto md:mt-2 md:w-[min(430px,100%,38dvh)]' : 'mx-auto mt-3 w-[min(440px,84vw,42dvh)] sm:mt-6 sm:w-[min(440px,86vw,46dvh)]'}`}>
               {lyricsOpen && current.artwork && (
                 <img src={current.artwork} alt="" aria-hidden className="lyr-art-glow pointer-events-none absolute inset-0 hidden h-full w-full rounded-[32px] object-cover md:block" />
               )}
@@ -503,7 +503,7 @@ export function FullPlayer() {
 
             <div
               className={`flex min-w-0 flex-1 items-start justify-between gap-4 ${
-                lyricsOpen ? 'mt-3 md:mt-16 md:w-full' : 'mt-4 sm:mt-7'
+                lyricsOpen ? 'mt-3 md:mt-6 md:w-full' : 'mt-4 sm:mt-7'
               }`}
             >
               <div className="min-w-0">
@@ -581,7 +581,7 @@ export function FullPlayer() {
                   {speed !== 1 && <span className="badge-one">{speed}×</span>}
                 </button>
                 {speedOpen && (
-                  <div className="absolute bottom-full left-0 z-10 mb-2 flex max-w-[calc(100vw-2.5rem)] gap-1 overflow-x-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl sm:left-1/2 sm:-translate-x-1/2">
+                  <div className="absolute bottom-full right-0 z-10 mb-2 flex max-w-[calc(100vw-2.5rem)] gap-1 overflow-x-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl sm:left-1/2 sm:-translate-x-1/2">
                     {SPEEDS.map((rate) => (
                       <button
                         key={rate}
