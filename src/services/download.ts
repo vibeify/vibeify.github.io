@@ -4,18 +4,25 @@ import { cleanTitle, creditLine } from '../utils/format'
 import { useUi } from '../store/ui'
 import { useAuth } from '../store/auth'
 import { isAdminUser } from './admin'
+import { useSiteConfig } from '../store/siteConfig'
 
 /**
- * Song download — ADMIN ONLY. Buttons render only for the verified admin
- * account, and this function re-checks internally (defence in depth), so
- * a stray call from anywhere else in the UI cannot trigger a download.
+ * Song download — verified admin, or everyone when the admin turns
+ * ON "download for all" in the dashboard (RTDB config). Buttons
+ * render only when allowed, and this function re-checks internally
+ * (defence in depth), so a stray call from anywhere else in the UI
+ * cannot trigger a download.
  * Stream is Saavn's AAC file, saved as .m4a (the real file, not fake MP3).
  */
 let downloading = false
 
 export async function downloadTrack(track: Track) {
   const toast = useUi.getState().toast
-  if (!isAdminUser(useAuth.getState().user)) return
+  if (
+    !isAdminUser(useAuth.getState().user) &&
+    !useSiteConfig.getState().downloadForAll
+  )
+    return
   if (downloading) {
     toast('A download is already in progress')
     return

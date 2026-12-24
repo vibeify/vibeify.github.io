@@ -35,6 +35,9 @@ const firebaseConfig = {
     env.VITE_FIREBASE_APP_ID || '1:133971192757:web:872f1ad19c37984f7107fc',
 }
 
+/** RTDB base URL — used for the public-read `config` REST fetch. */
+export const DATABASE_URL = firebaseConfig.databaseURL
+
 export interface FirebaseServices {
   app: FirebaseApp
   auth: Auth

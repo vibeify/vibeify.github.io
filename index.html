@@ -4,11 +4,13 @@
     <meta charset="UTF-8" />
     <!-- Security headers (meta form — GitHub Pages cannot set real headers).
          CSP: scripts only from self + Deezer JSONP + Google API loader
-         (Firebase Auth popup); styles allow inline for animation libs;
-         images/media only from the actual CDNs (Saavn/Deezer/Google photos). -->
+         (Firebase Auth popup) + Google AdSense (only loads when the
+         admin enables ads and saves publisher/slot ids); styles allow
+         inline for animation libs; images/media only from the actual
+         CDNs (Saavn/Deezer/Google photos/AdSense creatives). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://api.deezer.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.saavncdn.com https://*.dzcdn.net https://*.googleusercontent.com; media-src 'self' blob: https://*.saavncdn.com; connect-src 'self' https://saavn-extension.work06731.workers.dev https://*.saavncdn.com https://api.deezer.com https://lrclib.net https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://vibeify-musix.firebaseapp.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+      content="default-src 'self'; script-src 'self' https://api.deezer.com https://apis.google.com https://pagead2.googlesyndication.com https://*.googlesyndication.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.saavncdn.com https://*.dzcdn.net https://*.googleusercontent.com https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com; media-src 'self' blob: https://*.saavncdn.com; connect-src 'self' https://saavn-extension.work06731.workers.dev https://*.saavncdn.com https://api.deezer.com https://lrclib.net https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net; frame-src https://vibeify-musix.firebaseapp.com https://accounts.google.com https://googleads.g.doubleclick.net https://*.googlesyndication.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
     />
     <meta name="referrer" content="no-referrer" />
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
