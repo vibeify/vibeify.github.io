@@ -121,7 +121,7 @@ function SiteControls() {
     toast(
       ok
         ? label
-        : 'Save nahi hua — Firebase rules mein config node add karke Publish karo, phir try karo.',
+        : 'Could not save — add the config node to the Firebase rules, publish, then try again.',
     )
     return ok
   }
@@ -130,13 +130,13 @@ function SiteControls() {
     if (
       !on &&
       !window.confirm(
-        'Website BAND kar dein? Sab listeners ko maintenance screen dikhega — sirf aap (admin) website khol paoge.',
+        'Turn the website OFF? All listeners will see the maintenance screen — only you (the admin) will be able to open it.',
       )
     )
       return
     void apply(
       { siteEnabled: on },
-      on ? 'Website ON ho gayi — sabke liye khul gayi.' : 'Website BAND — maintenance screen sabko dikh raha hai.',
+      on ? 'Website is ON — open for everyone.' : 'Website is OFF — everyone sees the maintenance screen.',
     )
   }
 
@@ -146,7 +146,7 @@ function SiteControls() {
         adsensePublisherId: (pub ?? adsensePublisherId).trim(),
         adsenseSlotId: (slot ?? adsenseSlotId).trim(),
       },
-      'AdSense ids save ho gaye.',
+      'AdSense IDs saved.',
     )
     if (ok) {
       setPub(null)
@@ -162,7 +162,7 @@ function SiteControls() {
       <Toggle
         icon={Power}
         title="Website (Killer Switch)"
-        desc="OFF karte hi poori website band — sabko maintenance screen, sirf admin ko khulegi."
+        desc="Turn OFF to close the whole website — everyone sees maintenance, only the admin can open it."
         on={siteEnabled}
         danger
         busy={busy}
@@ -170,42 +170,42 @@ function SiteControls() {
       />
       <Toggle
         icon={Download}
-        title="Download sabke liye"
-        desc="ON = har listener gaana download kar sakega. OFF = sirf admin (abhi jaisa)."
+        title="Downloads for everyone"
+        desc="ON = every listener can download songs. OFF = admin only (current)."
         on={downloadForAll}
         busy={busy}
         onChange={(v) =>
           void apply(
             { downloadForAll: v },
-            v ? 'Download sabke liye ON.' : 'Download sirf admin ke liye.',
+            v ? 'Downloads ON for everyone.' : 'Downloads are admin only.',
           )
         }
       />
       <Toggle
         icon={Megaphone}
         title="Advertisement"
-        desc="ON = home aur player mein ad slot dikhega. AdSense ids neeche bharo, warna VIBEIFY ka apna placeholder ad chalega."
+        desc="ON = ad slots show on Home and in the player. Add AdSense IDs below, or the VIBEIFY placeholder ad will run."
         on={adsEnabled}
         busy={busy}
         onChange={(v) =>
           void apply(
             { adsEnabled: v },
-            v ? 'Advertisement ON.' : 'Advertisement band.',
+            v ? 'Advertisement ON.' : 'Advertisement OFF.',
           )
         }
       />
       <Toggle
         icon={CalendarClock}
-        title="Daily One Ad (din mein ek ad)"
-        desc="Advertisement ON ke saath: user ko din mein pehli baar website kholne par sirf ek ad dikhega, uske baad poora din ad-free chalega. OFF = normal ad slots baar-baar dikhenge."
+        title="Daily One Ad (one ad per day)"
+        desc="With Advertisement ON: users see just one ad the first time they open the website each day, then stay ad-free all day. OFF = normal ad slots keep showing."
         on={dailyOneAd}
         busy={busy}
         onChange={(v) =>
           void apply(
             { dailyOneAd: v },
             v
-              ? 'Daily One Ad ON — din mein ek ad, phir ad-free.'
-              : 'Daily One Ad OFF — normal ad slots chalenge.',
+              ? 'Daily One Ad ON — one ad a day, then ad-free.'
+              : 'Daily One Ad OFF — normal ad slots will show.',
           )
         }
       />
@@ -214,38 +214,38 @@ function SiteControls() {
           Ad break (Spotify style)
         </p>
         <label className="flex items-center justify-between gap-3 text-[13px] text-cream">
-          Har kitne gaano ke baad ad break
+          Ad break after how many songs
           <select
             value={adBreakEverySongs}
             disabled={busy}
-            onChange={(e) => void apply({ adBreakEverySongs: Number(e.target.value) }, 'Ad break frequency save ho gayi.')}
+            onChange={(e) => void apply({ adBreakEverySongs: Number(e.target.value) }, 'Ad break frequency saved.')}
             className="min-h-[44px] rounded-full border border-line bg-ink px-3 text-[14px] text-cream outline-none"
             aria-label="Ad break every N songs"
           >
-            <option value={0}>Band (off)</option>
+            <option value={0}>Off</option>
             {[2, 3, 4, 5, 6, 8, 10].map((n) => (
-              <option key={n} value={n}>Har {n} gaane</option>
+              <option key={n} value={n}>Every {n} songs</option>
             ))}
           </select>
         </label>
         <label className="flex items-center justify-between gap-3 text-[13px] text-cream">
-          Skip button kitne second baad
+          Skip button after how many seconds
           <select
             value={adSkipAfterSec}
             disabled={busy}
-            onChange={(e) => void apply({ adSkipAfterSec: Number(e.target.value) }, 'Skip timing save ho gayi.')}
+            onChange={(e) => void apply({ adSkipAfterSec: Number(e.target.value) }, 'Skip timing saved.')}
             className="min-h-[44px] rounded-full border border-line bg-ink px-3 text-[14px] text-cream outline-none"
             aria-label="Skip ad after seconds"
           >
             {[0, 3, 5, 8, 10].map((n) => (
-              <option key={n} value={n}>{n === 0 ? 'Turant' : `${n} second`}</option>
+              <option key={n} value={n}>{n === 0 ? 'Immediately' : `${n} seconds`}</option>
             ))}
           </select>
         </label>
         <p className="text-[12px] leading-relaxed text-fog">
-          Advertisement ON hone par gaano ke beech full-screen ad break aayega
-          (15 second, skip upar wali timing ke baad). Daily One Ad ON ho to
-          break nahi aayega — din mein sirf ek ad. Admin ko kabhi ad nahi dikhta.
+          With Advertisement ON, a full-screen ad break plays between songs
+          (15 seconds, skippable after the timing above). With Daily One Ad ON,
+          there are no breaks — just one ad per day. The admin never sees ads.
         </p>
       </div>
       <div className="space-y-2.5 px-4 py-4">
@@ -479,25 +479,24 @@ export default function Admin() {
         {error && (
           <div className="mt-5 rounded-2xl border border-cobalt/40 bg-cobalt/[0.12] p-4 text-[13px] leading-relaxed text-cream">
             <p className="font-semibold">
-              Data nahi dikh raha — Firebase setup adhoora hai / Data blocked
+              Data is not showing — Firebase setup is incomplete / data blocked
               by Firebase rules.
             </p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-fog">
               <li>
-                Firebase console → Realtime Database → Rules mein admin
-                rules paste karke <b className="text-cream">Publish</b> karo
-                (rules Muse se maang lo — README mein jaan-boojh kar nahi
-                rakhe).
+                In the Firebase console → Realtime Database → Rules, paste the admin
+                rules and click <b className="text-cream">Publish</b>
+                (ask Muse for the rules — they are deliberately not kept in the README).
               </li>
               <li>
-                Authentication → Sign-in method → <b className="text-cream">Google</b> aur{' '}
-                <b className="text-cream">Email/Password</b> enable karo.
+                Authentication → Sign-in method → enable <b className="text-cream">Google</b> and{' '}
+                <b className="text-cream">Email/Password</b>.
               </li>
               <li>
-                Authentication → Settings → Authorized domains mein{' '}
-                <b className="text-cream">vibeify.github.io</b> add karo.
+                Authentication → Settings → Authorized domains → add{' '}
+                <b className="text-cream">vibeify.github.io</b>.
               </li>
-              <li>Phir is page ko refresh karo — data live dikhega.</li>
+              <li>Then refresh this page — the data will show live.</li>
             </ol>
           </div>
         )}
@@ -505,7 +504,7 @@ export default function Admin() {
           <div className="mt-5 space-y-3" aria-label="Loading admin data">
             <div className="skeleton h-24 rounded-3xl" />
             <div className="skeleton h-40 rounded-3xl" />
-            <p className="text-[13px] text-fog">Data load ho raha hai…</p>
+            <p className="text-[13px] text-fog">Loading data…</p>
           </div>
         )}
       </div>
@@ -529,7 +528,7 @@ export default function Admin() {
       <Section eyebrow="Live" title="Active users">
         <div className="px-5 md:px-8">
           {presence.length === 0 ? (
-            <p className="text-[14px] text-fog">Abhi koi active nahi hai — jaise hi koi website kholega, wo yahan live dikhega. (No one active right now.)</p>
+            <p className="text-[14px] text-fog">No one is active right now — as soon as someone opens the website, they will appear here live.</p>
           ) : (
             <ul className="divide-y divide-line rounded-3xl border border-line bg-panel">
               {presence.map((p, i) => (
@@ -562,7 +561,7 @@ export default function Admin() {
       <Section eyebrow="Today" title="Top songs today">
         <div className="px-5 md:px-8">
           {topSongs.length === 0 ? (
-            <p className="text-[14px] text-fog">Aaj abhi koi gaana nahi baja — play hote hi top songs yahan aayenge. (No plays today yet.)</p>
+            <p className="text-[14px] text-fog">No plays today yet — top songs will appear here once music starts playing.</p>
           ) : (
             <ol className="divide-y divide-line rounded-3xl border border-line bg-panel">
               {topSongs.map((s, i) => (
@@ -615,7 +614,7 @@ export default function Admin() {
           {filtered.length === 0 ? (
             <p className="text-[14px] text-fog">
               {users.length === 0
-                ? 'Abhi koi registered user nahi — jaise hi koi login karega, wo yahan dikhega. (No registered users yet.)'
+                ? 'No registered users yet — as soon as someone logs in, they will appear here.'
                 : 'No users match your search.'}
             </p>
           ) : (
