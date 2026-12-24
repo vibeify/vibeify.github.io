@@ -104,6 +104,8 @@ function SiteControls() {
   const downloadForAll = useSiteConfig((s) => s.downloadForAll)
   const adsEnabled = useSiteConfig((s) => s.adsEnabled)
   const dailyOneAd = useSiteConfig((s) => s.dailyOneAd)
+  const adBreakEverySongs = useSiteConfig((s) => s.adBreakEverySongs)
+  const adSkipAfterSec = useSiteConfig((s) => s.adSkipAfterSec)
   const adsensePublisherId = useSiteConfig((s) => s.adsensePublisherId)
   const adsenseSlotId = useSiteConfig((s) => s.adsenseSlotId)
   const update = useSiteConfig((s) => s.update)
@@ -207,6 +209,45 @@ function SiteControls() {
           )
         }
       />
+      <div className="space-y-3 px-4 py-4">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-fog">
+          Ad break (Spotify style)
+        </p>
+        <label className="flex items-center justify-between gap-3 text-[13px] text-cream">
+          Har kitne gaano ke baad ad break
+          <select
+            value={adBreakEverySongs}
+            disabled={busy}
+            onChange={(e) => void apply({ adBreakEverySongs: Number(e.target.value) }, 'Ad break frequency save ho gayi.')}
+            className="min-h-[44px] rounded-full border border-line bg-ink px-3 text-[14px] text-cream outline-none"
+            aria-label="Ad break every N songs"
+          >
+            <option value={0}>Band (off)</option>
+            {[2, 3, 4, 5, 6, 8, 10].map((n) => (
+              <option key={n} value={n}>Har {n} gaane</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center justify-between gap-3 text-[13px] text-cream">
+          Skip button kitne second baad
+          <select
+            value={adSkipAfterSec}
+            disabled={busy}
+            onChange={(e) => void apply({ adSkipAfterSec: Number(e.target.value) }, 'Skip timing save ho gayi.')}
+            className="min-h-[44px] rounded-full border border-line bg-ink px-3 text-[14px] text-cream outline-none"
+            aria-label="Skip ad after seconds"
+          >
+            {[0, 3, 5, 8, 10].map((n) => (
+              <option key={n} value={n}>{n === 0 ? 'Turant' : `${n} second`}</option>
+            ))}
+          </select>
+        </label>
+        <p className="text-[12px] leading-relaxed text-fog">
+          Advertisement ON hone par gaano ke beech full-screen ad break aayega
+          (15 second, skip upar wali timing ke baad). Daily One Ad ON ho to
+          break nahi aayega — din mein sirf ek ad. Admin ko kabhi ad nahi dikhta.
+        </p>
+      </div>
       <div className="space-y-2.5 px-4 py-4">
         <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-fog">
           Google AdSense (optional)
