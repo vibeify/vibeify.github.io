@@ -1,4 +1,4 @@
-import { Megaphone, SkipForward } from 'lucide-react'
+import { SkipForward } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { isAdminUser } from '../../services/admin'
 import { useAuth } from '../../store/auth'
@@ -25,10 +25,10 @@ declare global {
  * The verified admin never sees any ad (slots or daily modal), and
  * ads stay hidden until auth resolves so they cannot flash for admin.
  *
- * Until the admin saves a Google AdSense publisher + slot id in the
- * Admin dashboard, ads render a labelled VIBEIFY house placeholder
- * (no fake ad network, no tracking). Once both ids are set the real
- * AdSense unit loads instead. CSP in index.html allows AdSense.
+ * Real ads run via the Monetag In-Page Push tag in index.html.
+ * The house placeholder is disabled: inline slots, the daily modal
+ * and ad breaks render only when the admin saves a Google AdSense
+ * publisher + slot id, otherwise they stay hidden entirely.
  */
 
 const DAILY_AD_KEY = 'vibeify:daily-ad-date'
@@ -59,7 +59,7 @@ function markDailyAdSeen() {
   }
 }
 
-/** The ad itself: real AdSense unit when ids are set, else house ad. */
+/** The ad itself: real AdSense unit when ids are set, else nothing (Monetag runs from index.html). */
 function AdCreative({ large = false }: { large?: boolean }) {
   const publisherId = useSiteConfig((s) => s.adsensePublisherId)
   const slotId = useSiteConfig((s) => s.adsenseSlotId)
@@ -99,33 +99,7 @@ function AdCreative({ large = false }: { large?: boolean }) {
       />
     )
   }
-  return (
-    <div
-      className={`flex items-center gap-3.5 bg-[linear-gradient(120deg,rgba(52,84,161,0.35),transparent_70%)] px-4 ${
-        large ? 'py-8' : 'pb-4 pt-1.5'
-      }`}
-    >
-      <span
-        className={`grid flex-none place-items-center rounded-2xl bg-cobalt text-cream ${
-          large ? 'h-14 w-14' : 'h-11 w-11'
-        }`}
-      >
-        <Megaphone size={large ? 24 : 19} />
-      </span>
-      <span className="min-w-0">
-        <span
-          className={`block truncate font-display font-semibold text-cream ${
-            large ? 'text-[20px]' : 'text-[16px]'
-          }`}
-        >
-          VIBEIFY — Feel the Music
-        </span>
-        <span className="block truncate text-[12px] text-fog">
-          Your ad could be here · vibeify.github.io
-        </span>
-      </span>
-    </div>
-  )
+  return null
 }
 
 /**
@@ -145,8 +119,10 @@ export function AdSlot({
   const dailyOneAd = useSiteConfig((s) => s.dailyOneAd)
   const isAdmin = useAuth((s) => isAdminUser(s.user))
   const authLoading = useAuth((s) => s.loading)
+  const publisherId = useSiteConfig((s) => s.adsensePublisherId)
+  const slotId = useSiteConfig((s) => s.adsenseSlotId)
 
-  if (isAdmin || authLoading || !adsEnabled || dailyOneAd) return null
+  if (isAdmin || authLoading || !adsEnabled || dailyOneAd || !publisherId || !slotId) return null
 
   return (
     <div
@@ -176,10 +152,12 @@ export function DailyAdModal() {
   const loaded = useSiteConfig((s) => s.loaded)
   const isAdmin = useAuth((s) => isAdminUser(s.user))
   const authLoading = useAuth((s) => s.loading)
+  const publisherId = useSiteConfig((s) => s.adsensePublisherId)
+  const slotId = useSiteConfig((s) => s.adsenseSlotId)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
-    if (isAdmin || authLoading || !loaded || !adsEnabled || !dailyOneAd) {
+    if (isAdmin || authLoading || !loaded || !adsEnabled || !dailyOneAd || !publisherId || !slotId) {
       setOpen(false)
       return
     }
@@ -207,7 +185,7 @@ export function DailyAdModal() {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('storage', onStorage)
     }
-  }, [isAdmin, authLoading, loaded, adsEnabled, dailyOneAd])
+  }, [isAdmin, authLoading, loaded, adsEnabled, dailyOneAd, publisherId, slotId])
 
 
   if (!open || isAdmin || authLoading) return null
@@ -284,18 +262,21 @@ function AdBreakCard({ note, onDone }: { note?: string; onDone: () => void }) {
  * Daily One Ad mode disables breaks (its own daily card instead).
  */
 export function AdBreakOverlay() {
+  const publisherId = useSiteConfig((s) => s.adsensePublisherId)
+  const slotId = useSiteConfig((s) => s.adsenseSlotId)
   const [open, setOpen] = useState(false)
   const resolveRef = useRef<((v: boolean) => void) | null>(null)
   useEffect(() => {
     registerAdBreakHandler(
       () =>
         new Promise<boolean>((resolve) => {
+          if (!publisherId || !slotId) return resolve(false)
           resolveRef.current = resolve
           setOpen(true)
         }),
     )
     return () => registerAdBreakHandler(null)
-  }, [])
+  }, [publisherId, slotId])
   if (!open) return null
   return (
     <AdBreakCard
