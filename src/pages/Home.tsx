@@ -118,7 +118,7 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
     <button
       onClick={() => (isCurrent ? void toggle() : void playTrack(track, queue))}
       aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
-      className={`group flex min-h-[60px] items-center gap-2.5 overflow-hidden sm:min-h-[64px] sm:gap-3 rounded-2xl border text-left backdrop-blur transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/50 active:scale-[0.99] ${
+      className={`group flex min-h-[60px] items-center gap-2.5 overflow-hidden sm:min-h-[64px] sm:gap-3 rounded-2xl border text-left transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/50 active:scale-[0.99] ${
         isCurrent ? 'border-cobalt/60 bg-cobalt/[0.16]' : 'border-line bg-panel/80 hover:border-cream/20 hover:bg-panel2'
       }`}
     >
@@ -158,7 +158,7 @@ function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
   const toggle = usePlayer((s) => s.toggle)
   const isCurrent = usePlayer((s) => s.current?.id === track.id)
   const playing = usePlayer((s) => s.current?.id === track.id && s.playing)
-  const progress = usePlayer((s) => (s.current?.id === track.id ? s.progress : 0))
+  const progress = usePlayer((s) => (s.current?.id === track.id ? Math.floor(s.progress) : 0))
   const duration = usePlayer((s) => (s.current?.id === track.id ? s.duration : 0)) || track.duration
   const pct = isCurrent && duration > 0 ? Math.min(100, Math.max(0, (progress / duration) * 100)) : 0
   return (
@@ -339,7 +339,7 @@ function DailyMixCard({ tracks, label, loading }: { tracks: Track[]; label: stri
               <Play size={18} className="fill-current" /> Play mix
             </button>
             <button
-              className="flex min-h-[50px] flex-1 items-center justify-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-5 text-sm font-bold text-cream backdrop-blur transition hover:bg-ink/70 sm:flex-none sm:px-7"
+              className="flex min-h-[50px] flex-1 items-center justify-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-5 text-sm font-bold text-cream transition hover:bg-ink/70 sm:flex-none sm:px-7"
               onClick={() => void playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
             >
               <Shuffle size={17} /> Shuffle
@@ -518,7 +518,7 @@ export default function Home() {
               <Play size={18} className="fill-current" /> Play trending
             </button>
             <button
-              className="flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-cream/25 bg-ink/40 px-3 text-[13px] font-bold text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50 sm:min-h-[52px] sm:px-7 sm:text-sm"
+              className="flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-cream/25 bg-ink/40 px-3 text-[13px] font-bold text-cream transition hover:bg-ink/70 disabled:opacity-50 sm:min-h-[52px] sm:px-7 sm:text-sm"
               disabled={!trendingTracks.length}
               onClick={() =>
                 trendingTracks.length &&
@@ -538,7 +538,7 @@ export default function Home() {
             <motion.button
               variants={heroItem}
               onClick={() => void playTrack(hero, trendingTracks)}
-              className="group mt-7 flex max-w-full items-center gap-3 rounded-full border border-cream/15 bg-ink/45 py-1.5 pl-1.5 pr-5 text-left backdrop-blur transition hover:border-cobalt/60 hover:bg-ink/70"
+              className="group mt-7 flex max-w-full items-center gap-3 rounded-full border border-cream/15 bg-ink/45 py-1.5 pl-1.5 pr-5 text-left transition hover:border-cobalt/60 hover:bg-ink/70"
               aria-label={`Play trending track ${cleanTitle(hero.title)}`}
             >
               <span className="relative h-10 w-10 flex-none overflow-hidden rounded-full">
@@ -563,7 +563,7 @@ export default function Home() {
               </p>
               <button
                 onClick={trending.retry}
-                className="flex min-h-[44px] items-center gap-2 rounded-full border border-cream/25 bg-ink/40 px-5 text-[13px] font-bold text-cream backdrop-blur transition hover:bg-ink/70"
+                className="flex min-h-[44px] items-center gap-2 rounded-full border border-cream/25 bg-ink/40 px-5 text-[13px] font-bold text-cream transition hover:bg-ink/70"
               >
                 <RotateCcw size={15} /> Try again
               </button>

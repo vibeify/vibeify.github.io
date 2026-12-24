@@ -75,7 +75,7 @@ export default function ArtistPage() {
               <Play size={18} className="fill-current" /> Play popular
             </button>
             <button
-              className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream transition hover:bg-ink/70 disabled:opacity-50"
               disabled={!tracks.length}
               onClick={() => void player.playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
             >
@@ -83,7 +83,7 @@ export default function ArtistPage() {
             </button>
             <button
               className={`flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm transition ${
-                following ? 'bg-cobalt text-cream' : 'border border-cream/25 bg-ink/40 text-cream backdrop-blur hover:bg-ink/70'
+                following ? 'bg-cobalt text-cream' : 'border border-cream/25 bg-ink/40 text-cream hover:bg-ink/70'
               }`}
               aria-pressed={following}
               disabled={!decoded}
@@ -95,7 +95,7 @@ export default function ArtistPage() {
               {following ? 'Following' : 'Follow'}
             </button>
             <button
-              className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream backdrop-blur transition hover:bg-ink/70 disabled:opacity-50"
+              className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream transition hover:bg-ink/70 disabled:opacity-50"
               disabled={!decoded}
               onClick={() => void player.startArtistRadio(decoded)}
             >

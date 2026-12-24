@@ -214,7 +214,7 @@ export default function SearchPage() {
         </h1>
 
         <form
-          className="sticky top-2 z-30 mt-6 flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel/95 px-4 py-1.5 shadow-lg shadow-black/40 backdrop-blur-xl transition focus-within:border-cobalt-bright sm:mt-7 sm:gap-3 sm:px-5"
+          className="sticky top-2 z-30 mt-6 flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel/95 px-4 py-1.5 shadow-lg shadow-black/40 transition focus-within:border-cobalt-bright sm:mt-7 sm:gap-3 sm:px-5"
           onSubmit={(e) => {
             e.preventDefault()
             submit(input)
