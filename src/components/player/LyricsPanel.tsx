@@ -582,7 +582,7 @@ export function LyricsPanel({ track }: { track: Track }) {
             onClick={() => setSongOffset(track.id, songOffset - 0.25)}
             className="grid h-10 w-10 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
             aria-label="Delay lyrics by 0.25 seconds"
-            title="Lyrics aage hain? Delay karo (−0.25s)"
+            title="Lyrics ahead? Delay them (−0.25s)"
           >
             <Minus size={15} />
           </button>
@@ -593,7 +593,7 @@ export function LyricsPanel({ track }: { track: Track }) {
             onClick={() => setSongOffset(track.id, songOffset + 0.25)}
             className="grid h-10 w-10 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
             aria-label="Show lyrics 0.25 seconds earlier"
-            title="Lyrics late hain? Pehle dikhao (+0.25s)"
+            title="Lyrics late? Show them earlier (+0.25s)"
           >
             <Plus size={15} />
           </button>
