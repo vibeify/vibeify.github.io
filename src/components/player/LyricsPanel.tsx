@@ -154,7 +154,7 @@ const LyricRow = memo(function LyricRow(props: {
   return (
     <div className="lyr-row">
       {props.gapBefore && (
-        <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
+        <div className="lyr-gap-space" aria-hidden />
       )}
       <button
         ref={(el) => props.registerRef(index, el)}
@@ -188,7 +188,7 @@ const LyricRow = memo(function LyricRow(props: {
           : line.text || '♪'}
       </button>
       {props.gapAfter && (
-        <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
+        <div className="lyr-gap-space" aria-hidden />
       )}
     </div>
   )
@@ -384,7 +384,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         setActiveWord(word)
       }
       // Instrumental gap: line finished (or not started) and next vocal is
-      // far away -> elegant pulsing dots instead of a stuck line.
+      // far away -> empty space instead of a stuck line (no dots).
       const nextTime = synced[idx + 1]?.time
       const lineEnd = idx >= 0 ? (wordTimings[idx]?.at(-1)?.end ?? synced[idx].time) : 0
       const lt = t + off // lyric-clock time
