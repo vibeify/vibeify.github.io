@@ -9,7 +9,9 @@ import { albumTitleOf, cleanTitle, leadArtist, normTitle } from '../utils/format
  * when nothing matches), while /api/get 404s for missing lyrics and
  * spams the console with failed-resource errors. Search records carry
  * the full synced/plain lyrics, matched by title/artist/duration.
- * Fallback: lyrics.ovh (free, no key, plain only) after LRCLIB misses.
+ * Fallback: lyrics.ovh direct + suggest-search (free, no key, plain only)
+ * after LRCLIB misses. Genius/Musixmatch/AZLyrics need keys or scraping
+ * (CORS/ToS) so they are deliberately not used.
  * Negative results are cached for the session — no repeat lookups.
  */
 export interface LyricLine {
@@ -189,6 +191,28 @@ async function fetchLyricsOvh(titles: string[], artists: string[]): Promise<{ ly
       } catch { /* try next variant */ }
     }
   }
+  // Suggest search: resolve the catalogue's exact artist/title spelling,
+  // then fetch plain lyrics for the best title match.
+  try {
+    const q = `${titles[0]} ${artists[0] ?? ''}`.trim()
+    const data = (await fetchJson(
+      `https://api.lyrics.ovh/suggest/${encodeURIComponent(q)}`, 7000, false,
+    )) as { data?: { title?: string; artist?: { name?: string } }[] } | null
+    ok = true
+    const want = normTitle(titles[0])
+    const hit = (data?.data ?? []).find(
+      (d) => d.title && d.artist?.name && normTitle(d.title) === want,
+    )
+    if (hit?.artist?.name && hit.title) {
+      const got = (await fetchJson(
+        `https://api.lyrics.ovh/v1/${encodeURIComponent(hit.artist.name)}/${encodeURIComponent(hit.title)}`,
+        7000, false,
+      )) as { lyrics?: string } | null
+      const plain = typeof got?.lyrics === 'string' ? got.lyrics.trim() : ''
+      if (plain.length >= 40 && !/^no lyrics/i.test(plain))
+        return { lyrics: { synced: null, plain, instrumental: false, source: 'lyrics.ovh' }, ok }
+    }
+  } catch { /* no suggest hit */ }
   return { lyrics: null, ok }
 }
 
@@ -208,6 +232,18 @@ async function fetchLyrics(track: Track): Promise<FetchOutcome> {
     }
   }
 
+  // 0) Exact-signature lookup (cached endpoint): best sync match when
+  //    title+artist+duration line up; 404 simply falls through to search.
+  if (track.duration && artists.length) {
+    try {
+      const rec = (await fetchJson(
+        `https://lrclib.net/api/get-cached?track_name=${encodeURIComponent(titles[0])}&artist_name=${encodeURIComponent(artists[0])}&album_name=${encodeURIComponent(album || '')}&duration=${Math.round(track.duration)}`,
+      )) as LrclibRecord | null
+      anySuccess = true
+      const hit = rec && normTitle(rec.trackName || '') === normTitle(titles[0]) ? toLyrics(rec) : null
+      if (hit) return { lyrics: hit, failed: false }
+    } catch { /* fall through to search */ }
+  }
   // 1) Structured search: best title x each artist credit. Search-first
   //    because /api/search always answers 200 (empty = no match).
   for (const artist of artists) {
