@@ -25,9 +25,9 @@ export const fmtTotal = (s: number) => {
  * full-screen player stay sharp; Artwork falls back to the original
  * URL if the upgraded one ever 404s.
  */
-export const hiResArtwork = (url?: string) =>
+export const hiResArtwork = (url?: string, size: 150 | 250 | 500 = 500) =>
   typeof url === 'string' && url
-    ? url.replace(/-(?:50|150|250)x(?:50|150|250)(\.(?:jpe?g|png|webp))/i, '-500x500$1')
+    ? url.replace(/-(?:50|150|250|500)x(?:50|150|250|500)(\.(?:jpe?g|png|webp))/i, `-${size}x${size}$1`)
     : url
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : '')
