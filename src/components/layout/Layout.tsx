@@ -241,6 +241,11 @@ export function Layout() {
       <a href="#main-scroll" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById('main-scroll')?.focus() }}>
         Skip to content
       </a>
+      {!siteEnabled && isAdmin && (
+        <div role="status" className="flex flex-none items-center justify-center gap-2 bg-red-600 px-4 py-2 text-center text-[12px] font-bold text-white">
+          Website is OFF for listeners — maintenance screen is live. Only you, the admin, can see the website.
+        </div>
+      )}
       {offline && (
         <div role="status" className="flex flex-none items-center justify-center gap-2 bg-cobalt px-4 py-2 text-center text-[12px] font-semibold text-cream">
           <WifiOff size={14} /> You are offline — cached music and your library still work.
