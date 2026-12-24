@@ -1,5 +1,5 @@
 import {
-  Activity, Download, Lock, Megaphone, Music2, Play, Power, Search,
+  Activity, CalendarClock, Download, Lock, Megaphone, Music2, Play, Power, Search,
   ShieldCheck, Trophy, UserPlus, Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -103,6 +103,7 @@ function SiteControls() {
   const siteEnabled = useSiteConfig((s) => s.siteEnabled)
   const downloadForAll = useSiteConfig((s) => s.downloadForAll)
   const adsEnabled = useSiteConfig((s) => s.adsEnabled)
+  const dailyOneAd = useSiteConfig((s) => s.dailyOneAd)
   const adsensePublisherId = useSiteConfig((s) => s.adsensePublisherId)
   const adsenseSlotId = useSiteConfig((s) => s.adsenseSlotId)
   const update = useSiteConfig((s) => s.update)
@@ -188,6 +189,21 @@ function SiteControls() {
           void apply(
             { adsEnabled: v },
             v ? 'Advertisement ON.' : 'Advertisement band.',
+          )
+        }
+      />
+      <Toggle
+        icon={CalendarClock}
+        title="Daily One Ad (din mein ek ad)"
+        desc="Advertisement ON ke saath: user ko din mein pehli baar website kholne par sirf ek ad dikhega, uske baad poora din ad-free chalega. OFF = normal ad slots baar-baar dikhenge."
+        on={dailyOneAd}
+        busy={busy}
+        onChange={(v) =>
+          void apply(
+            { dailyOneAd: v },
+            v
+              ? 'Daily One Ad ON — din mein ek ad, phir ad-free.'
+              : 'Daily One Ad OFF — normal ad slots chalenge.',
           )
         }
       />
