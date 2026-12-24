@@ -477,7 +477,7 @@ export function Layout() {
 
       {/* Mobile bottom nav */}
       <nav
-        className="bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink/95 backdrop-blur-xl md:hidden"
+        className="bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink/95 md:hidden"
         aria-label="Mobile"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -506,7 +506,7 @@ export function Layout() {
         <div
           role="region"
           aria-label="Install VIBEIFY"
-          className={`fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-cobalt/40 bg-panel/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl md:left-auto md:right-6 md:mx-0 ${
+          className={`fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-cobalt/40 bg-panel/95 p-3 shadow-2xl shadow-black/70 md:left-auto md:right-6 md:mx-0 ${
             hasPlayer
               ? 'bottom-[calc(9.75rem+env(safe-area-inset-bottom))] md:bottom-32'
               : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6'
