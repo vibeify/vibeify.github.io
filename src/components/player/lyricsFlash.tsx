@@ -25,7 +25,7 @@ interface FlashWordProps {
 }
 
 const BASE =
-  'relative inline-block origin-bottom rounded-lg transition-[opacity,transform,color,text-shadow,background-color,box-shadow,filter] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+  'relative inline-block origin-bottom rounded-lg transition-[opacity,transform,color] duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 /** Grapheme clusters, so Devanagari conjuncts/matras never split apart. */
 function graphemes(word: string): string[] {
@@ -97,7 +97,6 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',
-            filter: 'drop-shadow(0 0 10px rgba(143,176,236,0.34))',
           }}
         >
           {word}
@@ -133,7 +132,6 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',
-            filter: 'drop-shadow(0 0 8px rgba(74,111,196,0.28))',
           }}
         >
           {word}

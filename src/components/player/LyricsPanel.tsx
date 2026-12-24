@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { Mic2, Minus, Plus, RotateCcw } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../../services/audio/engine'
 import { getLyrics, peekLyrics, type LyricLine, type Lyrics } from '../../services/lyrics'
 import { usePlayer } from '../../store/player'
@@ -107,6 +107,74 @@ function activeAt(lines: LyricLine[], t: number, offset = 0): number {
   return idx
 }
 
+/** One lyric line, memoised: a word/line change re-renders only the
+ *  active + neighbouring rows, never the whole list (the old jank). */
+const LyricRow = memo(function LyricRow(props: {
+  line: LyricLine
+  index: number
+  signed: number
+  isActive: boolean
+  activeWord: number
+  timings: WordTiming[] | null
+  style: ReturnType<typeof useSettings.getState>['lyricsFlashStyle']
+  gapBefore: boolean
+  gapAfter: boolean
+  registerRef: (i: number, el: HTMLButtonElement | null) => void
+  setNowWord: (el: HTMLSpanElement | null) => void
+  onTapLine: (line: LyricLine, index: number) => void
+  onTapWord: (e: React.MouseEvent, t: WordTiming, li: number, wi: number) => void
+}) {
+  const { line, index, signed, isActive, activeWord, timings, style } = props
+  const dist = Math.abs(signed)
+  // Apple Music depth: active pure bright, upcoming dim-but-readable,
+  // past melts away. Blur ONLY on the two nearest lines (static filter,
+  // never transitioned) so the compositor isn't repainting the list.
+  const opacity = isActive ? 1
+    : signed < 0 ? (dist === 1 ? 0.32 : dist === 2 ? 0.2 : 0.13)
+    : dist === 1 ? 0.48 : dist === 2 ? 0.3 : 0.19
+  const blur = !isActive && dist <= 2 ? dist * 0.55 : 0
+  return (
+    <div className="lyr-row">
+      {props.gapBefore && (
+        <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
+      )}
+      <button
+        ref={(el) => props.registerRef(index, el)}
+        onClick={() => props.onTapLine(line, index)}
+        aria-current={isActive ? 'true' : undefined}
+        className={`lyr-line block w-full origin-left py-[0.3em] text-left md:py-[0.38em] ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
+        style={{
+          opacity,
+          transform: `scale(${isActive ? 1 : 0.962}) translateY(${isActive ? 0 : signed < 0 ? -3 : 6}px) translateZ(0)`,
+          filter: blur ? `blur(${blur}px)` : undefined,
+          willChange: dist <= 1 ? 'transform, opacity' : undefined,
+        }}
+      >
+        {isActive && timings?.length
+          ? timings.map((timing, k) => {
+              const state = k === activeWord ? 'now' : k < activeWord ? 'sung' : 'next'
+              return (
+                <FlashWord
+                  key={`${k}-${style}-${state === 'now' ? 'now' : 'idle'}`}
+                  ref={state === 'now' ? props.setNowWord : undefined}
+                  word={timing.word}
+                  state={state}
+                  style={style}
+                  duration={timing.end - timing.start}
+                  className="mr-[0.28em] last:mr-0"
+                  onClick={(e) => props.onTapWord(e, timing, index, k)}
+                />
+              )
+            })
+          : line.text || '♪'}
+      </button>
+      {props.gapAfter && (
+        <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
+      )}
+    </div>
+  )
+})
+
 export function LyricsPanel({ track }: { track: Track }) {
   const seek = usePlayer((s) => s.seek)
   const flashStyle = useSettings((s) => s.lyricsFlashStyle)
@@ -145,6 +213,12 @@ export function LyricsPanel({ track }: { track: Track }) {
   const positionedRef = useRef(false)
   const programmaticRef = useRef(false) // our own scroll must not trigger manual-hold
   const nowWordRef = useRef<HTMLSpanElement | null>(null) // active word el (karaoke fill vars)
+  const registerRef = useCallback((i: number, el: HTMLButtonElement | null) => {
+    lineRefs.current[i] = el
+  }, [])
+  const setNowWord = useCallback((el: HTMLSpanElement | null) => {
+    nowWordRef.current = el
+  }, [])
 
   // Load (or reuse in-flight prefetch). Keyed by track id via parent `key`,
   // but stay correct if the track prop ever changes in place.
@@ -204,11 +278,17 @@ export function LyricsPanel({ track }: { track: Track }) {
         if (dest == null) { animRef.current = 0; return }
         const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000))
         last = now
-        const stiffness = 72
-        const damping = 2 * Math.sqrt(stiffness) * 1.02 // ~critical: no overshoot
-        const accel = stiffness * (dest - box.scrollTop) - damping * scrollVelRef.current
-        scrollVelRef.current += accel * dt
-        box.scrollTop += scrollVelRef.current * dt
+        // Substepped spring: stable at any refresh rate (60/90/120Hz),
+        // snappy settle like Apple Music without overshoot bounce.
+        const stiffness = 118
+        const damping = 2 * Math.sqrt(stiffness) * 1.04
+        const steps = Math.max(1, Math.round(dt / (1 / 240)))
+        const h = dt / steps
+        for (let k = 0; k < steps; k++) {
+          const accel = stiffness * (dest - box.scrollTop) - damping * scrollVelRef.current
+          scrollVelRef.current += accel * h
+          box.scrollTop += scrollVelRef.current * h
+        }
         if (Math.abs(dest - box.scrollTop) < 0.5 && Math.abs(scrollVelRef.current) < 8) {
           box.scrollTop = dest
           scrollVelRef.current = 0
@@ -338,8 +418,8 @@ export function LyricsPanel({ track }: { track: Track }) {
     }
   }, [synced, cancelScrollAnim, scrollToLine])
 
-  const onTapLine = (line: LyricLine, index: number) => {
-    seek(Math.max(0, line.time - offset))
+  const onTapLine = useCallback((line: LyricLine, index: number) => {
+    seek(Math.max(0, line.time - offsetRef.current))
     // Immediate highlight + glide, don't wait for the next rAF tick.
     activeRef.current = index
     setActiveIndex(index)
@@ -347,18 +427,18 @@ export function LyricsPanel({ track }: { track: Track }) {
     setActiveWord(0)
     holdUntilRef.current = 0
     scrollToLine(index)
-  }
+  }, [seek, scrollToLine])
 
-  const onTapWord = (e: React.MouseEvent, timing: WordTiming, lineIndex: number, wordIndex: number) => {
+  const onTapWord = useCallback((e: React.MouseEvent, timing: WordTiming, lineIndex: number, wordIndex: number) => {
     e.stopPropagation()
-    seek(Math.max(0, timing.start - offset))
+    seek(Math.max(0, timing.start - offsetRef.current))
     activeRef.current = lineIndex
     setActiveIndex(lineIndex)
     wordRef.current = wordIndex
     setActiveWord(wordIndex)
     holdUntilRef.current = 0
     scrollToLine(lineIndex)
-  }
+  }, [seek, scrollToLine])
 
   /* ---------- states (fixed height: player controls never shift) ---------- */
   if (lyrics === undefined) {
@@ -407,67 +487,24 @@ export function LyricsPanel({ track }: { track: Track }) {
         <div className="h-[30dvh]" aria-hidden />
         {synced.map((line, i) => {
           const signed = activeIndex < 0 ? i + 1 : i - activeIndex
-          const dist = Math.abs(signed)
           const isActive = i === activeIndex
-          // Past lines melt away; upcoming lines stay readable so the eye
-          // can travel forward — the Apple Music depth cue.
-          const opacity = isActive
-            ? 1
-            : signed < 0
-              ? dist === 1 ? 0.34 : dist === 2 ? 0.22 : 0.14
-              : dist === 1 ? 0.46 : dist === 2 ? 0.3 : 0.2
-          const blur = isActive || reducedMotion() ? 0 : Math.min(1.6, dist * 0.45)
           return (
-            <div key={`${line.time}-${i}`}>
-            {inGap && activeIndex < 0 && i === 0 && (
-              <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
-            )}
-            <button
-              ref={(el) => {
-                lineRefs.current[i] = el
-              }}
-              onClick={() => onTapLine(line, i)}
-              aria-current={isActive ? 'true' : undefined}
-              className={`lyr-line block w-full origin-left py-[0.34em] text-left md:py-[0.42em] ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
-              style={{
-                opacity,
-                transform: `scale(${isActive ? 1 : 0.985}) translateY(${isActive ? 0 : signed < 0 ? -2 : 5}px) translateZ(0)`,
-                filter: blur ? `blur(${blur}px)` : undefined,
-                willChange: isActive ? 'transform, opacity, filter' : undefined,
-              }}
-            >
-              {isActive && wordTimings[i]?.length ? (
-                // Word-by-word flash on the active line, in the style
-                // chosen in Settings → Lyrics animation.
-                wordTimings[i].map((timing, k) => {
-                  const state = k === activeWord ? 'now' : k < activeWord ? 'sung' : 'next'
-                  return (
-                    <FlashWord
-                      key={`${k}-${effectiveStyle}-${state === 'now' ? 'now' : 'idle'}`}
-                      ref={
-                        state === 'now'
-                          ? (el) => {
-                              nowWordRef.current = el
-                            }
-                          : undefined
-                      }
-                      word={timing.word}
-                      state={state}
-                      style={effectiveStyle}
-                      duration={timing.end - timing.start}
-                      className="mr-[0.28em] last:mr-0"
-                      onClick={(e) => onTapWord(e, timing, i, k)}
-                    />
-                  )
-                })
-              ) : (
-                line.text || '♪'
-              )}
-            </button>
-            {inGap && isActive && (
-              <div className="lyr-gap-dots" aria-label="Instrumental break"><span /><span /><span /></div>
-            )}
-            </div>
+            <LyricRow
+              key={`${line.time}-${i}`}
+              line={line}
+              index={i}
+              signed={signed}
+              isActive={isActive}
+              activeWord={isActive ? activeWord : -1}
+              timings={isActive ? wordTimings[i] ?? null : null}
+              style={effectiveStyle}
+              gapBefore={inGap && activeIndex < 0 && i === 0}
+              gapAfter={inGap && isActive}
+              registerRef={registerRef}
+              setNowWord={setNowWord}
+              onTapLine={onTapLine}
+              onTapWord={onTapWord}
+            />
           )
         })}
         <p className="pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.3em] text-cream/35">
