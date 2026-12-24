@@ -571,7 +571,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         </p>
       ))}
       <p className="pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.3em] text-cream/35">
-        Lyrics via LRCLIB
+        Plain lyrics via {lyrics.source ?? 'LRCLIB'}
       </p>
     </motion.div>
   )
