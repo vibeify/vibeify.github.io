@@ -468,7 +468,7 @@ export function FullPlayer() {
             <div
               className={
                 lyricsOpen
-                  ? 'grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] [grid-template-areas:"card"_"lyrics"_"controls"] md:grid-cols-[minmax(320px,430px)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-14 lg:gap-x-20 md:[grid-template-areas:"card_lyrics"_"controls_lyrics"]'
+                  ? 'grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] [grid-template-areas:"card"_"lyrics"_"controls"] md:grid-cols-[minmax(340px,440px)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-10 lg:gap-x-16 md:[grid-template-areas:"card_lyrics"_"controls_lyrics"]'
                   : 'flex flex-1 flex-col'
               }
             >
@@ -538,12 +538,12 @@ export function FullPlayer() {
               )}
             </AnimatePresence>
 
-            <div className={lyricsOpen ? 'lyr-controls [grid-area:controls]' : ''}>
+            <div className={lyricsOpen ? 'lyr-controls min-w-0 [grid-area:controls]' : 'min-w-0'}>
             <div className={lyricsOpen ? 'mt-0' : 'mt-3 sm:mt-2'}>
               <SeekBar />
             </div>
 
-            <div className="mt-2 flex items-center justify-between gap-0.5 sm:mt-4 sm:gap-1">
+            <div className="player-transport mt-2 sm:mt-4">
               <ShuffleButton large />
               <button className="icon-btn h-11 w-11 sm:h-14 sm:w-14" onClick={() => void prev()} aria-label="Previous">
                 <SkipBack size={30} className="fill-current" />
@@ -562,7 +562,7 @@ export function FullPlayer() {
               </button>
             </div>
             {/* Action row: lyrics / speed / radio */}
-            <div className={`relative flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 ${lyricsOpen ? 'mt-2' : 'mt-3 sm:mt-5'}`}>
+            <div className={`player-actions relative ${lyricsOpen ? 'mt-3' : 'mt-4 sm:mt-5'}`}>
               <LyricsButton onToggle={() => setLyricsOpen(!lyricsOpen)} />
               <button className="toggle-btn lg" aria-label="Share song" title="Share song"
                 onClick={() => current && void shareTrack(current, useUi.getState().toast)}>
