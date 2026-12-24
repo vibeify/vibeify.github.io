@@ -9,6 +9,7 @@ import { albumTitleOf, cleanTitle, leadArtist, normTitle } from '../utils/format
  * when nothing matches), while /api/get 404s for missing lyrics and
  * spams the console with failed-resource errors. Search records carry
  * the full synced/plain lyrics, matched by title/artist/duration.
+ * Fallback: lyrics.ovh (free, no key, plain only) after LRCLIB misses.
  * Negative results are cached for the session — no repeat lookups.
  */
 export interface LyricLine {
@@ -19,6 +20,8 @@ export interface Lyrics {
   synced: LyricLine[] | null
   plain: string | null
   instrumental: boolean
+  /** Which free service supplied these lyrics (for the credit line). */
+  source?: 'LRCLIB' | 'lyrics.ovh'
 }
 
 interface LrclibRecord {
@@ -91,20 +94,24 @@ export function parseSynced(raw: string): LyricLine[] {
 
 const toLyrics = (r: LrclibRecord | null | undefined): Lyrics | null => {
   if (!r) return null
-  if (r.instrumental) return { synced: null, plain: null, instrumental: true }
+  if (r.instrumental) return { synced: null, plain: null, instrumental: true, source: 'LRCLIB' }
   const synced = typeof r.syncedLyrics === 'string' ? parseSynced(r.syncedLyrics) : null
   const plain = typeof r.plainLyrics === 'string' && r.plainLyrics.trim() ? r.plainLyrics.trim() : null
   if (!synced?.length && !plain) return null
-  return { synced: synced?.length ? synced : null, plain, instrumental: false }
+  return { synced: synced?.length ? synced : null, plain, instrumental: false, source: 'LRCLIB' }
 }
 
-async function fetchJson(url: string, timeoutMs = 7000): Promise<unknown> {
+async function fetchJson(url: string, timeoutMs = 7000, lrclib = true): Promise<unknown> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { 'Lrclib-Client': 'VIBEIFY' }, referrerPolicy: 'no-referrer' })
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: lrclib ? { 'Lrclib-Client': 'VIBEIFY' } : undefined,
+      referrerPolicy: 'no-referrer',
+    })
     if (res.status === 404) return null
-    if (!res.ok) throw new Error(`LRCLIB ${res.status}`)
+    if (!res.ok) throw new Error(`lyrics ${res.status}`)
     return await res.json()
   } finally {
     clearTimeout(timer)
@@ -152,7 +159,7 @@ function bestMatch(
   for (const { r, nameOk, artistOk } of scored) {
     if (!nameOk || !artistOk) continue
     if (typeof r.plainLyrics === 'string' && r.plainLyrics.trim())
-      return { synced: null, plain: r.plainLyrics.trim(), instrumental: false }
+      return { synced: null, plain: r.plainLyrics.trim(), instrumental: false, source: 'LRCLIB' }
   }
   return null
 }
@@ -161,6 +168,28 @@ interface FetchOutcome {
   lyrics: Lyrics | null
   /** true when every request failed (network) — not a known miss. */
   failed: boolean
+}
+
+/** lyrics.ovh — free, no key, plain lyrics only. Last-resort fallback
+ *  after every LRCLIB variant misses, so synced always wins. */
+async function fetchLyricsOvh(titles: string[], artists: string[]): Promise<{ lyrics: Lyrics | null; ok: boolean }> {
+  let ok = false
+  for (const artist of artists.slice(0, 2)) {
+    for (const title of titles.slice(0, 2)) {
+      try {
+        const data = (await fetchJson(
+          `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+          7000, false,
+        )) as { lyrics?: string } | null
+        ok = true
+        const plain = typeof data?.lyrics === 'string' ? data.lyrics.trim() : ''
+        // Guard against error strings / junk stubs masquerading as lyrics.
+        if (plain.length >= 40 && !/^no lyrics/i.test(plain))
+          return { lyrics: { synced: null, plain, instrumental: false, source: 'lyrics.ovh' }, ok }
+      } catch { /* try next variant */ }
+    }
+  }
+  return { lyrics: null, ok }
 }
 
 async function fetchLyrics(track: Track): Promise<FetchOutcome> {
@@ -215,6 +244,13 @@ async function fetchLyrics(track: Track): Promise<FetchOutcome> {
       titles[0], artists[0] || '',
     )
     if (hit) return { lyrics: hit, failed: false }
+  }
+  // 5) lyrics.ovh plain fallback (free, no key) — only after LRCLIB
+  //    synced/plain variants above all missed.
+  if (artists.length) {
+    const ovh = await fetchLyricsOvh(titles, artists)
+    if (ovh.lyrics) return { lyrics: ovh.lyrics, failed: false }
+    if (ovh.ok) anySuccess = true
   }
   return { lyrics: null, failed: !anySuccess }
 }
