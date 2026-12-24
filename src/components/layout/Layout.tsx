@@ -346,13 +346,14 @@ export function Layout() {
                 </p>
               )}
             </div>
-            {installEvent && (
-              <button
-                onClick={() => void promptInstall()}
+            {!navigator.userAgent.includes('VIBEIFY-Android') && (
+              <a
+                href="/vibeify.apk"
+                download="VIBEIFY.apk"
                 className="btn-cobalt mt-3 flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-3 text-[13px] font-bold"
               >
-                <Download size={16} /> Install VIBEIFY app
-              </button>
+                <Download size={16} /> Download App (APK)
+              </a>
             )}
             <button
               onClick={() => setSettingsOpen(true)}
@@ -440,6 +441,15 @@ export function Layout() {
               >
                 <ShieldCheck size={19} />
               </button>
+            )}
+            {!navigator.userAgent.includes('VIBEIFY-Android') && (
+              <a
+                href="/vibeify.apk" download="VIBEIFY.apk"
+                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright lg:hidden"
+                aria-label="Download VIBEIFY app" title="Download App"
+              >
+                <Download size={19} />
+              </a>
             )}
             <button
               className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream lg:hidden"
