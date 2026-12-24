@@ -669,22 +669,8 @@ img, canvas, video { max-width: 100%; }
   box-shadow: 0 24px 48px -20px rgba(52,84,161,0.8), inset 0 1px 0 rgba(255,255,255,0.25);
   backdrop-filter: blur(14px);
 }
-/* Instrumental gap: elegant pulsing dots. */
-.lyr-gap-dots { display: inline-flex; align-items: center; gap: 12px; padding: 22px 4px; }
-.lyr-gap-dots span {
-  width: 11px; height: 11px; border-radius: 999px;
-  background: radial-gradient(120% 120% at 32% 28%, #ffffff, #b3c6ee 58%, #4a6fc4);
-  box-shadow: 0 0 18px rgba(143,176,236,0.75), 0 4px 14px rgba(0,0,0,0.45);
-  animation: lyr-dot 1.65s cubic-bezier(0.45,0,0.55,1) infinite;
-  will-change: transform, opacity;
-}
-.lyr-gap-dots span:nth-child(2) { animation-delay: 0.16s; }
-.lyr-gap-dots span:nth-child(3) { animation-delay: 0.32s; }
-@keyframes lyr-dot {
-  0%, 100% { transform: translateY(3px) scale(0.62); opacity: 0.3; }
-  38% { transform: translateY(-8px) scale(1.22); opacity: 1; }
-  62% { transform: translateY(-2px) scale(0.95); opacity: 0.82; }
-}
+/* Instrumental gap: empty space, same height as old dots so scroll anchor never jumps. */
+.lyr-gap-space { height: 55px; }
 
 /* --- Professional consistency layer --- */
 :root {
