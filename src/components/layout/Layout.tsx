@@ -217,8 +217,7 @@ export function Layout() {
           VIBEIFY is under maintenance
         </h1>
         <p className="mt-3 max-w-md text-[14px] leading-relaxed text-fog">
-          Website abhi band hai — kuch kaam chal raha hai. Thodi der mein
-          wapas aao, music phir se chalega. (We&apos;ll be back soon.)
+          We are working on something. Please come back shortly — the music will be back soon.
         </p>
         {!authUser && !authLoading && (
           <button
