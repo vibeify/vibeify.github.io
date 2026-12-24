@@ -371,8 +371,7 @@ export function SettingsModal() {
                       </span>
                     </div>
                     <p className="mt-1 text-[12px] leading-relaxed text-fog">
-                      Lyrics late lagte hain to + karo, aage hain to −. Ye sab gaano ke liye hai;
-                      ek gaane ke liye lyrics view mein − / + se adjust karo.
+                      If lyrics feel late, use +; if they are ahead, use −. This applies to all songs; adjust a single song with − / + in the lyrics view.
                     </p>
                     <div className="mt-3 flex items-center gap-3">
                       <span className="text-[11px] font-bold text-fog">−3s</span>
