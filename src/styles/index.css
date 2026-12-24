@@ -330,8 +330,30 @@ input[type="range"]::-moz-range-thumb {
 
 /* --- Smoothness layer --- */
 /* Artwork fades in on load instead of popping. */
-.artwork-fade { opacity: 0; transition: opacity 0.55s ease; }
-.artwork-fade.is-loaded { opacity: 1; }
+.artwork-wrap { position: relative; display: block; overflow: hidden; background: #1b1c1a; }
+.artwork-placeholder {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background:
+    radial-gradient(120% 120% at 20% 15%, rgba(143,176,236,0.28), transparent 55%),
+    linear-gradient(140deg, #2a3a5f 0%, #1d2739 55%, #171817 100%);
+  color: rgba(242,240,233,0.5);
+}
+.artwork-placeholder::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(242,240,233,0.06) 50%, transparent 70%);
+  animation: shimmer 1.8s infinite;
+}
+.artwork-placeholder-icon { width: 34%; height: 34%; max-width: 44px; max-height: 44px; min-width: 16px; min-height: 16px; }
+.artwork-fade {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transform: scale(1.03);
+  transition: opacity 0.5s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.artwork-fade.is-loaded { opacity: 1; transform: scale(1); }
+@media (prefers-reduced-motion: reduce) {
+  .artwork-fade { transform: none; }
+  .artwork-placeholder::after { animation: none; }
+}
 
 /* Every button gets a subtle press micro-animation (haptic-like feedback).
    One shared timing/scale so taps feel consistent across the whole app;
@@ -371,7 +393,7 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.75; }
 /* Richer skeleton shimmer. */
 .skeleton::after {
   background: linear-gradient(100deg, transparent 20%, rgba(143,176,236,0.1) 45%, rgba(242,240,233,0.08) 55%, transparent 80%);
-  animation-duration: 1.4s;
+  animation-duration: 1.5s; will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -578,7 +600,7 @@ img, canvas, video { max-width: 100%; }
   backdrop-filter: blur(22px) saturate(1.4);
   -webkit-backdrop-filter: blur(22px) saturate(1.4);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 26px 54px -24px rgba(0,0,0,0.9);
-  padding: 0.7rem 1rem 0.95rem;
+  padding: 0.8rem 0.9rem 1rem; width: 100%; box-sizing: border-box;
 }
 .lyr-controls input[type="range"] {
   height: 22px;
@@ -734,3 +756,49 @@ html[data-reduce-motion="true"] .lyr-line { transition: opacity 0.52s cubic-bezi
 
 /* Perf: skip off-screen card rendering during scroll. */
 .card-art { content-visibility: auto; contain-intrinsic-size: auto 190px; }
+
+/* --- Polish pass: modal scroll, press feedback, empty states --- */
+.modal-scroll { scrollbar-width: thin; scrollbar-color: rgba(143,176,236,0.35) transparent; scroll-padding-bottom: 1.5rem; }
+.modal-scroll::-webkit-scrollbar { width: 5px; }
+.modal-scroll::-webkit-scrollbar-thumb { background: rgba(143,176,236,0.3); border-radius: 99px; }
+.empty-state-in { animation: rise-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.empty-state-icon { animation: empty-float 3.2s ease-in-out infinite; }
+@keyframes empty-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .empty-state-icon { animation: none; } }
+/* Cards/rows: gentle press + hover lift already themed; keep taps snappy. */
+.card-art { transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+@media (hover: hover) { article.group:hover .card-art { transform: translateY(-3px); } }
+article.group:active .card-art { transform: scale(0.98); transition-duration: 0.12s; }
+
+/* --- Player control rows: everything inside the card, even spacing ---
+   Transport + action rows never wrap or overflow: the Lyrics pill
+   flexes to fill leftover space, icon buttons stay a fixed 44px. */
+.player-transport {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 4px; width: 100%; min-width: 0;
+}
+.player-transport > * { flex: none; }
+.player-actions {
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: center;
+  gap: 8px; width: 100%; min-width: 0;
+}
+.player-actions .lyrics-btn {
+  flex: 1 1 auto; min-width: 0; max-width: 190px; justify-content: center;
+  min-height: 44px; padding: 4px 14px 4px 5px; white-space: nowrap;
+}
+.player-actions .lyrics-btn .lyrics-btn-icon { width: 32px; height: 32px; flex: none; }
+.player-actions .toggle-btn.lg { width: 44px; height: 44px; }
+/* Lyrics-mode glass card is narrower (left column / phone): shrink the
+   transport so all six buttons sit inside with breathing room. */
+.lyr-controls .player-transport .toggle-btn.lg,
+.lyr-controls .player-transport .icon-btn { width: 44px; height: 44px; }
+.lyr-controls .player-transport .play-main { width: 60px; height: 60px; }
+@media (min-width: 768px) {
+  .lyr-controls { padding: 0.9rem 1.1rem 1.1rem; }
+  .lyr-controls .player-transport .play-main { width: 64px; height: 64px; }
+}
+@media (max-width: 430px) {
+  .player-actions { gap: 6px; }
+  .player-actions .lyrics-btn { font-size: 13px; padding-right: 10px; }
+  .lyr-controls { padding: 0.7rem 0.75rem 0.9rem; border-radius: 26px; }
+}
