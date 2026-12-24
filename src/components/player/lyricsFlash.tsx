@@ -93,7 +93,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
             // Silky thin light: a narrow bright core with feathered edges,
             // sung part settles to soft cream-blue, upcoming stays dim.
             backgroundImage:
-              'linear-gradient(90deg,#dbe7ff 0%,#eaf1ff calc(var(--fill-pct,0%) * 1.3 - 22%),#ffffff calc(var(--fill-pct,0%) * 1.3 - 16%),#f4f8ff calc(var(--fill-pct,0%) * 1.3 - 10%),rgba(255,255,255,0.42) calc(var(--fill-pct,0%) * 1.3 - 3%),rgba(255,255,255,0.3) calc(var(--fill-pct,0%) * 1.3 + 3%))',
+              'linear-gradient(92deg,#c9d9f8 0%,#dbe7ff calc(var(--fill-pct,0%) * 1.3 - 26%),#eef4ff calc(var(--fill-pct,0%) * 1.3 - 19%),#ffffff calc(var(--fill-pct,0%) * 1.3 - 13%),#fffdf4 calc(var(--fill-pct,0%) * 1.3 - 8%),rgba(219,231,255,0.55) calc(var(--fill-pct,0%) * 1.3 - 2%),rgba(255,255,255,0.28) calc(var(--fill-pct,0%) * 1.3 + 5%))',
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',
