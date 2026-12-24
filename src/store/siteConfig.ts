@@ -118,7 +118,7 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
     void fetchConfig()
     setInterval(() => {
       if (document.visibilityState === 'visible') void fetchConfig()
-    }, 20_000)
+    }, 5_000)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void fetchConfig()
     })
@@ -146,7 +146,9 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
         loadFirebase(),
         import('firebase/database'),
       ])
-      await update(ref(db, 'config'), { ...next })
+      await update(ref(db, 'config'), { ...patch })
+      const verify = await fetch(`${DATABASE_URL}/config.json`, { cache: 'no-store' })
+      if (verify.ok) set({ ...sanitise(await verify.json()), loaded: true })
       return true
     } catch {
       set(prev) // roll back — rules may not include config yet
