@@ -1,5 +1,5 @@
 import {
-  Activity, CalendarClock, Download, Lock, Megaphone, Music2, Play, Power, Search,
+  Activity, Bell, CalendarClock, Download, Layers, Lock, Megaphone, MousePointerClick, Music2, Play, Power, Search, Timer,
   ShieldCheck, Trophy, UserPlus, Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -103,6 +103,11 @@ function SiteControls() {
   const siteEnabled = useSiteConfig((s) => s.siteEnabled)
   const downloadForAll = useSiteConfig((s) => s.downloadForAll)
   const adsEnabled = useSiteConfig((s) => s.adsEnabled)
+  const adsPopunder = useSiteConfig((s) => s.adsPopunder)
+  const adsInPagePush = useSiteConfig((s) => s.adsInPagePush)
+  const adsVignette = useSiteConfig((s) => s.adsVignette)
+  const adsPushNotifications = useSiteConfig((s) => s.adsPushNotifications)
+  const adsAdBreak = useSiteConfig((s) => s.adsAdBreak)
   const dailyOneAd = useSiteConfig((s) => s.dailyOneAd)
   const adBreakEverySongs = useSiteConfig((s) => s.adBreakEverySongs)
   const adSkipAfterSec = useSiteConfig((s) => s.adSkipAfterSec)
@@ -184,7 +189,7 @@ function SiteControls() {
       <Toggle
         icon={Megaphone}
         title="Advertisement"
-        desc="ON = ad slots show on Home and in the player. Add AdSense IDs below, or the VIBEIFY placeholder ad will run."
+        desc="Master switch for all ads. ON = the ad formats below can run. OFF = no ads anywhere. The admin never sees ads."
         on={adsEnabled}
         busy={busy}
         onChange={(v) =>
@@ -193,6 +198,55 @@ function SiteControls() {
             v ? 'Advertisement ON.' : 'Advertisement OFF.',
           )
         }
+      />
+      <div className="px-4 pt-4">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-fog">
+          Ad formats (Monetag)
+        </p>
+        <p className="mt-1 text-[12px] leading-relaxed text-fog">
+          Turn each ad type on or off. If every Monetag format is OFF, no
+          Monetag script loads at all. Changes apply on the next page visit.
+        </p>
+      </div>
+      <Toggle
+        icon={MousePointerClick}
+        title="Popunder ads"
+        desc="Opens an ad page behind the website when a listener clicks."
+        on={adsPopunder}
+        busy={busy}
+        onChange={(v) => void apply({ adsPopunder: v }, v ? 'Popunder ads ON.' : 'Popunder ads OFF.')}
+      />
+      <Toggle
+        icon={Bell}
+        title="In-Page Push ads"
+        desc="Small notification-style ad shown inside the page."
+        on={adsInPagePush}
+        busy={busy}
+        onChange={(v) => void apply({ adsInPagePush: v }, v ? 'In-Page Push ads ON.' : 'In-Page Push ads OFF.')}
+      />
+      <Toggle
+        icon={Layers}
+        title="Vignette ads"
+        desc="Full-screen ad shown between pages or actions."
+        on={adsVignette}
+        busy={busy}
+        onChange={(v) => void apply({ adsVignette: v }, v ? 'Vignette ads ON.' : 'Vignette ads OFF.')}
+      />
+      <Toggle
+        icon={Bell}
+        title="Push Notification ads"
+        desc="Lets listeners subscribe to push notifications with ads."
+        on={adsPushNotifications}
+        busy={busy}
+        onChange={(v) => void apply({ adsPushNotifications: v }, v ? 'Push Notification ads ON.' : 'Push Notification ads OFF.')}
+      />
+      <Toggle
+        icon={Timer}
+        title="Ad Break (between songs)"
+        desc="Spotify-style full-screen ad break between songs. Frequency and skip timing are set below."
+        on={adsAdBreak}
+        busy={busy}
+        onChange={(v) => void apply({ adsAdBreak: v }, v ? 'Ad Break ON.' : 'Ad Break OFF.')}
       />
       <Toggle
         icon={CalendarClock}
@@ -279,9 +333,9 @@ function SiteControls() {
           </button>
         </div>
         <p className="text-[12px] leading-relaxed text-fog">
-          Dono ids bharne par asli AdSense ad chalega; khaali rakho to
-          placeholder ad dikhega. AdSense account banana aur site approve
-          karwana Google par hota hai — yahan sirf ids lagti hain.
+          Save both IDs to run real AdSense ads; leave them empty and no
+          AdSense slots will show. Creating an AdSense account and getting
+          the site approved happens on Google — only the IDs go here.
         </p>
       </div>
     </div>
