@@ -17,6 +17,8 @@ import { LyricsPanel } from './LyricsPanel'
 import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
+import { useSiteConfig } from '../../store/siteConfig'
+import { AdSlot } from '../common/AdSlot'
 import { engine } from '../../services/audio/engine'
 
 /** Tiny haptic tick where supported (Android Chrome); silent elsewhere. */
@@ -388,6 +390,8 @@ export function FullPlayer() {
   const speed = useSettings((s) => s.speed)
   const audioQuality = useSettings((s) => s.audioQuality)
   const isAdmin = useAuth((s) => isAdminUser(s.user))
+  const downloadForAll = useSiteConfig((s) => s.downloadForAll)
+  const canDownload = isAdmin || downloadForAll
   const [sleepOpen, setSleepOpen] = useState(false)
   const lyricsOpen = usePlayer((s) => s.lyricsOpen)
   const setLyricsOpen = usePlayer((s) => s.setLyricsOpen)
@@ -605,11 +609,11 @@ export function FullPlayer() {
               >
                 <Radio size={21} strokeWidth={2.1} />
               </button>
-              {isAdmin && (
+              {canDownload && (
                 <button
                   className="toggle-btn lg"
-                  aria-label="Download song (admin)"
-                  title="Download (admin only)"
+                  aria-label="Download song"
+                  title="Download song"
                   onClick={() => void downloadTrack(current)}
                 >
                   <Download size={21} strokeWidth={2.1} />
@@ -621,6 +625,7 @@ export function FullPlayer() {
             <p className="mt-4 hidden text-center text-[11px] tracking-[0.3em] text-fog [@media(min-height:681px)]:block">
               VIBEIFY · {QUALITY_KBPS[audioQuality]} KBPS
             </p>
+            {!lyricsOpen && <AdSlot placement="player" className="mt-5 text-left" />}
           </div>
         </motion.div>
       )}
