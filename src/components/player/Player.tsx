@@ -4,7 +4,7 @@ import {
   Loader2, Maximize2, Moon, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
   SkipForward, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { QUALITY_KBPS, SPEEDS, useSettings } from '../../store/settings'
@@ -17,6 +17,7 @@ import { LyricsPanel } from './LyricsPanel'
 import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
+import { engine } from '../../services/audio/engine'
 
 /** Tiny haptic tick where supported (Android Chrome); silent elsewhere. */
 function haptic(ms = 8) {
@@ -88,42 +89,71 @@ function PlayButton({ large = false }: { large?: boolean }) {
 }
 
 function SeekBar({ compact = false }: { compact?: boolean }) {
-  const progress = usePlayer((s) => s.progress)
   const duration = usePlayer((s) => s.duration)
   const seek = usePlayer((s) => s.seek)
   const currentId = usePlayer((s) => s.current?.id)
-  // Drag is tagged with its track: a drag value from the previous track
-  // must never paint onto the next (derived, no effect reset needed).
+  const inputRef = useRef<HTMLInputElement>(null)
+  const timeRef = useRef<HTMLSpanElement>(null)
   const [dragState, setDragState] = useState<{ id?: string; value: number } | null>(null)
   const drag = dragState && dragState.id === currentId ? dragState.value : null
+  const dragRef = useRef<number | null>(null)
+  dragRef.current = drag
+  // Paint progress straight to DOM via rAF: no React re-render per frame.
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      const el = inputRef.current
+      if (el && dragRef.current == null) {
+        const t = engine.audio.currentTime || 0
+        el.value = String(Math.min(t, duration || 0))
+        el.style.setProperty('--fill', `${duration > 0 ? Math.min(100, (t / duration) * 100) : 0}%`)
+        if (timeRef.current) timeRef.current.textContent = fmtTime(t)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [duration, currentId])
   const setDrag = (v: number | null) =>
     setDragState(v == null ? null : { id: currentId, value: v })
-  const value = drag ?? progress
+  const value = drag ?? engine.audio.currentTime ?? 0
   return (
     <div className="flex w-full items-center gap-2.5">
-      {!compact && <span className="w-9 flex-none text-right text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(value)}</span>}
+      {!compact && <span ref={timeRef} className="w-9 flex-none text-right text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(value)}</span>}
       <input
+        ref={inputRef}
         type="range"
         min={0}
         max={duration || 0}
         step={0.1}
-        value={Math.min(value, duration || 0)}
+        defaultValue={0}
         style={useFill(value, duration)}
         aria-label="Seek"
         className="min-w-0 flex-1"
         onChange={(e) => setDrag(Number(e.target.value))}
-        onPointerUp={() => {
-          if (drag != null) seek(drag)
-          setDrag(null)
-        }}
-        onKeyUp={() => {
-          if (drag != null) seek(drag)
-          setDrag(null)
-        }}
+        onPointerUp={() => { if (drag != null) seek(drag); setDrag(null) }}
+        onKeyUp={() => { if (drag != null) seek(drag); setDrag(null) }}
       />
       {!compact && <span className="w-9 flex-none text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(duration)}</span>}
     </div>
   )
+}
+
+/** Mobile progress line painted via rAF transform, zero re-renders. */
+function MobileProgress() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      const d = engine.audio.duration
+      const pct = Number.isFinite(d) && d > 0 ? engine.audio.currentTime / d : 0
+      if (ref.current) ref.current.style.transform = `scaleX(${Math.min(1, Math.max(0, pct))})`
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  return <div ref={ref} className="absolute left-0 top-0 h-[3px] w-full origin-left bg-cobalt-bright md:hidden" style={{ transform: 'scaleX(0)' }} />
 }
 
 function VolumeControl() {
@@ -153,16 +183,15 @@ function VolumeControl() {
 
 function LikeButton({ size = 19 }: { size?: number }) {
   const current = usePlayer((s) => s.current)
-  const library = useLibrary()
+  const liked = useLibrary((s) => (current ? s.isLiked(current) : false))
   const toast = useUi((s) => s.toast)
   if (!current) return null
-  const liked = library.isLiked(current)
   return (
     <button
       className="icon-btn h-11 w-11"
       aria-label={liked ? 'Unlike' : 'Like'}
       aria-pressed={liked}
-      onClick={() => toast(library.toggleLike(current) ? 'Added to Liked Songs' : 'Removed from Liked Songs')}
+      onClick={() => toast(useLibrary.getState().toggleLike(current) ? 'Added to Liked Songs' : 'Removed from Liked Songs')}
     >
       <Heart size={size} className={liked ? 'fill-current text-cobalt-bright' : ''} />
     </button>
@@ -197,8 +226,6 @@ export function LyricsButton({ compact = false, onToggle }: { compact?: boolean;
 export function PlayerBar() {
   const current = usePlayer((s) => s.current)
   const playing = usePlayer((s) => s.playing)
-  const progress = usePlayer((s) => s.progress)
-  const duration = usePlayer((s) => s.duration)
   const next = usePlayer((s) => s.next)
   const prev = usePlayer((s) => s.prev)
   const setExpanded = usePlayer((s) => s.setExpanded)
@@ -211,7 +238,6 @@ export function PlayerBar() {
   const [drag, setDrag] = useState({ x: 0, y: 0 })
 
   if (!current) return null
-  const pct = duration > 0 ? (progress / duration) * 100 : 0
 
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0]
@@ -252,7 +278,7 @@ export function PlayerBar() {
   return (
     <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-50 px-2 md:bottom-0 md:px-0">
       <div
-        className="group relative overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl shadow-black/70 backdrop-blur-xl transition-shadow duration-300 md:rounded-none md:border-x-0 md:border-b-0 md:hover:shadow-[0_-12px_44px_rgba(52,84,161,0.28)]"
+        className="group relative overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl shadow-black/70 transition-shadow duration-300 md:rounded-none md:border-x-0 md:border-b-0 md:hover:shadow-[0_-12px_44px_rgba(52,84,161,0.28)]"
         style={{
           transform: drag.x || drag.y ? `translate(${drag.x}px, ${drag.y}px)` : undefined,
           transition: drag.x || drag.y ? 'none' : 'transform 0.28s cubic-bezier(0.22,1,0.36,1)',
@@ -285,7 +311,7 @@ export function PlayerBar() {
         >
           Prev
         </span>
-        <div className="absolute left-0 top-0 h-[3px] bg-cobalt-bright md:hidden" style={{ width: `${pct}%` }} />
+        <MobileProgress />
         <div className="mx-auto flex max-w-[1600px] items-center gap-1.5 px-2.5 py-2.5 sm:gap-2 sm:px-3 md:gap-4 md:px-5 md:py-3">
           <button
             className="flex min-w-0 flex-1 items-center gap-3 text-left md:max-w-[320px]"
