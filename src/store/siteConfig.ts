@@ -12,6 +12,9 @@ import { useAuth } from './auth'
  *   config/downloadForAll  true = download button for every listener
  *                          (default false = admin only, as before)
  *   config/adsEnabled      true = advertisement slots are shown
+ *   config/adsPopunder / adsInPagePush / adsVignette /
+ *   adsPushNotifications / adsAdBreak
+ *                          per-format ad toggles (default true)
  *   config/dailyOneAd      true (with adsEnabled) = one ad on first
  *                          open of the day, then ad-free all day
  *   config/adsensePublisherId / adsenseSlotId
@@ -31,6 +34,13 @@ export interface SiteConfig {
   siteEnabled: boolean
   downloadForAll: boolean
   adsEnabled: boolean
+  /** Monetag ad formats (each default ON; master adsEnabled still gates all) */
+  adsPopunder: boolean
+  adsInPagePush: boolean
+  adsVignette: boolean
+  adsPushNotifications: boolean
+  /** Spotify-style ad break on/off (frequency below still applies) */
+  adsAdBreak: boolean
   dailyOneAd: boolean
   /** Spotify-style ad break after every N finished songs (0 = off) */
   adBreakEverySongs: number
@@ -44,6 +54,11 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   siteEnabled: true,
   downloadForAll: false,
   adsEnabled: false,
+  adsPopunder: true,
+  adsInPagePush: true,
+  adsVignette: true,
+  adsPushNotifications: true,
+  adsAdBreak: true,
   dailyOneAd: false,
   adBreakEverySongs: 3,
   adSkipAfterSec: 5,
@@ -74,6 +89,11 @@ function sanitise(raw: unknown): SiteConfig {
     siteEnabled: bool(c.siteEnabled, DEFAULT_SITE_CONFIG.siteEnabled),
     downloadForAll: bool(c.downloadForAll, DEFAULT_SITE_CONFIG.downloadForAll),
     adsEnabled: bool(c.adsEnabled, DEFAULT_SITE_CONFIG.adsEnabled),
+    adsPopunder: bool(c.adsPopunder, DEFAULT_SITE_CONFIG.adsPopunder),
+    adsInPagePush: bool(c.adsInPagePush, DEFAULT_SITE_CONFIG.adsInPagePush),
+    adsVignette: bool(c.adsVignette, DEFAULT_SITE_CONFIG.adsVignette),
+    adsPushNotifications: bool(c.adsPushNotifications, DEFAULT_SITE_CONFIG.adsPushNotifications),
+    adsAdBreak: bool(c.adsAdBreak, DEFAULT_SITE_CONFIG.adsAdBreak),
     dailyOneAd: bool(c.dailyOneAd, DEFAULT_SITE_CONFIG.dailyOneAd),
     adBreakEverySongs: num(c.adBreakEverySongs, DEFAULT_SITE_CONFIG.adBreakEverySongs, 0, 20),
     adSkipAfterSec: num(c.adSkipAfterSec, DEFAULT_SITE_CONFIG.adSkipAfterSec, 0, 30),
@@ -146,6 +166,11 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
       siteEnabled: get().siteEnabled,
       downloadForAll: get().downloadForAll,
       adsEnabled: get().adsEnabled,
+      adsPopunder: get().adsPopunder,
+      adsInPagePush: get().adsInPagePush,
+      adsVignette: get().adsVignette,
+      adsPushNotifications: get().adsPushNotifications,
+      adsAdBreak: get().adsAdBreak,
       dailyOneAd: get().dailyOneAd,
       adBreakEverySongs: get().adBreakEverySongs,
       adSkipAfterSec: get().adSkipAfterSec,

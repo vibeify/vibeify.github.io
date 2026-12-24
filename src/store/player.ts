@@ -358,7 +358,7 @@ export const usePlayer = create<PlayerState>()(
           const cfg = useSiteConfig.getState()
           const auth = useAuth.getState()
           if (
-            cfg.adsEnabled && !cfg.dailyOneAd && !auth.loading &&
+            cfg.adsEnabled && cfg.adsAdBreak && !cfg.dailyOneAd && !auth.loading &&
             !isAdminUser(auth.user)
           ) {
             set({ playing: false })
