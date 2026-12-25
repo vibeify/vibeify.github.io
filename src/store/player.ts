@@ -16,7 +16,7 @@ import { useAuth } from './auth'
 import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { getOfflineUrl, useOffline } from '../services/offline'
-import { cleanTitle, creditLine, hiResArtwork, leadArtist, sanitizeTrack, sanitizeTracks } from '../utils/format'
+import { cleanTitle, creditLine, dedupe, hiResArtwork, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 
 interface PlayerState {
@@ -159,8 +159,8 @@ function plannedNextIndex(): number {
     if (plannedForId === current?.id && plannedShuffleIndex >= 0 && plannedShuffleIndex !== index && queue[plannedShuffleIndex]) {
       return plannedShuffleIndex
     }
-    const recentIds = new Set(history.slice(-Math.min(10, queue.length - 1)).map((t) => t.id))
-    const pool = queue.map((_, i) => i).filter((i) => i !== index && !recentIds.has(queue[i].id))
+    const recentIds = new Set(history.slice(-Math.min(10, queue.length - 1)).map((t) => songKey(t)))
+    const pool = queue.map((_, i) => i).filter((i) => i !== index && !recentIds.has(songKey(queue[i])))
     const choices = pool.length ? pool : queue.map((_, i) => i).filter((i) => i !== index)
     plannedShuffleIndex = choices[Math.floor(Math.random() * choices.length)]
     plannedForId = current?.id ?? ''
@@ -439,12 +439,15 @@ export const usePlayer = create<PlayerState>()(
       history: [],
 
       playQueue: async (tracks, startIndex = 0, shuffle = false) => {
-        const clean = sanitizeTracks(tracks)
-        if (!clean.length) return
+        const sanitized = sanitizeTracks(tracks)
+        if (!sanitized.length) return
         sessionSeq += 1 // manual play cancels any pending radio/DJ start
-        const start = Number.isInteger(startIndex)
-          ? Math.min(clean.length - 1, Math.max(0, startIndex))
+        const rawStart = Number.isInteger(startIndex)
+          ? Math.min(sanitized.length - 1, Math.max(0, startIndex))
           : 0
+        // Queue never holds the same song twice (variants included).
+        const clean = dedupe(sanitized)
+        const start = Math.max(0, clean.findIndex((t) => sameSong(t, sanitized[rawStart])))
         const queue = shuffle
           ? [clean[start], ...clean.filter((_, i) => i !== start).sort(() => Math.random() - 0.5)]
           : clean
@@ -457,9 +460,10 @@ export const usePlayer = create<PlayerState>()(
         const cleanTrack = sanitizeTrack(track)
         if (!cleanTrack) return
         sessionSeq += 1 // manual play cancels any pending radio/DJ start
-        const cleanQueue = sanitizeTracks(queue)
+        const cleanQueue = dedupe(sanitizeTracks(queue))
         const q = cleanQueue.length ? cleanQueue : [cleanTrack]
-        const index = Math.max(0, q.findIndex((t) => t.id === cleanTrack.id))
+        let index = q.findIndex((t) => sameSong(t, cleanTrack))
+        if (index < 0) { q.unshift(cleanTrack); index = 0 }
         set({ queue: q, index, history: [], sessionLabel: null })
         await loadAndPlay(q[index])
       },
@@ -533,7 +537,9 @@ export const usePlayer = create<PlayerState>()(
             autoplayFetching = true
             set({ buffering: true })
             try {
-              const more = await similarTracks(current, queue, 15)
+              const heard = [...queue, ...history]
+              const more = dedupe(await similarTracks(current, queue, 15))
+                .filter((t) => !heard.some((h) => sameSong(h, t)))
               if (more.length) {
                 const extended = [...get().queue, ...more]
                 set({ queue: extended, index: extended.length - more.length, history: [...get().history.slice(-30), current] })
@@ -630,6 +636,10 @@ export const usePlayer = create<PlayerState>()(
       addToQueue: (t) => {
         const clean = sanitizeTrack(t)
         if (!clean) return
+        if (get().queue.some((q) => sameSong(q, clean))) {
+          useUi.getState().toast('Already in queue')
+          return
+        }
         set((s) => ({
           queue: [...s.queue, clean],
           index: s.index < 0 ? 0 : s.index,
@@ -641,6 +651,10 @@ export const usePlayer = create<PlayerState>()(
       playNext: (t) => {
         const clean = sanitizeTrack(t)
         if (!clean) return
+        if (get().queue.some((q, i) => i !== get().index && sameSong(q, clean))) {
+          useUi.getState().toast('Already in queue')
+          return
+        }
         set((s) => {
           const queue = [...s.queue]
           queue.splice(Math.max(0, s.index + 1), 0, clean)
@@ -703,7 +717,7 @@ export const usePlayer = create<PlayerState>()(
         const seq = ++sessionSeq
         useUi.getState().toast(`Starting ${leadArtist(seed)} radio…`)
         try {
-          const queue = await radioFromTrack(seed)
+          const queue = dedupe(await radioFromTrack(seed))
           if (seq !== sessionSeq) return // superseded while fetching
           if (queue.length < 2) throw new Error('empty')
           set({ queue, index: 0, history: [], sessionLabel: `Radio · ${cleanTitle(seed.title)}` })
@@ -717,7 +731,7 @@ export const usePlayer = create<PlayerState>()(
         const seq = ++sessionSeq
         useUi.getState().toast(`Starting ${name} radio…`)
         try {
-          const queue = await radioFromArtist(name)
+          const queue = dedupe(await radioFromArtist(name))
           if (seq !== sessionSeq) return // superseded while fetching
           if (!queue.length) throw new Error('empty')
           set({ queue, index: 0, history: [], sessionLabel: `Radio · ${name}` })
@@ -733,8 +747,8 @@ export const usePlayer = create<PlayerState>()(
         try {
           const mix = await buildAiDjMix(mood)
           if (seq !== sessionSeq) return // superseded while building
-          set({ queue: mix.tracks, index: 0, history: [], sessionLabel: `AI DJ · ${mix.mood.label}` })
-          await loadAndPlay(mix.tracks[0])
+          set({ queue: dedupe(mix.tracks), index: 0, history: [], sessionLabel: `AI DJ · ${mix.mood.label}` })
+          await loadAndPlay(dedupe(mix.tracks)[0])
           if (seq === sessionSeq) useUi.getState().toast(mix.note)
         } catch (err) {
           if (seq === sessionSeq)
@@ -811,13 +825,12 @@ export const usePlayer = create<PlayerState>()(
       }) as PlayerState,
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<PlayerState>
-        const queue = sanitizeTracks(p.queue)
-        const index =
-          Number.isInteger(p.index) && (p.index as number) >= 0 && (p.index as number) < queue.length
-            ? (p.index as number)
-            : queue.length
-              ? 0
-              : -1
+        const rawQueue = sanitizeTracks(p.queue)
+        const queue = dedupe(rawQueue)
+        const saved = Number.isInteger(p.index) ? rawQueue[p.index as number] : undefined
+        const index = saved
+          ? Math.max(0, queue.findIndex((t) => sameSong(t, saved)))
+          : queue.length ? 0 : -1
         return {
           ...current,
           volume: Number.isFinite(p.volume) ? Math.min(1, Math.max(0, p.volume as number)) : current.volume,
