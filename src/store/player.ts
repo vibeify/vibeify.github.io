@@ -1085,6 +1085,38 @@ function progressLoop() {
 usePlayer.subscribe((s, prev) => {
   if (s.playing && !prev.playing && !progressRaf) progressRaf = requestAnimationFrame(progressLoop)
 })
+
+/**
+ * Smart Queue: instead of waiting for the queue to run dry, top it up
+ * with similar songs when two or fewer remain, so playback never stops
+ * and Up Next always shows what is coming. Radio/AI DJ/Party sessions
+ * drive their own queues and are left alone; repeat-all needs no help.
+ */
+let smartTopUpFor = ''
+usePlayer.subscribe((s, prev) => {
+  if (!s.current || s.current.id === prev.current?.id) return
+  const remaining = s.queue.length - 1 - s.index
+  if (
+    remaining > 2 || remaining < 0 || s.sessionLabel || s.repeat === 'all' ||
+    autoplayFetching || !useSettings.getState().autoplaySimilar
+  ) return
+  const stamp = `${s.current.id}:${s.queue.length}`
+  if (smartTopUpFor === stamp) return
+  smartTopUpFor = stamp
+  autoplayFetching = true
+  const seed = s.current
+  void similarTracks(seed, s.queue, 10)
+    .then((fetched) => {
+      const now = usePlayer.getState()
+      // Queue was replaced meanwhile — do not graft songs onto it.
+      if (now.sessionLabel || !now.queue.some((t) => t.id === seed.id)) return
+      const heard = [...now.queue, ...now.history]
+      const more = dedupe(fetched).filter((t) => !heard.some((h) => sameSong(h, t)))
+      if (more.length) usePlayer.setState({ queue: [...now.queue, ...more] })
+    })
+    .catch(() => { /* queue-end autoplay remains the fallback */ })
+    .finally(() => { autoplayFetching = false })
+})
 // Apply persisted speed now and whenever it changes in settings.
 engine.setRate(useSettings.getState().speed)
 useSettings.subscribe((s, prev) => {
