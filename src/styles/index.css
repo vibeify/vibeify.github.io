@@ -536,7 +536,7 @@ img, canvas, video { max-width: 100%; }
 }
 /* Blur is STATIC (painted once); only transform animates -> compositor-only,
    no per-frame full-screen repaint on phones. */
-.lyr-bg-drift { animation: lyr-bg-drift 34s ease-in-out infinite alternate; will-change: transform; filter: blur(64px) saturate(2.1) brightness(0.92) contrast(1.06); transform: translateZ(0); }
+.lyr-bg-drift { animation: lyr-bg-drift 34s ease-in-out infinite alternate; will-change: transform; filter: blur(90px) saturate(1.65) brightness(0.72) contrast(1.05); transform: translateZ(0); }
 .lyr-vignette {
   background:
     radial-gradient(90% 60% at 72% 22%, rgba(74,111,196,0.26), transparent 70%),
@@ -555,8 +555,8 @@ img, canvas, video { max-width: 100%; }
 .lyr-list {
   /* Wide fully-visible band: the active line (44% anchor) must never sit
      in the fade even while the spring is still settling. */
-  mask-image: linear-gradient(to bottom, transparent, black 7%, black 93%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, black 7%, black 93%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, black 11%, black 89%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 11%, black 89%, transparent);
   scroll-behavior: auto;
   contain: strict;
   container-type: size;
@@ -569,52 +569,28 @@ img, canvas, video { max-width: 100%; }
 .lyr-spacer-bottom { height: 40dvh; height: 58cqh; }
 .lyr-line {
   font-family: var(--font-sans);
-  font-size: clamp(24px, 7vw, 31px);
-  font-weight: 800;
-  /* 1.55 keeps Devanagari matras/conjuncts unclipped at big sizes */
-  line-height: 1.55;
-  letter-spacing: -0.022em;
+  font-size: clamp(27px, 7.4vw, 34px);
+  font-weight: 760;
+  line-height: 1.28;
+  letter-spacing: -0.032em;
   text-wrap: balance;
   overflow-wrap: break-word;
-  font-feature-settings: "kern" 1, "liga" 1, "ss01" 1;
+  font-feature-settings: "kern" 1, "liga" 1;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  border-radius: 18px;
+  border-radius: 14px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  /* Compositor-only: transform+opacity. Filter is set statically per
-     distance (near lines only) and never transitioned. Transform uses a
-     gentle spring overshoot so the incoming line settles, not slides. */
-  transition: opacity 0.55s cubic-bezier(0.22,1,0.36,1), transform 0.62s cubic-bezier(0.34,1.28,0.64,1);
+  transition: opacity 0.72s cubic-bezier(0.22,1,0.36,1), transform 0.72s cubic-bezier(0.22,1,0.36,1);
+  transform-origin: left center;
   contain: layout style;
 }
-@media (min-width: 768px) { .lyr-line { font-size: clamp(35px, 3.5vw, 44px); letter-spacing: -0.026em; } }
+@media (min-width: 768px) { .lyr-line { font-size: clamp(36px, 3.4vw, 46px); } }
 .lyr-line:focus-visible { outline: 2px solid rgba(143,176,236,0.75); outline-offset: 4px; }
 @media (hover: hover) {
   .lyr-line:not(.lyr-line-active):hover { filter: brightness(1.55) !important; }
 }
-.lyr-line-active {
-  position: relative;
-  isolation: isolate;
-  text-shadow: 0 0 18px rgba(219,231,255,0.34), 0 0 46px rgba(143,176,236,0.3), 0 4px 26px rgba(0,0,0,0.55);
-}
-/* Soft colour halo breathing behind the active line — opacity/transform
-   only, painted once, never touches layout or neighbouring lines. */
-.lyr-line-active::before {
-  content: "";
-  position: absolute;
-  inset: -0.35em -0.5em;
-  z-index: -1;
-  border-radius: 999px;
-  background: radial-gradient(62% 100% at 32% 50%, rgba(74,111,196,0.34), rgba(52,84,161,0.14) 55%, transparent 78%);
-  filter: blur(18px);
-  pointer-events: none;
-  animation: lyr-halo 3.2s ease-in-out infinite alternate;
-}
-@keyframes lyr-halo {
-  from { opacity: 0.55; transform: scale(0.97); }
-  to { opacity: 1; transform: scale(1.04); }
-}
+.lyr-line-active { position: relative; text-shadow: 0 2px 24px rgba(0,0,0,0.35); }
 /* Floating artwork: deep shadow, colour glow, floor reflection. */
 .lyr-artwork {
   box-shadow: 0 44px 90px -28px rgba(0,0,0,0.92), 0 18px 44px -18px rgba(52,84,161,0.55),
