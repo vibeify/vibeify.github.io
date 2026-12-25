@@ -71,7 +71,7 @@ interface LibraryState {
   removeFromPlaylist: (id: string, trackId: string) => void
   reorderPlaylist: (id: string, from: number, to: number) => void
   pushRecent: (t: Track) => void
-  removeRecent: (id) => set((s) => ({ recent: s.recent.filter((t) => t.id !== id), meta: { ...s.meta, recent: Date.now() } })),      clearRecent: () => void  removeRecent: (id: string) => void
+  removeRecent: (id: string) => void; clearRecent: () => void
   pushSearch: (q: string) => void
   removeSearch: (q: string) => void
   clearSearchHistory: () => void
