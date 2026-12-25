@@ -75,7 +75,7 @@ let loadSeq = 0
 // replace the queue; a slower earlier fetch must not overwrite a
 // newer radio/DJ (or a track the user started meanwhile).
 let sessionSeq = 0
-let sleepTimer: ReturnType<typeof setInterval> | null = null
+let sleepTimer: ReturnType<typeof setTimeout> | null = null
 let autoplayFetching = false
 
 let failureStreak = 0
@@ -826,13 +826,13 @@ export const usePlayer = create<PlayerState>()(
       setLyricsOpen: (v) => set({ lyricsOpen: v }),
       setQueueOpen: (v) => set({ queueOpen: v }),
       setSleepAtTrackEnd: (v) => {
-        if (sleepTimer) clearInterval(sleepTimer)
+        if (sleepTimer) clearTimeout(sleepTimer)
         engine.setVolume(get().volume)
         set({ sleepAtTrackEnd: v, sleepEndsAt: null, sleepStartedAt: null })
         useUi.getState().toast(v ? 'Sleep timer: end of track' : 'Sleep timer off')
       },
       setSleepTimer: (minutes) => {
-        if (sleepTimer) clearInterval(sleepTimer)
+        if (sleepTimer) clearTimeout(sleepTimer)
         engine.setVolume(get().volume)
         if (!minutes || !Number.isFinite(minutes) || minutes <= 0) {
           set({ sleepEndsAt: null, sleepStartedAt: null, sleepAtTrackEnd: false })
@@ -843,22 +843,34 @@ export const usePlayer = create<PlayerState>()(
         const ends = started + minutes * 60 * 1000
         set({ sleepEndsAt: ends, sleepStartedAt: started, sleepAtTrackEnd: false })
         useUi.getState().toast(`Sleep timer: ${minutes} min`)
-        sleepTimer = setInterval(() => {
+        // Sleep in one timeout until the fade window instead of
+        // ticking 4x/s for the whole timer; 250ms ticks only drive
+        // the final 8s fade. (Background-tab timer throttling can
+        // delay the wake, but remaining is recomputed from the wall
+        // clock, so the fade/end still land on time.)
+        const tick = () => {
           const remaining = ends - Date.now()
+          if (remaining > 8500) {
+            sleepTimer = setTimeout(tick, remaining - 8500)
+            return
+          }
           if (remaining <= 8000 && remaining > 0 && usePlayer.getState().playing) {
             // Gentle fade-out over the final seconds, never a hard cut.
             engine.setVolume(usePlayer.getState().volume * Math.max(0, remaining / 8000))
           }
           if (remaining <= 0) {
-            if (sleepTimer) clearInterval(sleepTimer)
+            sleepTimer = null
             cancelFade()
             transitioning = false
             engine.pauseAll()
             engine.setVolume(usePlayer.getState().volume)
             usePlayer.setState({ playing: false, sleepEndsAt: null, sleepStartedAt: null })
             useUi.getState().toast('Sleep timer ended')
+            return
           }
-        }, 250)
+          sleepTimer = setTimeout(tick, 250)
+        }
+        tick()
       },
     }),
     {
