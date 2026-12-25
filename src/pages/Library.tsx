@@ -1,5 +1,5 @@
-import { BarChart3, Clock3, Download, Heart, Play, Plus, Shuffle, Trash2, Trophy, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { BarChart3, Check, Clock3, Download, HardDriveDownload, Heart, Play, Plus, Shuffle, Sparkles, Trash2, Trophy, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
@@ -12,6 +12,15 @@ import { usePlayer } from '../store/player'
 import { exportAllPlaylists, parsePlaylistImport } from '../services/playlistIO'
 import { fmtListening, topArtists, topTracks, useStats, weeklyPlays } from '../store/stats'
 import { useUi } from '../store/ui'
+import { WrappedModal } from '../components/common/Wrapped'
+import {
+  clearAllOffline, fmtMB, getOfflineArtworkUrl, reconcileOffline, removeOffline, useOffline,
+} from '../services/offline'
+import { useAuth } from '../store/auth'
+import { isAdminUser } from '../services/admin'
+import { useSiteConfig } from '../store/siteConfig'
+import { cleanTitle, creditLine } from '../utils/format'
+import type { Track } from '../types'
 
 function StatsSection() {
   const stats = useStats()
@@ -141,6 +150,117 @@ function StatsSection() {
   )
 }
 
+
+function DownloadedSection() {
+  const items = useOffline((st) => st.items)
+  const player = usePlayer()
+  const isAdmin = useAuth((st) => isAdminUser(st.user))
+  const downloadForAll = useSiteConfig((st) => st.downloadForAll)
+  const [artUrls, setArtUrls] = useState<Record<string, string>>({})
+  const list = Object.values(items).sort((a, b) => b.savedAt - a.savedAt)
+  const tracks: Track[] = list.map((i) => i.track)
+  const totalSize = list.reduce((sum, i) => sum + i.size, 0)
+
+  useEffect(() => { void reconcileOffline() }, [])
+  useEffect(() => {
+    let alive = true
+    const urls: string[] = []
+    void Promise.all(
+      list.map(async (i) => {
+        const url = await getOfflineArtworkUrl(i.track.id)
+        if (url) urls.push(url)
+        return [i.track.id, url] as const
+      }),
+    ).then((pairs) => {
+      if (!alive) return
+      setArtUrls(Object.fromEntries(pairs.filter(([, u]) => u) as [string, string][]))
+    })
+    return () => { alive = false; urls.forEach((u) => URL.revokeObjectURL(u)) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list.length])
+
+  if (!isAdmin && !downloadForAll && !list.length) return null
+  return (
+    <Section eyebrow="Offline" title="Downloaded">
+      {list.length ? (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2.5 px-5 sm:gap-3 md:px-8">
+            <button
+              className="btn-primary flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold sm:flex-none sm:px-6"
+              onClick={() => void player.playQueue(tracks)}
+            >
+              <Play size={17} className="fill-current" /> Play downloaded
+            </button>
+            <button
+              className="btn-glass flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold text-cream transition hover:border-cobalt-bright sm:flex-none sm:px-6"
+              onClick={() => void player.playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
+            >
+              <Shuffle size={16} /> Shuffle
+            </button>
+            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-fog">
+              <Check size={15} className="text-cobalt-bright" />
+              {list.length} {list.length === 1 ? 'song' : 'songs'} · {fmtMB(totalSize)} on this device
+            </span>
+            <button
+              className="flex min-h-[44px] items-center gap-2 text-[13px] font-semibold text-fog transition hover:text-cream"
+              onClick={() => void clearAllOffline()}
+            >
+              <Trash2 size={15} /> Remove all
+            </button>
+          </div>
+          <div className="px-2 md:px-5">
+            {list.map((item, i) => (
+              <div key={item.track.id} className="group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition hover:bg-white/[0.04] sm:gap-3 sm:px-3">
+                <button
+                  onClick={() => void player.playQueue(tracks, i)}
+                  className="relative h-12 w-12 flex-none overflow-hidden rounded-lg bg-panel"
+                  aria-label={`Play ${cleanTitle(item.track.title)} offline`}
+                >
+                  {artUrls[item.track.id] || item.track.artwork ? (
+                    <img src={artUrls[item.track.id] || item.track.artwork} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <span aria-hidden="true" className="grid h-full place-items-center font-display text-lg text-fog">V</span>
+                  )}
+                  <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+                    <Play size={17} className="fill-current text-cream" />
+                  </span>
+                </button>
+                <div className="min-w-0 flex-1">
+                  <button
+                    onClick={() => void player.playQueue(tracks, i)}
+                    className="block w-full truncate py-0.5 text-left text-[14px] font-semibold text-cream"
+                  >
+                    {cleanTitle(item.track.title)}
+                  </button>
+                  <p className="truncate py-0.5 text-[13px] text-fog">
+                    {creditLine(item.track)} · {fmtMB(item.size)}
+                  </p>
+                </div>
+                <span className="hidden items-center gap-1 rounded-full border border-cobalt/40 bg-cobalt/[0.14] px-2.5 py-1 text-[11px] font-bold text-[#8fb0e8] sm:flex">
+                  <HardDriveDownload size={12} /> Offline
+                </span>
+                <button
+                  className="icon-btn h-11 w-11 flex-none"
+                  aria-label={`Remove ${cleanTitle(item.track.title)} offline download`}
+                  title="Remove offline download"
+                  onClick={() => void removeOffline(item.track.id)}
+                >
+                  <Trash2 size={17} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          title="No offline downloads yet"
+          hint="Save any song offline from its menu or the player — it will play here with no network."
+        />
+      )}
+    </Section>
+  )
+}
+
 export default function Library() {
   const library = useLibrary()
   const player = usePlayer()
@@ -148,6 +268,8 @@ export default function Library() {
   const toast = useUi((s) => s.toast)
   const importRef = useRef<HTMLInputElement>(null)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [wrappedOpen, setWrappedOpen] = useState(false)
+  const totalPlays = useStats((st) => st.totalPlays)
   const onImport = async (file: File | undefined) => {
     if (!file) return
     if (file.size > 5 * 1024 * 1024) {
@@ -209,6 +331,28 @@ export default function Library() {
       </div>
 
       <StatsSection />
+
+      {totalPlays > 0 && (
+        <div className="px-5 md:px-8">
+          <button
+            onClick={() => setWrappedOpen(true)}
+            className="group relative flex min-h-[76px] w-full items-center gap-4 overflow-hidden rounded-3xl border border-cobalt/40 bg-[linear-gradient(120deg,#26355c,#20211f_72%)] px-5 py-4 text-left transition hover:border-cobalt-bright active:scale-[0.99]"
+          >
+            <span aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-cobalt-bright/30 blur-[70px]" />
+            <span className="relative grid h-12 w-12 flex-none place-items-center rounded-2xl bg-cobalt text-cream shadow-lg shadow-cobalt/40">
+              <Sparkles size={22} />
+            </span>
+            <span className="relative min-w-0 flex-1">
+              <span className="block text-[16px] font-extrabold tracking-[-0.01em] text-cream">Your VIBEIFY Wrapped</span>
+              <span className="block truncate text-[13px] text-fog">Your minutes, top artist and top songs — ready to share.</span>
+            </span>
+            <span className="relative flex-none rounded-full bg-cream px-4 py-2 text-[13px] font-bold text-ink transition group-hover:scale-105">Open</span>
+          </button>
+        </div>
+      )}
+      <WrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+
+      <DownloadedSection />
 
       <Section eyebrow="Playlists" title="My Playlists">
         {library.playlists.length ? (
