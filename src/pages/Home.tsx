@@ -530,8 +530,22 @@ export default function Home() {
     const continueRow = take(recent, 12)
     const trendingRow = take(trendingTracks)
     const newRow = take(preferFullLength(newReleases.tracks))
+    // Album covers join the same artwork claim as song cards: an album
+    // whose poster already appears above (e.g. a generic compilation
+    // cover shared with a New Releases card) swaps to another of its
+    // own tracks' covers, and is skipped if it has no unique cover —
+    // never the same artwork under two different titles on screen.
     const albums = deriveAlbums([...newReleases.tracks, ...trendingTracks])
       .filter((a) => !claimed.some((t) => sameSong(t, { title: a.title, artist: a.artist })))
+      .flatMap((a) => {
+        const covers = [...new Set(
+          a.tracks.flatMap((t) => [t.albumArtwork, t.artwork]).filter(Boolean) as string[],
+        )]
+        const cover = covers.find((c) => !claimedArtwork.has(c))
+        if (!cover) return []
+        claimedArtwork.add(cover)
+        return [{ ...a, artwork: cover }]
+      })
       .slice(0, 12)
     const punjabiRow = take(preferFullLength(punjabi.tracks))
     const romanticRow = take(preferFullLength(romantic.tracks))
