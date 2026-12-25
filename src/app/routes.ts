@@ -10,7 +10,9 @@ export const routeLoaders = {
   Library: () => import('../pages/Library'),
   PlaylistPage: () => import('../pages/Playlist'),
   TrackPage: () => import('../pages/Track'),
-  AdminPage: () => import('../pages/Admin'), PartyPage: () => import('../pages/Party'),
+  PartyPage: () => import('../pages/Party'),
+  FeaturesPage: () => import('../pages/Features'),
+  AdminPage: () => import('../pages/Admin'),
   NotFound: () => import('../pages/NotFound'),
 }
 
@@ -19,7 +21,9 @@ const byPath: Record<string, () => Promise<unknown>> = {
   '/explore': routeLoaders.Explore,
   '/search': routeLoaders.SearchPage,
   '/vibe': routeLoaders.Vibe,
-  '/library': routeLoaders.Library, '/party': routeLoaders.PartyPage,
+  '/library': routeLoaders.Library,
+  '/party': routeLoaders.PartyPage,
+  '/features': routeLoaders.FeaturesPage,
 }
 
 /** Preload a route chunk on nav hover/focus so the click feels instant. */
