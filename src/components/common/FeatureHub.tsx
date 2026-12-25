@@ -7,7 +7,6 @@ import { useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
-import { Section } from './ui'
 
 function useSleepRemaining() {
   const sleepEndsAt = usePlayer((s) => s.sleepEndsAt)
@@ -27,8 +26,9 @@ function useSleepRemaining() {
 }
 
 /**
- * Premium feature hub on Home: AI DJ mood mixes, Party Mode live
- * queue, Sleep timer and Song Radio — one glance, one tap each.
+ * Premium feature hub (Features page, reached from the menu):
+ * AI DJ mood mixes, Party Mode live queue, Sleep timer and
+ * Song Radio — one glance, one tap each.
  */
 export function FeatureHub() {
   const navigate = useNavigate()
@@ -75,14 +75,9 @@ export function FeatureHub() {
   }
 
   return (
-    <Section
-      eyebrow="New on VIBEIFY"
-      title="AI DJ, Party & More"
-      subtitle="A mood mix built for you, a live queue for friends, sleep timer and song radio"
-    >
-      <div className="grid gap-3.5 px-5 md:grid-cols-2 md:gap-4 md:px-8">
+      <div className="grid gap-3.5 md:grid-cols-2 md:gap-4">
         {/* AI DJ */}
-        <div className="relative overflow-hidden rounded-[24px] border border-cobalt/40 bg-gradient-to-br from-cobalt/[0.28] via-panel to-panel p-5 shadow-2xl shadow-black/40 sm:p-6">
+        <div id="feature-ai-dj" className="relative scroll-mt-24 overflow-hidden rounded-[24px] border border-cobalt/40 bg-gradient-to-br from-cobalt/[0.28] via-panel to-panel p-5 shadow-2xl shadow-black/40 sm:p-6">
           <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-cobalt-bright/25 blur-[70px]" />
           <div className="relative">
             <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-cobalt-bright">
@@ -117,7 +112,7 @@ export function FeatureHub() {
         </div>
 
         {/* Party Mode */}
-        <div className="relative overflow-hidden rounded-[24px] border border-line bg-gradient-to-br from-[#54401f]/60 via-panel to-panel p-5 shadow-2xl shadow-black/40 sm:p-6">
+        <div id="feature-party" className="relative scroll-mt-24 overflow-hidden rounded-[24px] border border-line bg-gradient-to-br from-[#54401f]/60 via-panel to-panel p-5 shadow-2xl shadow-black/40 sm:p-6">
           <div aria-hidden className="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full bg-amber-400/15 blur-[70px]" />
           <div className="relative">
             <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-amber-300">
@@ -172,7 +167,7 @@ export function FeatureHub() {
         </div>
 
         {/* Sleep timer */}
-        <div className="rounded-[24px] border border-line bg-panel p-5 sm:p-6">
+        <div id="feature-sleep" className="scroll-mt-24 rounded-[24px] border border-line bg-panel p-5 sm:p-6">
           <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-cobalt-bright">
             <Moon size={14} /> Sleep Timer
           </p>
@@ -209,7 +204,7 @@ export function FeatureHub() {
         </div>
 
         {/* Song Radio */}
-        <div className="rounded-[24px] border border-line bg-panel p-5 sm:p-6">
+        <div id="feature-radio" className="scroll-mt-24 rounded-[24px] border border-line bg-panel p-5 sm:p-6">
           <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-cobalt-bright">
             <Radio size={14} /> Song Radio
           </p>
@@ -229,6 +224,5 @@ export function FeatureHub() {
           </button>
         </div>
       </div>
-    </Section>
   )
 }
