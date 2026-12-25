@@ -11,28 +11,48 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+  npm_config_prefer_offline: 'true'
+  NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+          cache-dependency-path: package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            node_modules/.vite
+            ~/.cache
+          key: ${{ runner.os }}-vite-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'index.html', 'vite.config.*') }}
+          restore-keys: |
+            ${{ runner.os }}-vite-${{ hashFiles('package-lock.json') }}-
+            ${{ runner.os }}-vite-
+      - run: npm ci --prefer-offline --no-audit --fund=false
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
