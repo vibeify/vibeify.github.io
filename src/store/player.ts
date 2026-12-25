@@ -70,6 +70,10 @@ interface PlayerState {
 }
 
 let loadSeq = 0
+// Radio / AI DJ sequence guard: only the latest session start may
+// replace the queue; a slower earlier fetch must not overwrite a
+// newer radio/DJ (or a track the user started meanwhile).
+let sessionSeq = 0
 let sleepTimer: ReturnType<typeof setInterval> | null = null
 let autoplayFetching = false
 
@@ -437,6 +441,7 @@ export const usePlayer = create<PlayerState>()(
       playQueue: async (tracks, startIndex = 0, shuffle = false) => {
         const clean = sanitizeTracks(tracks)
         if (!clean.length) return
+        sessionSeq += 1 // manual play cancels any pending radio/DJ start
         const start = Number.isInteger(startIndex)
           ? Math.min(clean.length - 1, Math.max(0, startIndex))
           : 0
@@ -451,6 +456,7 @@ export const usePlayer = create<PlayerState>()(
       playTrack: async (track, queue) => {
         const cleanTrack = sanitizeTrack(track)
         if (!cleanTrack) return
+        sessionSeq += 1 // manual play cancels any pending radio/DJ start
         const cleanQueue = sanitizeTracks(queue)
         const q = cleanQueue.length ? cleanQueue : [cleanTrack]
         const index = Math.max(0, q.findIndex((t) => t.id === cleanTrack.id))
@@ -694,38 +700,45 @@ export const usePlayer = create<PlayerState>()(
         useUi.getState().toast(rate === 1 ? 'Speed: Normal' : `Speed: ${rate}×`)
       },
       startRadio: async (seed) => {
+        const seq = ++sessionSeq
         useUi.getState().toast(`Starting ${leadArtist(seed)} radio…`)
         try {
           const queue = await radioFromTrack(seed)
+          if (seq !== sessionSeq) return // superseded while fetching
           if (queue.length < 2) throw new Error('empty')
           set({ queue, index: 0, history: [], sessionLabel: `Radio · ${cleanTitle(seed.title)}` })
           await loadAndPlay(queue[0])
-          useUi.getState().toast(`Radio · ${cleanTitle(seed.title)}`)
+          if (seq === sessionSeq) useUi.getState().toast(`Radio · ${cleanTitle(seed.title)}`)
         } catch {
-          useUi.getState().toast('Could not start radio. Try again.')
+          if (seq === sessionSeq) useUi.getState().toast('Could not start radio. Try again.')
         }
       },
       startArtistRadio: async (name) => {
+        const seq = ++sessionSeq
         useUi.getState().toast(`Starting ${name} radio…`)
         try {
           const queue = await radioFromArtist(name)
+          if (seq !== sessionSeq) return // superseded while fetching
           if (!queue.length) throw new Error('empty')
           set({ queue, index: 0, history: [], sessionLabel: `Radio · ${name}` })
           await loadAndPlay(queue[0])
-          useUi.getState().toast(`Radio · ${name}`)
+          if (seq === sessionSeq) useUi.getState().toast(`Radio · ${name}`)
         } catch {
-          useUi.getState().toast('Could not start radio. Try again.')
+          if (seq === sessionSeq) useUi.getState().toast('Could not start radio. Try again.')
         }
       },
       startAiDj: async (mood) => {
+        const seq = ++sessionSeq
         useUi.getState().toast('AI DJ is building your set…')
         try {
           const mix = await buildAiDjMix(mood)
+          if (seq !== sessionSeq) return // superseded while building
           set({ queue: mix.tracks, index: 0, history: [], sessionLabel: `AI DJ · ${mix.mood.label}` })
           await loadAndPlay(mix.tracks[0])
-          useUi.getState().toast(mix.note)
+          if (seq === sessionSeq) useUi.getState().toast(mix.note)
         } catch (err) {
-          useUi.getState().toast(err instanceof Error ? err.message : 'AI DJ could not start. Try again.')
+          if (seq === sessionSeq)
+            useUi.getState().toast(err instanceof Error ? err.message : 'AI DJ could not start. Try again.')
         }
       },
       clearQueue: () => {
@@ -951,14 +964,35 @@ useSettings.subscribe((s, prev) => {
  */
 async function reloadAtQuality(): Promise<void> {
   const { current, playing } = usePlayer.getState()
-  if (!current || !engine.audio.src || loadInFlight) return
+  // The standby preload was fetched at the old quality: invalidate it
+  // and re-preload at the new one (unless it is mid-crossfade, in
+  // which case the fade's completion preloads at the new quality).
+  if (!transitioning) {
+    preloadedId = ''
+    engine.standby.pause()
+    const staleBlob = deckObjectUrls.get(engine.standby)
+    if (staleBlob) {
+      URL.revokeObjectURL(staleBlob)
+      deckObjectUrls.delete(engine.standby)
+    }
+    engine.standby.removeAttribute('src')
+    engine.standby.load()
+  }
+  // Playing a saved offline copy: quality does not apply to the blob,
+  // and swapping it for a network stream would break offline playback.
+  // Leave it untouched; only the standby re-preload above applies.
+  const onOfflineBlob =
+    deckObjectUrls.has(engine.audio) || engine.audio.src.startsWith('blob:')
+  if (!current || !engine.audio.src || loadInFlight || onOfflineBlob) {
+    preloadNext()
+    return
+  }
   const seq = ++loadSeq
   const pos = engine.audio.currentTime
   const wasPlaying = playing && !engine.audio.paused
   cancelFade()
   transitioning = false
-  engine.standby.pause()
-  preloadedId = ''
+  engine.standby.pause() // stop any outgoing crossfade deck
   loadInFlight = true
   usePlayer.setState({ buffering: true })
   try {
@@ -975,6 +1009,7 @@ async function reloadAtQuality(): Promise<void> {
     if (seq !== loadSeq) return
     loadInFlight = false
     usePlayer.setState({ buffering: false, playing: wasPlaying, progress: pos, resumeAt: pos })
+    preloadNext() // standby was invalidated above; refill at new quality
   } catch {
     if (seq !== loadSeq) return
     loadInFlight = false
