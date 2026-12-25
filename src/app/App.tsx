@@ -73,7 +73,7 @@ export default function App() {
             <Route path="library" element={<Library />} />
             <Route path="playlist/:id" element={<PlaylistPage />} />
             <Route path="track/:id" element={<TrackPage />} />
-            <Route path="party" element={<PartyPage />} /><Route path="admin" element={<AdminPage />} />
+            <Route path="party/:code?" element={<PartyPage />} /><Route path="admin" element={<AdminPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
