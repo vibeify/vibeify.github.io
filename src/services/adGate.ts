@@ -7,6 +7,8 @@
 type Handler = () => Promise<boolean>
 let handler: Handler | null = null
 let songsSinceAd = 0
+let overlayOpen = false
+export function isAdOverlayOpen(): boolean { return overlayOpen }
 
 export function registerAdBreakHandler(h: Handler | null) {
   handler = h
@@ -19,7 +21,8 @@ export async function maybeAdBreak(everySongs: number): Promise<boolean> {
   if (songsSinceAd < everySongs) return false
   songsSinceAd = 0
   try {
-    return await handler()
+    overlayOpen = true
+    try { return await handler() } finally { overlayOpen = false }
   } catch {
     return false
   }
