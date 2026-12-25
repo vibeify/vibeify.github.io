@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Mic2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { Mic2, Minus, Plus, RotateCcw, Share2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../../services/audio/engine'
 import { getLyrics, peekLyrics, type LyricLine, type Lyrics } from '../../services/lyrics'
@@ -8,6 +8,8 @@ import { useSettings } from '../../store/settings'
 import type { Track } from '../../types'
 import { FlashWord } from './lyricsFlash'
 import { cleanTitle } from '../../utils/format'
+import { shareLyricsCard } from '../../utils/share'
+import { useUi } from '../../store/ui'
 
 /**
  * Lyrics for the current track (LRCLIB), Apple-Music smooth:
@@ -71,9 +73,15 @@ function buildWordTimings(lines: LyricLine[]): WordTiming[][] {
     const natural = Math.max(2.4, words.length * pace)
     // Sweep covers ~90% of the line span (last word then holds); only a
     // truly long instrumental gap caps it so words don't crawl forever.
-    const span = Math.max(
-      0.6,
-      gap > natural * 1.9 ? natural * 1.15 : Math.min(gap - 0.12, Math.max(natural, gap * 0.9)),
+    // Hard cap at the next line: the flash must never run past this
+    // line into the next one (short/duplicate-timestamp gaps included).
+    const cap = next != null ? Math.max(0.15, gap - 0.08) : Infinity
+    const span = Math.min(
+      cap,
+      Math.max(
+        Math.min(0.6, cap),
+        gap > natural * 1.9 ? natural * 1.15 : Math.min(gap - 0.12, Math.max(natural, gap * 0.9)),
+      ),
     )
     // Syllable weight: vowel clusters + Devanagari matras approximate how
     // long a word is held. Last word sustains, first gets attack time.
@@ -227,8 +235,11 @@ export function LyricsPanel({ track }: { track: Track }) {
   const [fetched, setFetched] = useState<{ id: string; lyrics: Lyrics | null } | null>(null)
   // Prefetched lyrics render instantly (derived); fetched state is tagged
   // by track id so a track change never shows the previous song's lyrics.
+  // NB: peekLyrics null = known miss. `??` would treat it as "not
+  // loaded" and spin on "Finding lyrics" forever for prefetched misses.
+  const peeked = peekLyrics(track)
   const lyrics: Lyrics | null | undefined =
-    peekLyrics(track) ?? (fetched?.id === track.id ? fetched.lyrics : undefined)
+    peeked !== undefined ? peeked : fetched?.id === track.id ? fetched.lyrics : undefined
   const [activeIndex, setActiveIndex] = useState(-1)
   const [activeWord, setActiveWord] = useState(-1)
   const [inGap, setInGap] = useState(false)
@@ -288,23 +299,34 @@ export function LyricsPanel({ track }: { track: Track }) {
   // (content-visibility) row heights above, so as rows rendered at their
   // real (often taller, wrapped) height the active/flash line drifted
   // below the visible area while auto-scroll kept "working".
-  const targetForLine = useCallback((index: number): number | null => {
+  // Cached measure: the rAF spring + drift check used to call
+  // getBoundingClientRect twice per frame (forced layout at 60fps).
+  // The target is scroll-invariant, so reuse it for ~500ms; explicit
+  // scrolls pass force=true for an exact fresh measure.
+  const targetCacheRef = useRef<{ index: number; target: number; at: number } | null>(null)
+  const targetForLine = useCallback((index: number, force = false): number | null => {
+    const cached = targetCacheRef.current
+    if (!force && cached && cached.index === index && performance.now() - cached.at < 500) {
+      return cached.target
+    }
     const box = listRef.current
     const line = lineRefs.current[index]
     if (!box || !line) return null
     const boxRect = box.getBoundingClientRect()
     const lineRect = line.getBoundingClientRect()
     const max = Math.max(0, box.scrollHeight - box.clientHeight)
-    return Math.min(
+    const target = Math.min(
       max,
       Math.max(0, box.scrollTop + (lineRect.top - boxRect.top) + lineRect.height / 2 - box.clientHeight * ANCHOR),
     )
+    targetCacheRef.current = { index, target, at: performance.now() }
+    return target
   }, [])
 
   const scrollToLine = useCallback(
     (index: number, instant = false) => {
       const box = listRef.current
-      const target = targetForLine(index)
+      const target = targetForLine(index, true)
       if (!box || target == null) return
       if (instant || reducedMotion()) {
         cancelScrollAnim()
@@ -313,7 +335,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         // Second pass next frame: activating a line re-renders it as word
         // spans, which can change its height/wrapping after this measure.
         requestAnimationFrame(() => {
-          const again = targetForLine(index)
+          const again = targetForLine(index, true)
           if (again != null && listRef.current) listRef.current.scrollTop = again
         })
         setTimeout(() => { programmaticRef.current = false }, 80)
@@ -328,9 +350,9 @@ export function LyricsPanel({ track }: { track: Track }) {
       if (animRef.current) return // spring already running; it reads the new target
       let last = performance.now()
       const step = (now: number) => {
-        // Re-measure the destination every frame: row heights change as
-        // lines activate (word spans) and neighbours scale, so a target
-        // captured once goes stale and parks the flash line off-screen.
+        // Re-measure the destination periodically (targetForLine caches
+        // ~500ms): row heights change as lines activate (word spans),
+        // so a target captured once can go stale mid-glide.
         const live = scrollIndexRef.current != null ? targetForLine(scrollIndexRef.current) : null
         const dest = live ?? scrollTargetRef.current
         if (dest == null) { animRef.current = 0; return }
@@ -561,7 +583,9 @@ export function LyricsPanel({ track }: { track: Track }) {
         {/* Spacers let the first/last lines reach the 40% anchor point. */}
         <div className="lyr-spacer-top" aria-hidden />
         {synced.map((line, i) => {
-          const signed = activeIndex < 0 ? i + 1 : i - activeIndex
+          // Clamped: beyond +-3 the styling is identical, and a stable
+          // value lets memo skip re-rendering far rows on line changes.
+          const signed = Math.max(-3, Math.min(3, activeIndex < 0 ? i + 1 : i - activeIndex))
           const isActive = i === activeIndex
           return (
             <LyricRow
@@ -590,8 +614,8 @@ export function LyricsPanel({ track }: { track: Track }) {
       {/* Sync adjust: LRCLIB timing vs this stream version can drift.
           + shows lyrics earlier (lyrics feel late), − delays them.
           Saved per song; global default lives in Settings. */}
-      <div className="flex flex-none items-center justify-start gap-1 pb-1 pt-1.5 opacity-70 transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100">
-        <div className="lyr-sync flex items-center gap-0.5 rounded-full px-1 py-0.5">
+      <div className="flex flex-none flex-wrap items-center justify-between gap-2 pb-1 pt-1.5">
+        <div className="lyr-sync flex items-center gap-0.5 rounded-full px-1 py-0.5 opacity-70 transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100">
           <button
             onClick={() => setSongOffset(track.id, songOffset - 0.25)}
             className="grid h-10 w-10 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
@@ -600,7 +624,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           >
             <Minus size={15} />
           </button>
-          <span key={offset} className="lyr-sync-value inline-block min-w-[76px] text-center text-[10px] font-bold uppercase tracking-[0.14em] text-cream/80">
+          <span key={offset} className="lyr-sync-value inline-block min-w-[64px] sm:min-w-[76px] text-center text-[10px] font-bold uppercase tracking-[0.14em] text-cream/80">
             Sync {offset === 0 ? '0s' : fmtOffset(offset)}
           </span>
           <button
@@ -622,6 +646,18 @@ export function LyricsPanel({ track }: { track: Track }) {
             </button>
           )}
         </div>
+        <button
+          onClick={() => {
+            const start = Math.max(0, activeIndex)
+            const lines = synced.slice(start, start + 2).map((l) => l.text)
+            void shareLyricsCard(track, lines.length ? lines : synced.slice(0, 2).map((l) => l.text), useUi.getState().toast)
+          }}
+          className="lyr-sync flex min-h-[44px] flex-none items-center gap-2 rounded-full px-4 text-[12px] font-bold text-cream transition hover:bg-white/10 active:scale-95"
+          aria-label="Share lyrics card"
+          title="Share these lyrics as a card"
+        >
+          <Share2 size={15} /> Share lyrics
+        </button>
       </div>
       </div>
     )
@@ -648,6 +684,20 @@ export function LyricsPanel({ track }: { track: Track }) {
       <p className="pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.3em] text-cream/35">
         Plain lyrics via {lyrics.source ?? 'LRCLIB'}
       </p>
+      <button
+        onClick={() =>
+          void shareLyricsCard(
+            track,
+            (lyrics.plain ?? '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2),
+            useUi.getState().toast,
+          )
+        }
+        className="lyr-sync mb-4 mt-2 flex min-h-[44px] items-center gap-2 rounded-full px-4 text-[12px] font-bold text-cream transition hover:bg-white/10 active:scale-95"
+        aria-label="Share lyrics card"
+        title="Share these lyrics as a card"
+      >
+        <Share2 size={15} /> Share lyrics
+      </button>
     </motion.div>
   )
 }
