@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { AlertCircle, ChevronRight, Music2, RotateCcw } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Link } from 'react-router-dom'
 
 export function Section({
@@ -160,4 +160,10 @@ export function EqBars() {
       <span /><span /><span />
     </span>
   )
+}
+
+
+export function InfiniteSentinel({ sentinelRef, hasMore, label = 'Loading more…' }: { sentinelRef: RefObject<HTMLDivElement | null>; hasMore: boolean; label?: string }) {
+  if (!hasMore) return null
+  return <div ref={sentinelRef} className="flex justify-center py-8 text-[13px] text-fog" aria-live="polite">{label}</div>
 }
