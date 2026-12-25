@@ -25,59 +25,11 @@ declare global {
  * The verified admin never sees any ad (slots or daily modal), and
  * ads stay hidden until auth resolves so they cannot flash for admin.
  *
- * Real ads run via Monetag, loaded dynamically by MonetagLoader
- * below (admin per-format toggles in RTDB config).
  * The house placeholder is disabled: inline slots, the daily modal
  * and ad breaks render only when the admin saves a Google AdSense
  * publisher + slot id, otherwise they stay hidden entirely.
  */
 
-
-/**
- * Dynamic Monetag loader — replaces the static index.html tag so the
- * admin per-format toggles actually control it:
- * - Master Advertisement OFF, config not loaded yet, auth still
- *   resolving, or the verified admin → no script at all (admin ad-free).
- * - All Monetag formats OFF → no script.
- * - Only In-Page Push ON → the single In-Page Push zone script.
- * - Popunder / Vignette / Push Notifications ON → Monetag Multitag
- *   (one script serves those formats; Monetag controls their mix).
- * Loads once per page; toggling formats off stops it on next visit.
- */
-let monetagLoaded = false
-export function MonetagLoader() {
-  const loaded = useSiteConfig((s) => s.loaded)
-  const adsEnabled = useSiteConfig((s) => s.adsEnabled)
-  const adsPopunder = useSiteConfig((s) => s.adsPopunder)
-  const adsInPagePush = useSiteConfig((s) => s.adsInPagePush)
-  const adsVignette = useSiteConfig((s) => s.adsVignette)
-  const adsPushNotifications = useSiteConfig((s) => s.adsPushNotifications)
-  const user = useAuth((s) => s.user)
-  const authLoading = useAuth((s) => s.loading)
-
-  useEffect(() => {
-    if (monetagLoaded || !loaded || !adsEnabled || authLoading) return
-    if (isAdminUser(user)) return
-    const anyMonetag = adsPopunder || adsInPagePush || adsVignette || adsPushNotifications
-    if (!anyMonetag) return
-    monetagLoaded = true
-    const script = document.createElement('script')
-    script.async = true
-    script.dataset.cfasync = 'false'
-    if (!adsPopunder && !adsVignette && !adsPushNotifications && adsInPagePush) {
-      // In-Page Push only: single-format zone.
-      script.dataset.zone = '12559557'
-      script.src = 'https://example.invalid/tag.min.js'
-    } else {
-      // Multitag: Popunder + In-Page Push + Vignette + Push Notifications.
-      script.dataset.zone = '327134'
-      script.src = 'about:blank#monetag-removed'
-    }
-    document.head.appendChild(script)
-  }, [loaded, adsEnabled, adsPopunder, adsInPagePush, adsVignette, adsPushNotifications, user, authLoading])
-
-  return null
-}
 
 const DAILY_AD_KEY = 'vibeify:daily-ad-date'
 let memorySeenDate = ''
@@ -107,7 +59,7 @@ function markDailyAdSeen() {
   }
 }
 
-/** The ad itself: real AdSense unit when ids are set, else nothing (Monetag runs from index.html). */
+/** The ad itself: real AdSense unit when ids are set, else nothing. */
 function AdCreative({ large = false }: { large?: boolean }) {
   const publisherId = useSiteConfig((s) => s.adsensePublisherId)
   const slotId = useSiteConfig((s) => s.adsenseSlotId)
@@ -204,11 +156,10 @@ export function DailyAdModal() {
   const slotId = useSiteConfig((s) => s.adsenseSlotId)
   const [open, setOpen] = useState(false)
 
+  const eligible =
+    !isAdmin && !authLoading && loaded && adsEnabled && dailyOneAd && !!publisherId && !!slotId
   useEffect(() => {
-    if (isAdmin || authLoading || !loaded || !adsEnabled || !dailyOneAd || !publisherId || !slotId) {
-      setOpen(false)
-      return
-    }
+    if (!eligible) return
     const check = () => {
       if (!dailyAdSeenToday()) {
         markDailyAdSeen()
@@ -233,10 +184,10 @@ export function DailyAdModal() {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('storage', onStorage)
     }
-  }, [isAdmin, authLoading, loaded, adsEnabled, dailyOneAd, publisherId, slotId])
+  }, [eligible])
 
 
-  if (!open || isAdmin || authLoading) return null
+  if (!open || !eligible) return null
 
   return (
     <AdBreakCard
@@ -278,7 +229,7 @@ function AdBreakCard({ note, onDone }: { note?: string; onDone: () => void }) {
   return (
     <div className="fixed inset-0 z-[96] flex items-center justify-center overflow-hidden bg-ink p-4" role="dialog" aria-modal="true" aria-label="Advertisement">
       {artwork && (
-        <img src={artwork} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-40 blur-3xl" />
+        <img src={artwork} alt="" aria-hidden loading="lazy" decoding="async" fetchPriority="low" className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-40 blur-3xl" />
       )}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/80" />
       <div className="relative w-full max-w-md overflow-hidden rounded-[28px] border border-white/10 bg-panel/95 shadow-2xl shadow-black/70">
