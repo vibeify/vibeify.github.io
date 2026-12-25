@@ -32,6 +32,8 @@ interface UiState {
   setShortcutsOpen: (open: boolean) => void
   aboutOpen: boolean
   setAboutOpen: (open: boolean) => void
+  installBannerVisible: boolean
+  setInstallBannerVisible: (visible: boolean) => void
 }
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -75,4 +77,6 @@ export const useUi = create<UiState>((set, get) => ({
   setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
   aboutOpen: false,
   setAboutOpen: (open) => set({ aboutOpen: open }),
+  installBannerVisible: false,
+  setInstallBannerVisible: (visible) => set({ installBannerVisible: visible }),
 }))
