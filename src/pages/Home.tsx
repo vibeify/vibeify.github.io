@@ -77,11 +77,11 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
     <button
       onClick={() => (isCurrent ? void toggle() : void playTrack(track, queue))}
       aria-label={`${playing ? 'Pause' : 'Play'} ${cleanTitle(track.title)}`}
-      className={`group flex min-h-[60px] items-center gap-2.5 overflow-hidden sm:min-h-[64px] sm:gap-3 rounded-2xl border text-left transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/50 active:scale-[0.99] ${
+      className={`group flex min-h-[78px] items-stretch gap-2.5 overflow-hidden sm:min-h-[84px] sm:gap-3 rounded-2xl border text-left transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/50 active:scale-[0.99] ${
         isCurrent ? 'border-cobalt/60 bg-cobalt/[0.16]' : 'border-line bg-panel/80 hover:border-cream/20 hover:bg-panel2'
       }`}
     >
-      <span className="relative h-[60px] w-[52px] flex-none overflow-hidden bg-panel2 sm:h-16 sm:w-16 md:h-[72px] md:w-[72px]">
+      <span className="relative w-[52px] flex-none self-stretch overflow-hidden bg-panel2 sm:w-16 md:w-[72px]">
         {track.artwork ? (
           <Artwork src={track.artwork} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.07]" />
         ) : (
@@ -91,14 +91,14 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
           {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
         </span>
       </span>
-      <span className="min-w-0 flex-1 py-2">
-        <span className={`block truncate text-[14px] font-semibold leading-snug ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}>
+      <span className="min-w-0 flex-1 self-center py-2 pr-2">
+        <span className={`line-clamp-2 block break-words text-[14px] font-semibold leading-snug ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}>
           {cleanTitle(track.title)}
         </span>
-        <span className="mt-0.5 block truncate text-[12px] text-fog">{creditLine(track)}</span>
+        <span className="mt-0.5 line-clamp-2 block break-words text-[12px] leading-snug text-fog">{creditLine(track)}</span>
         <span className="mt-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-fog/80 sm:block">{tag}</span>
       </span>
-      <span className="hidden flex-none pr-3 sm:block">
+      <span className="hidden flex-none self-center pr-3 sm:block">
         {playing ? (
           <span className="grid h-9 w-9 place-items-center rounded-full bg-cobalt text-cream shadow-lg shadow-black/50">
             <Pause size={15} className="fill-current" />
@@ -199,9 +199,6 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
         />
       )}
       <span className="absolute inset-0 bg-gradient-to-t from-ink/85 via-ink/25 to-transparent" />
-      <span aria-hidden="true" className="absolute -right-4 -top-9 font-display text-[104px] italic leading-none text-cream/[0.08] transition duration-500 group-hover:scale-110">
-        {c.title.charAt(0)}
-      </span>
       <span className="absolute inset-x-0 bottom-0 p-3.5 md:p-5">
         <span className="block truncate font-display text-[20px] font-semibold leading-tight text-cream md:text-[24px]">
           {c.title}
@@ -217,19 +214,21 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
 
 /** Personalized recommendation row with explainability chips. */
 function RecoSection({
-  eyebrow, title, subtitle, items, loading,
+  eyebrow, title, subtitle, items, loading, to,
 }: {
   eyebrow: string
   title: string
   subtitle?: string
   items: RecoTrack[]
   loading: boolean
+  /** See-all destination, matching TrackSection/Trending rails. */
+  to: string
 }) {
   if (!loading && !items.length) return null
   const queue = items.map((r) => r.track)
   return (
     <Reveal>
-      <Section eyebrow={eyebrow} title={title} subtitle={subtitle}>
+      <Section eyebrow={eyebrow} title={title} subtitle={subtitle} to={to}>
         {loading && !items.length ? (
           <CardSkeletons />
         ) : (
@@ -720,6 +719,7 @@ export default function Home() {
             eyebrow="Jump right in"
             title="Quick Picks"
             subtitle={recent.length || liked.length ? 'Your recent, liked and trending — one tap away' : 'Trending right now, one tap away'}
+            to="/collection/trending"
           >
             {rows.quick.length ? (
               <div className="stagger grid grid-cols-2 gap-2.5 px-5 sm:gap-3 md:px-8 lg:grid-cols-4">
@@ -735,7 +735,7 @@ export default function Home() {
             ) : (
               <div className="grid grid-cols-2 gap-2.5 px-5 sm:gap-3 md:px-8 lg:grid-cols-4" aria-hidden="true">
                 {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="skeleton h-16 rounded-2xl md:h-[72px]" />
+                  <div key={i} className="skeleton h-[78px] rounded-2xl sm:h-[84px]" />
                 ))}
               </div>
             )}
@@ -750,7 +750,7 @@ export default function Home() {
       {/* Made For You — Spotify-style personalized mixes, right up top */}
       {(recoLoading || reco) && (
         <Reveal>
-          <Section eyebrow="Made for you" title="Your Mixes" subtitle={reco?.personalized ? 'Daily Mix, Discover Weekly and more — tuned to your taste' : 'Like and play songs and these mixes become personal'}>
+          <Section eyebrow="Made for you" title="Your Mixes" subtitle={reco?.personalized ? 'Daily Mix, Discover Weekly and more — tuned to your taste' : 'Like and play songs and these mixes become personal'} to="/explore">
             {recoLoading && !reco ? (
               <CardSkeletons />
             ) : (
@@ -776,6 +776,7 @@ export default function Home() {
         }
         items={rows.picked}
         loading={recoLoading}
+        to="/explore"
       />
 
       {rows.heavy.length >= 4 && (
@@ -785,6 +786,7 @@ export default function Home() {
           subtitle="The songs you keep coming back to"
           items={rows.heavy}
           loading={false}
+          to="/library"
         />
       )}
 
@@ -796,6 +798,7 @@ export default function Home() {
           subtitle={`More in the feeling of ${creditLine(row.seed)}`}
           items={row.tracks}
           loading={false}
+          to={`/track/${row.seed.id}`}
         />
       ))}
 
@@ -806,6 +809,7 @@ export default function Home() {
         subtitle="Similar voices and fresh finds, picked for you"
         items={rows.moreLike}
         loading={false}
+        to="/explore"
       />
 
       {rows.gems.length >= 4 && (
@@ -815,6 +819,7 @@ export default function Home() {
           subtitle="Lesser-known picks near your taste — not the chart toppers"
           items={rows.gems}
           loading={false}
+          to="/explore"
         />
       )}
 
@@ -921,7 +926,7 @@ export default function Home() {
 
       {(rows.albums.length > 0 || trending.loading) && (
         <Reveal>
-          <Section eyebrow="Collections" title="Popular Albums" subtitle="Albums everyone has on repeat">
+          <Section eyebrow="Collections" title="Popular Albums" subtitle="Albums everyone has on repeat" to="/explore">
             {rows.albums.length ? (
               <RowScroller>
                 {rows.albums.map((a) => (
@@ -937,7 +942,7 @@ export default function Home() {
 
       {(artists.length > 0 || trending.loading) && (
         <Reveal>
-          <Section eyebrow="Voices" title="Popular Artists" subtitle="The voices behind the hits">
+          <Section eyebrow="Voices" title="Popular Artists" subtitle="The voices behind the hits" to="/explore">
             {artists.length ? (
               <RowScroller>
                 {artists.map((a) => (
