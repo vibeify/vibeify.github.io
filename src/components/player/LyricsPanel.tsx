@@ -147,7 +147,9 @@ const LyricRow = memo(function LyricRow(props: {
   // past melts away. Blur ONLY on the two nearest lines (static filter,
   // never transitioned) so the compositor isn't repainting the list.
   const opacity = isActive ? 1 : signed < 0 ? (dist === 1 ? 0.24 : 0.16) : dist === 1 ? 0.46 : dist === 2 ? 0.34 : 0.26
-  const blur = 0
+  // Active line stays razor sharp; every other line sits in a slight
+  // depth blur (nearest readable, farther softer) like Apple Music focus.
+  const blur = isActive ? 0 : dist === 1 ? 1.1 : dist === 2 ? 1.9 : 2.6
   const scale = isActive ? 1 : 0.985
   return (
     <div className="lyr-row">
@@ -164,7 +166,7 @@ const LyricRow = memo(function LyricRow(props: {
           opacity,
           transform: `scale(${scale}) translateZ(0)`,
           filter: blur ? `blur(${blur}px)` : undefined,
-          willChange: dist <= 1 ? 'transform, opacity' : undefined,
+          willChange: dist <= 2 ? 'transform, opacity, filter' : undefined,
         }}
       >
         {isActive && timings?.length

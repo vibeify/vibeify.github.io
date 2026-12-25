@@ -103,22 +103,6 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         </span>
       )
 
-    case 'pill':
-      return (
-        <span
-          ref={ref}
-          onClick={onClick}
-          className={`${BASE} ${className} px-[0.22em] py-[0.02em] font-bold text-white`}
-          style={{
-            transform: 'scale(1.06) translateY(-1px)',
-            background: 'linear-gradient(145deg, var(--color-cobalt-bright), var(--color-cobalt) 55%, var(--accent-deep, #2a4484))',
-            boxShadow: '0 8px 26px -4px var(--color-cobalt), inset 0 1px 0 rgba(255,255,255,0.4)',
-          }}
-        >
-          {word}
-        </span>
-      )
-
     case 'karaoke':
       return (
         <span
@@ -138,66 +122,18 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         </span>
       )
 
-    case 'neon':
+    case 'aurora':
       return (
-        <span
-          ref={ref}
-          onClick={onClick}
-          className={`${BASE} ${className} lyr-neon font-bold text-white`}
-          style={{ transform: 'scale(1.03)' }}
-        >
-          {word}
-        </span>
+        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-aurora font-bold ${preview ? 'lyr-fill-loop' : ''}`} style={{transform:'scale(1.02)'}}>{word}</span>
       )
-
-    case 'underline':
+    case 'spotlight':
       return (
-        <span
-          ref={ref}
-          onClick={onClick}
-          className={`${BASE} ${className} font-bold text-white ${preview ? 'lyr-fill-loop' : ''}`}
-          style={{
-            transform: 'scale(1.02)',
-            textShadow: '0 0 12px rgba(74,111,196,0.35)',
-          }}
-        >
-          {word}
-          <span
-            aria-hidden
-            className="absolute -bottom-[0.06em] left-0 h-[0.13em] w-full origin-left rounded-full opacity-100"
-            style={{
-              transform: 'scaleX(var(--fill-num,0))',
-              background: 'linear-gradient(90deg, var(--color-cobalt), var(--color-cobalt-bright))',
-              boxShadow: '0 0 14px var(--color-cobalt-bright)',
-            }}
-          />
-        </span>
+        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-spotlight font-bold text-white`} style={{transform:'scale(1.025)'}}>{word}</span>
       )
-
-    case 'bounce':
+    case 'rise':
       return (
-        <span
-          ref={ref}
-          onClick={onClick}
-          className={`${BASE} ${className} lyr-bounce font-bold text-white`}
-          style={{ textShadow: '0 0 12px rgba(74,111,196,0.4)' }}
-        >
-          {word}
-        </span>
+        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-rise font-bold text-white`}>{word}</span>
       )
-
-    case 'wave':
-      return (
-        <span
-          ref={ref}
-          onClick={onClick}
-          className={`${BASE} ${className} font-bold text-white`}
-          style={{ textShadow: '0 0 10px rgba(74,111,196,0.32)' }}
-        >
-          {letters(word, 'lyr-wave-letter', (i) => i * 34)}
-        </span>
-      )
-
     case 'letter':
       return (
         <span
@@ -215,7 +151,6 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         </span>
       )
 
-    case 'minimal':
     default:
       return (
         <span
