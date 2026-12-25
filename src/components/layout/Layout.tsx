@@ -54,6 +54,26 @@ const FEATURE_LINKS = [
   { to: '/features?section=radio', label: 'Song Radio', icon: Radio },
 ]
 
+/**
+ * True at sidebar widths (md+). The sidebar and the mobile bottom nav /
+ * header controls are rendered mutually exclusively — never both in the
+ * DOM with one CSS-hidden — so the navigation tree exists exactly once
+ * at every viewport (no duplicate Home/Explore/Download nodes).
+ */
+function useIsDesktop() {
+  const [desktop, setDesktop] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches,
+  )
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)')
+    const onChange = () => setDesktop(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return desktop
+}
+
 function useKeyboardShortcuts() {
   const navigate = useNavigate()
   useEffect(() => {
@@ -104,6 +124,7 @@ function useKeyboardShortcuts() {
 
 export function Layout() {
   useKeyboardShortcuts()
+  const isDesktop = useIsDesktop()
   const authUser = useAuth((s) => s.user)
   const initAuth = useAuth((s) => s.init)
   const setAuthOpen = useUi((s) => s.setAuthOpen)
@@ -316,9 +337,12 @@ export function Layout() {
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        {/* Desktop / tablet sidebar */}
+        {/* Desktop / tablet sidebar — the single primary navigation
+            tree. Rendered only at md+; mobile gets the bottom nav
+            below instead, never both. */}
+        {isDesktop && (
         <aside
-          className="no-scrollbar hidden w-[212px] flex-none flex-col overflow-y-auto border-r border-line bg-ink px-4 pb-6 pt-6 md:flex lg:w-[264px] lg:px-5"
+          className="no-scrollbar flex w-[212px] flex-none flex-col overflow-y-auto border-r border-line bg-ink px-4 pb-6 pt-6 lg:w-[264px] lg:px-5"
         >
           <Logo />
 
@@ -506,11 +530,12 @@ export function Layout() {
               in layout flow below this sidebar (see PlayerBar), so the
               sidebar bottom can never hide behind it. */}
         </aside>
+        )}
 
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex min-w-0 flex-none items-center justify-between gap-2 px-4 pb-2 sm:gap-3 sm:px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] md:px-8 md:pt-6">
-            <div className="min-w-0 shrink md:hidden max-[380px]:[&_span]:hidden"><Logo /></div>
+            {!isDesktop && <div className="min-w-0 shrink max-[380px]:[&_span]:hidden"><Logo /></div>}
             <p className="eyebrow hidden min-w-0 truncate md:block">VIBEIFY · Feel the music</p>
             <button
               onClick={() => {
@@ -523,33 +548,36 @@ export function Layout() {
               Search songs, artists…
               <kbd className="rounded-md border border-line bg-ink px-1.5 py-0.5 text-[10px] font-semibold">Ctrl K</kbd>
             </button>
-            {isAdminUser(authUser) && (
+            {!isDesktop && isAdminUser(authUser) && (
               <button
-                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright transition hover:text-cream md:hidden"
+                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright transition hover:text-cream"
                 onClick={() => navigate('/admin')}
                 aria-label="Admin dashboard" title="Admin dashboard"
               >
                 <ShieldCheck size={19} />
               </button>
             )}
-            {!navigator.userAgent.includes('VIBEIFY-Android') && (
+            {!isDesktop && !navigator.userAgent.includes('VIBEIFY-Android') && (
               <a
                 href="/vibeify.apk" download="VIBEIFY.apk"
-                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright md:hidden"
+                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright"
                 aria-label="Download VIBEIFY app" title="Download App"
               >
                 <Download size={19} />
               </a>
             )}
+            {!isDesktop && (
             <button
-              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream md:hidden"
+              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream"
               onClick={() => setSettingsOpen(true)}
               aria-label="Settings" title="Settings"
             >
               <Settings size={19} />
             </button>
+            )}
+            {!isDesktop && (
             <button
-              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream md:hidden"
+              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream"
               onClick={() => setAuthOpen(true)}
               aria-label={authUser ? 'Your account' : 'Log in to sync your library'}
             >
@@ -568,6 +596,7 @@ export function Layout() {
                 <User size={19} />
               )}
             </button>
+            )}
           </header>
 
           <main
@@ -624,9 +653,11 @@ export function Layout() {
         </div>
       </div>
 
-      {/* Mobile bottom nav */}
+      {/* Mobile bottom nav — replaces the sidebar below md, so the
+          primary navigation still renders exactly once. */}
+      {!isDesktop && (
       <nav
-        className="bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink md:hidden"
+        className="bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink"
         aria-label="Mobile"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -650,6 +681,7 @@ export function Layout() {
           ))}
         </div>
       </nav>
+      )}
 
       {showInstallBanner && (
         <div
