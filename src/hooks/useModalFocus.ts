@@ -8,7 +8,7 @@ const FOCUSABLE =
  * focus moves in on open and returns to the opener on close.
  * Attach the returned ref to the dialog panel element.
  */
-export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () => void) {
+export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () => void, options?: { initialFocus?: 'panel' | 'first' }) {
   const ref = useRef<T>(null)
   const closeRef = useRef(onClose)
   useEffect(() => {
@@ -30,7 +30,7 @@ export function useModalFocus<T extends HTMLElement>(open: boolean, onClose: () 
     }
     body.dataset.modalLock = String(locks + 1)
     // Focus the first field if there is one, else the panel itself.
-    const first = panel?.querySelector<HTMLElement>('input, textarea, select')
+    const first = options?.initialFocus === 'panel' ? null : panel?.querySelector<HTMLElement>('input, textarea, select')
     ;(first ?? panel)?.focus({ preventScroll: true })
 
     const onKey = (e: KeyboardEvent) => {
