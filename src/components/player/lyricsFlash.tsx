@@ -67,9 +67,9 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         className={`${BASE} ${className} ${
           sung
             ? style === 'light-sweep' || style === 'karaoke' || style === 'letter'
-              ? 'text-[#d7e3fa]'
-              : 'text-cream/85'
-            : 'text-cream/40'
+              ? 'text-white'
+              : 'text-white/90'
+            : 'text-white/[0.38]'
         }`}
       >
         {word}
@@ -89,11 +89,11 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           onClick={onClick}
           className={`${BASE} ${className} lyr-sweep font-bold ${preview ? 'lyr-fill-loop' : ''}`}
           style={{
-            transform: 'scale(1.008)',
+            transform: 'scale(1.015)',
             // Silky thin light: a narrow bright core with feathered edges,
             // sung part settles to soft cream-blue, upcoming stays dim.
             backgroundImage:
-              'linear-gradient(92deg,#c9d9f8 0%,#dbe7ff calc(var(--fill-pct,0%) * 1.3 - 26%),#eef4ff calc(var(--fill-pct,0%) * 1.3 - 19%),#ffffff calc(var(--fill-pct,0%) * 1.3 - 13%),#fffdf4 calc(var(--fill-pct,0%) * 1.3 - 8%),rgba(219,231,255,0.55) calc(var(--fill-pct,0%) * 1.3 - 2%),rgba(255,255,255,0.28) calc(var(--fill-pct,0%) * 1.3 + 5%))',
+              'linear-gradient(90deg,#ffffff 0%,#ffffff calc(var(--fill-pct,0%) - 1%),rgba(255,255,255,0.38) calc(var(--fill-pct,0%) + 1%))',
             WebkitBackgroundClip: 'text',
             backgroundClip: 'text',
             color: 'transparent',

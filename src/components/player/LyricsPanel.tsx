@@ -22,7 +22,7 @@ import { cleanTitle } from '../../utils/format'
 
 const LEAD = -0.1 // flash a hair BEHIND the vocal: ahead feels broken, a touch late feels locked
 const HOLD_MS = 2500 // manual-scroll hold before auto-scroll resumes
-const ANCHOR = 0.44 // active line held just above centre (Apple-Music style)
+const ANCHOR = 0.46 // active line held just above centre (Apple-Music style)
 
 const reducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -146,11 +146,9 @@ const LyricRow = memo(function LyricRow(props: {
   // Apple Music depth: active pure bright, upcoming dim-but-readable,
   // past melts away. Blur ONLY on the two nearest lines (static filter,
   // never transitioned) so the compositor isn't repainting the list.
-  const opacity = isActive ? 1
-    : signed < 0 ? (dist === 1 ? 0.3 : dist === 2 ? 0.18 : 0.11)
-    : dist === 1 ? 0.52 : dist === 2 ? 0.32 : 0.2
-  const blur = !isActive && dist <= 2 ? dist * 0.7 : 0
-  const scale = isActive ? 1.012 : dist === 1 ? 0.968 : dist === 2 ? 0.952 : 0.94
+  const opacity = isActive ? 1 : signed < 0 ? (dist === 1 ? 0.24 : 0.16) : dist === 1 ? 0.46 : dist === 2 ? 0.34 : 0.26
+  const blur = 0
+  const scale = isActive ? 1 : 0.985
   return (
     <div className="lyr-row">
       {props.gapBefore && (
@@ -161,10 +159,10 @@ const LyricRow = memo(function LyricRow(props: {
         onClick={() => props.onTapLine(line, index)}
         aria-current={isActive ? 'true' : undefined}
         aria-label={`Jump to: ${line.text || 'instrumental'}`}
-        className={`lyr-line block w-full origin-left py-[0.3em] text-left md:py-[0.38em] ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
+        className={`lyr-line block w-full origin-left py-[0.34em] text-left md:py-[0.36em] ${isActive ? 'lyr-line-active text-white' : 'text-white'}`}
         style={{
           opacity,
-          transform: `scale(${scale}) translateY(${isActive ? 0 : signed < 0 ? -4 : 7}px) translateZ(0)`,
+          transform: `scale(${scale}) translateZ(0)`,
           filter: blur ? `blur(${blur}px)` : undefined,
           willChange: dist <= 1 ? 'transform, opacity' : undefined,
         }}
@@ -180,7 +178,7 @@ const LyricRow = memo(function LyricRow(props: {
                   state={state}
                   style={style}
                   duration={timing.end - timing.start}
-                  className="mr-[0.28em] last:mr-0"
+                  className="mr-[0.24em] last:mr-0"
                   onClick={(e) => props.onTapWord(e, timing, index, k)}
                 />
               )
@@ -325,7 +323,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         last = now
         // Substepped spring: stable at any refresh rate (60/90/120Hz),
         // snappy settle like Apple Music without overshoot bounce.
-        const stiffness = 118
+        const stiffness = 86
         const damping = 2 * Math.sqrt(stiffness) * 1.04
         const steps = Math.max(1, Math.round(dt / (1 / 240)))
         const h = dt / steps
@@ -624,7 +622,7 @@ export function LyricsPanel({ track }: { track: Track }) {
       {lyrics.plain?.split('\n').map((line, i) => (
         <p
           key={i}
-          className={`py-[0.3em] text-[21px] font-bold leading-[1.35] tracking-[-0.02em] text-white/80 sm:text-[28px] sm:leading-[1.28] ${
+          className={`py-[0.3em] text-[27px] font-[760] leading-[1.28] tracking-[-0.032em] text-white/75 sm:text-[36px] ${
             line.trim() ? '' : 'py-3'
           }`}
         >
