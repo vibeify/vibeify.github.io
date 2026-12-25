@@ -366,7 +366,7 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       if (seq !== loadSeq) return
       return loadAndPlay(track, attempt + 1, startAt)
     }
-    usePlayer.setState({ playing: false, buffering: false })
+    usePlayer.setState({ playing: false, buffering: false , progress: startAt, resumeAt: startAt})
     failureStreak += 1
     const { queue, index } = usePlayer.getState()
     if (failureStreak < 3 && queue.length > 1 && index + 1 < queue.length) {
