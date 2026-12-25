@@ -17,7 +17,7 @@
 [![License](https://img.shields.io/badge/License-MIT-171817?style=for-the-badge)](#-license)
 
 **[🌐 vibeify.github.io](https://vibeify.github.io/)** — a premium, full-featured music
-streaming web app. Real search and playback in up to **320 kbps**, recommendations
+streaming web app. Real search and playback in **HD**, recommendations
 that learn your taste, synced word-by-word lyrics, and an editorial
 cobalt-on-ink design — all in the browser, installable as an app.
 
@@ -29,13 +29,18 @@ cobalt-on-ink design — all in the browser, installable as an app.
 
 | | |
 |---|---|
-| 🎧 **High-quality audio** | Normal 96 / Medium 160 / High **320 kbps** — switch quality mid-song without losing your place |
+| 🎧 **High-quality audio** | Normal / Medium / High **HD** — switch quality mid-song without losing your place, with true crossfade + gapless playback |
 | 🎤 **Synced lyrics** | Word-by-word karaoke with **9 animation styles** (Light Sweep, Karaoke Fill, Neon, Wave…), side-by-side full-screen layout, per-song sync adjust |
 | 🧠 **Smart recommendations** | Taste profile from your likes, history and follows — *Made for You*, *Because you listened to…*, personalized Today's Mix, smart radio & autoplay |
 | 🔍 **Powerful search** | Ranked results, top-artist card with real artist photos, voice search, recent & trending searches |
 | 📚 **Your library** | Liked songs, playlists with cover collages, saved albums, followed artists, listening stats & weekly chart |
 | 🎨 **Accent themes** | Cobalt, Emerald, Amber, Rose, Violet — one tap re-skins the whole app |
-| 🎛️ **Pro player** | Queue with drag-reorder, shuffle, repeat, crossfade, playback speed, sleep timer, keyboard shortcuts, Media Session, resume on reload |
+| 🎛️ **Pro player** | Queue with drag-reorder, shuffle, repeat, crossfade + gapless, playback speed, sleep timer with gentle fade-out, keyboard shortcuts, Media Session, resume on reload |
+| 🤖 **AI DJ** | Pick a mood — a taste-aware set is sequenced warm-up → peak → cool-down and blended like a DJ |
+| 🎉 **Party Mode** | Share a link, friends add songs and vote in a live queue; most-voted plays first, guests can listen along |
+| 📻 **Song Radio** | Any song or artist becomes a personal station from similar artists + your taste |
+| ⬇️ **Offline downloads** | Save songs on-device and play them with no network |
+| 🏆 **Listening Wrapped** | Your stats as a premium shareable card, plus lyrics share cards |
 | 🔗 **Share songs** | Deep links that open straight into a song page |
 | 📦 **Playlist import/export** | Take your playlists anywhere as JSON |
 | 👤 **Optional accounts** | Google / email sign-in with library sync across devices — fully usable logged out |
@@ -124,6 +129,38 @@ cp .env.example .env   # then edit with your own config
 
 Typography: **Fraunces** for display, **Inter** for UI.
 Logo: an original V + sound-wave mark.
+
+## 🎉 Party Mode database rules
+
+Party Mode syncs through Firebase Realtime Database at `parties/{code}`.
+Add this node to the existing RTDB rules (keeping `config`, `users`,
+`presence` and `stats` exactly as they are) and publish — until then the
+app clearly falls back to a same-browser local party:
+
+```json
+"parties": {
+  "$code": {
+    ".read": "$code.matches(/^[A-Z0-9]{6}$/)",
+    ".write": "$code.matches(/^[A-Z0-9]{6}$/) && (!data.exists() || data.child('expiresAt').val() > now)",
+    "hostId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+    "hostName": { ".validate": "newData.isString() && newData.val().length <= 40" },
+    "createdAt": { ".validate": "newData.isNumber()" },
+    "expiresAt": { ".validate": "newData.isNumber() && newData.val() <= now + 43200000" },
+    "ended": { ".validate": "newData.isBoolean()" },
+    "items": {
+      "$item": {
+        "addedBy": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "addedById": { ".validate": "newData.isString() && newData.val().length <= 64" },
+        "addedAt": { ".validate": "newData.isNumber()" }
+      }
+    },
+    "$other": { ".validate": false }
+  }
+}
+```
+
+Knowing the 6-character code is the invitation — anyone with the link
+can add songs and vote until the party expires (12 hours).
 
 ## 🗺️ Roadmap
 
