@@ -1,6 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "4.4",
+  "versionCode": 11,
+  "versionName": "4.6",
   "changelog": "A complete premium redesign, just like the website: cobalt hero, Quick Picks, Trending and sections, rounded cards, player with blurred artwork, Apple-style lyrics, Home Search Discover Library. Lag-free native app with background playback.",
-  "apkUrl": "https://vibeify.github.io/vibeify.apk"
+  "apkUrl": "https://vibeify.github.io/vibeify.apk",
+  "appVersion": "4.6"
 }
