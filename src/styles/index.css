@@ -731,10 +731,8 @@ button, a, [role="tab"], [role="switch"], [role="radio"] {
   .lyr-fill-loop { animation: lyr-fill-loop 2.3s cubic-bezier(0.22,1,0.36,1) infinite !important; }
 }
 html[data-reduce-motion="true"] .lyr-aurora { animation: lyr-aurora 1.6s linear infinite !important; }
-  .lyr-spotlight { animation: lyr-spotlight 0.9s cubic-bezier(0.22,1,0.36,1) both !important; }
-  .lyr-rise { animation: lyr-rise 0.55s cubic-bezier(0.22,1,0.36,1) both !important; }
-html[data-reduce-motion="true"]
-html[data-reduce-motion="true"]
+html[data-reduce-motion="true"] .lyr-spotlight { animation: lyr-spotlight 0.9s cubic-bezier(0.22,1,0.36,1) both !important; }
+html[data-reduce-motion="true"] .lyr-rise { animation: lyr-rise 0.55s cubic-bezier(0.22,1,0.36,1) both !important; }
 html[data-reduce-motion="true"] .lyr-letter { animation: lyr-letter 0.5s cubic-bezier(0.22,1,0.36,1) both !important; }
 html[data-reduce-motion="true"] .lyr-fill-loop { animation: lyr-fill-loop 2.3s cubic-bezier(0.22,1,0.36,1) infinite !important; }
 /* Explicitly-opened lyrics keep their gentle transform/opacity glide even
