@@ -13,6 +13,7 @@ import { AdBreakOverlay, DailyAdModal } from '../common/AdSlot'
 import { FullPlayer, PlayerBar, QueueDrawer } from '../player/Player'
 import { AboutModal, CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
 import { preloadRoute } from '../../app/routes'
+import { isAdOverlayOpen } from '../../services/adGate'
 import { usePwa } from '../../services/pwa'
 import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
 import { useSiteConfig } from '../../store/siteConfig'
@@ -57,6 +58,9 @@ function useKeyboardShortcuts() {
   const navigate = useNavigate()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Full-screen ad card open: shortcuts must not drive the
+      // player (or navigate) underneath the modal overlay.
+      if (isAdOverlayOpen()) return
       const target = e.target as HTMLElement
       const typing =
         target.tagName === 'INPUT' ||
@@ -164,6 +168,18 @@ export function Layout() {
   useEffect(() => {
     initSiteConfig()
   }, [initSiteConfig])
+  // Guest auth init is deferred to idle; these surfaces need the real
+  // auth state immediately (sign-in, admin gate, maintenance login).
+  const initAuthNow = useAuth((s) => s.initNow)
+  useEffect(() => {
+    if (authOpen || settingsOpen || location.pathname === '/admin' || !siteEnabled) initAuthNow()
+  }, [authOpen, settingsOpen, location.pathname, siteEnabled, initAuthNow])
+  // Let toasts stack above the install banner instead of overlapping.
+  const setInstallBannerVisible = useUi((s) => s.setInstallBannerVisible)
+  useEffect(() => {
+    setInstallBannerVisible(showInstallBanner && !maintenance)
+    return () => setInstallBannerVisible(false)
+  }, [showInstallBanner, maintenance, setInstallBannerVisible])
   useEffect(() => {
     // Killer switch flipped while music plays: stop playback for
     // non-admin listeners (admin keeps full access).
@@ -302,9 +318,7 @@ export function Layout() {
       <div className="flex min-h-0 flex-1">
         {/* Desktop / tablet sidebar */}
         <aside
-          className={`no-scrollbar hidden w-[212px] flex-none flex-col overflow-y-auto border-r border-line bg-ink px-4 pt-6 md:flex lg:w-[264px] lg:px-5 ${
-            hasPlayer ? 'pb-32' : 'pb-6'
-          }`}
+          className="no-scrollbar hidden w-[212px] flex-none flex-col overflow-y-auto border-r border-line bg-ink px-4 pb-6 pt-6 md:flex lg:w-[264px] lg:px-5"
         >
           <Logo />
 
@@ -488,6 +502,11 @@ export function Layout() {
               MUSIC HAS A NEW FEELING
             </p>
           </div>
+          {/* Clearance for the fixed player bar (~104px): a real spacer
+              element, because bottom padding on a flex scroll container
+              is not reliably scrollable-to — the sidebar bottom could
+              end up behind the translucent player. 96px + pb-6 = 120px. */}
+          {hasPlayer && <div aria-hidden="true" className="h-24 flex-none" />}
         </aside>
 
         {/* Main */}
