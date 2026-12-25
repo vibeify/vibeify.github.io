@@ -18,6 +18,7 @@ function currentProfile(): TasteProfile {
     followedArtists: lib.followedArtists,
     playlists: lib.playlists,
     savedAlbums: lib.savedAlbums,
+    searchHistory: lib.searchHistory,
     artistStats: Object.values(stats.byArtist),
     trackPlays: Object.fromEntries(Object.values(stats.byTrack).map((t) => [t.id, t.plays])),
   })
