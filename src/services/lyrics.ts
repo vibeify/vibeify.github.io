@@ -85,7 +85,12 @@ export function parseSynced(raw: string): LyricLine[] {
   for (const row of raw.split('\n')) {
     const stamps = [...row.matchAll(/\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?\]/g)]
     if (!stamps.length) continue
-    const text = row.replace(/\[[^\]]*\]/g, '').trim()
+    // Strip line stamps, [offset:…]/metadata tags and enhanced-LRC
+    // word tags (<mm:ss.xx>) so none of them render as lyric text.
+    const text = row
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/<\d+:\d{1,2}(?:[.:]\d{1,3})?>/g, '')
+      .trim()
     for (const m of stamps) {
       const frac = m[3] ? Number(`0.${m[3]}`) : 0
       lines.push({ time: Number(m[1]) * 60 + Number(m[2]) + frac, text })
@@ -103,7 +108,7 @@ const toLyrics = (r: LrclibRecord | null | undefined): Lyrics | null => {
   return { synced: synced?.length ? synced : null, plain, instrumental: false, source: 'LRCLIB' }
 }
 
-async function fetchJson(url: string, timeoutMs = 7000, lrclib = true): Promise<unknown> {
+async function fetchJson(url: string, timeoutMs = 4500, lrclib = true): Promise<unknown> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
@@ -181,7 +186,7 @@ async function fetchLyricsOvh(titles: string[], artists: string[]): Promise<{ ly
       try {
         const data = (await fetchJson(
           `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
-          7000, false,
+          4500, false,
         )) as { lyrics?: string } | null
         ok = true
         const plain = typeof data?.lyrics === 'string' ? data.lyrics.trim() : ''
@@ -196,7 +201,7 @@ async function fetchLyricsOvh(titles: string[], artists: string[]): Promise<{ ly
   try {
     const q = `${titles[0]} ${artists[0] ?? ''}`.trim()
     const data = (await fetchJson(
-      `https://api.lyrics.ovh/suggest/${encodeURIComponent(q)}`, 7000, false,
+      `https://api.lyrics.ovh/suggest/${encodeURIComponent(q)}`, 4500, false,
     )) as { data?: { title?: string; artist?: { name?: string } }[] } | null
     ok = true
     const want = normTitle(titles[0])
@@ -206,7 +211,7 @@ async function fetchLyricsOvh(titles: string[], artists: string[]): Promise<{ ly
     if (hit?.artist?.name && hit.title) {
       const got = (await fetchJson(
         `https://api.lyrics.ovh/v1/${encodeURIComponent(hit.artist.name)}/${encodeURIComponent(hit.title)}`,
-        7000, false,
+        4500, false,
       )) as { lyrics?: string } | null
       const plain = typeof got?.lyrics === 'string' ? got.lyrics.trim() : ''
       if (plain.length >= 40 && !/^no lyrics/i.test(plain))
@@ -231,58 +236,60 @@ async function fetchLyrics(track: Track): Promise<FetchOutcome> {
       return null
     }
   }
-
-  // 0) Exact-signature lookup (cached endpoint): best sync match when
-  //    title+artist+duration line up; 404 simply falls through to search.
-  if (track.duration && artists.length) {
-    try {
-      const rec = (await fetchJson(
-        `https://lrclib.net/api/get-cached?track_name=${encodeURIComponent(titles[0])}&artist_name=${encodeURIComponent(artists[0])}&album_name=${encodeURIComponent(album || '')}&duration=${Math.round(track.duration)}`,
-      )) as LrclibRecord | null
-      anySuccess = true
-      const hit = rec && normTitle(rec.trackName || '') === normTitle(titles[0]) ? toLyrics(rec) : null
-      if (hit) return { lyrics: hit, failed: false }
-    } catch { /* fall through to search */ }
+  // Attempts run in parallel stages (priority order kept when picking
+  // the hit) — sequential variants could stack ~15 x 7s timeouts and
+  // leave the panel on "Finding lyrics" for over a minute.
+  const firstHit = async (jobs: Promise<Lyrics | null>[]) => {
+    for (const hit of await Promise.all(jobs)) if (hit) return hit
+    return null
   }
-  // 1) Structured search: best title x each artist credit. Search-first
-  //    because /api/search always answers 200 (empty = no match).
+
+  // Stage 1: exact-signature lookup + structured title x artist search.
+  const stage1: Promise<Lyrics | null>[] = []
+  if (track.duration && artists.length) {
+    stage1.push((async () => {
+      try {
+        const rec = (await fetchJson(
+          `https://lrclib.net/api/get-cached?track_name=${encodeURIComponent(titles[0])}&artist_name=${encodeURIComponent(artists[0])}&album_name=${encodeURIComponent(album || '')}&duration=${Math.round(track.duration!)}`,
+        )) as LrclibRecord | null
+        anySuccess = true
+        return rec && normTitle(rec.trackName || '') === normTitle(titles[0]) ? toLyrics(rec) : null
+      } catch { return null }
+    })())
+  }
   for (const artist of artists) {
-    const hit = await attempt(
+    stage1.push(attempt(
       `https://lrclib.net/api/search?track_name=${encodeURIComponent(titles[0])}&artist_name=${encodeURIComponent(artist)}`,
       titles[0], artist,
-    )
-    if (hit) return { lyrics: hit, failed: false }
+    ))
   }
-  // 2) Title variants (dash/feat decorations LRCLIB may not know).
+  const hit1 = await firstHit(stage1)
+  if (hit1) return { lyrics: hit1, failed: false }
+
+  // Stage 2: title variants + album-scoped + broader free-text/title-only.
+  const stage2: Promise<Lyrics | null>[] = []
   for (const title of titles.slice(1)) {
-    const hit = await attempt(
+    stage2.push(attempt(
       `https://lrclib.net/api/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artists[0] || '')}`,
       title, artists[0] || '',
-    )
-    if (hit) return { lyrics: hit, failed: false }
+    ))
   }
-  // 3) Album-scoped structured search when the album differs from title.
   if (album && normTitle(album) !== normTitle(titles[0])) {
-    const hit = await attempt(
+    stage2.push(attempt(
       `https://lrclib.net/api/search?track_name=${encodeURIComponent(titles[0])}&album_name=${encodeURIComponent(album)}`,
       titles[0], artists[0] || '',
-    )
-    if (hit) return { lyrics: hit, failed: false }
+    ))
   }
-  // 4) Broader free-text searches, then title-only as last resort.
-  const queries = [
-    ...artists.slice(0, 2).map((a) => `${titles[0]} ${a}`),
-    titles[0],
-  ]
-  for (const q of queries) {
-    const hit = await attempt(
+  for (const q of [...artists.slice(0, 2).map((a) => `${titles[0]} ${a}`), titles[0]]) {
+    stage2.push(attempt(
       `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`,
       titles[0], artists[0] || '',
-    )
-    if (hit) return { lyrics: hit, failed: false }
+    ))
   }
-  // 5) lyrics.ovh plain fallback (free, no key) — only after LRCLIB
-  //    synced/plain variants above all missed.
+  const hit2 = await firstHit(stage2)
+  if (hit2) return { lyrics: hit2, failed: false }
+
+  // Stage 3: lyrics.ovh plain fallback (free, no key).
   if (artists.length) {
     const ovh = await fetchLyricsOvh(titles, artists)
     if (ovh.lyrics) return { lyrics: ovh.lyrics, failed: false }
