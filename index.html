@@ -24,7 +24,7 @@
     <meta name="format-detection" content="telephone=no" />
     <meta name="description" content="Vibeify is a free music streaming web app — listen to Bollywood, Punjabi and English songs in up to 320 kbps with synced lyrics, smart recommendations, playlists and radio. Feel the music." />
     <meta name="author" content="Krishna" />
-    <meta name="keywords" content="Vibeify, VIBEIFY, free music streaming, listen songs online, Bollywood songs, Punjabi songs, Hindi songs, synced lyrics, playlists, music player, 320 kbps" />
+    <meta name="keywords" content="Vibeify, VIBEIFY, free music streaming, listen songs online free, trending songs, Bollywood songs, Punjabi songs, Hindi songs, romantic songs, synced lyrics, songs with lyrics, playlists, online music player, 320 kbps" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <link rel="alternate" hreflang="en-IN" href="https://vibeify.github.io/" />
     <link rel="alternate" hreflang="x-default" href="https://vibeify.github.io/" />
@@ -36,14 +36,15 @@
     <meta property="og:locale" content="en_IN" />
     <link rel="canonical" href="https://vibeify.github.io/" />
     <meta property="og:url" content="https://vibeify.github.io/" />
-    <meta property="og:image" content="https://vibeify.github.io/icons/icon-512.png" />
-    <meta property="og:image:width" content="512" />
-    <meta property="og:image:height" content="512" />
+    <meta property="og:image" content="https://vibeify.github.io/og-cover.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="VIBEIFY logo — Feel the Music" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="VIBEIFY — Feel the Music | Free Music Streaming" />
     <meta name="twitter:description" content="Free music streaming up to 320 kbps with synced lyrics, smart recommendations and playlists." />
-    <meta name="twitter:image" content="https://vibeify.github.io/icons/icon-512.png" />
+    <meta name="twitter:image" content="https://vibeify.github.io/og-cover.png" />
     <meta name="twitter:image:alt" content="VIBEIFY logo — Feel the Music" />
     <link rel="preconnect" href="https://saavn-extension.work06731.workers.dev" crossorigin />
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin />
@@ -66,7 +67,12 @@
           "url": "https://vibeify.github.io/",
           "description": "Vibeify is a free music streaming web app with synced lyrics, smart recommendations, playlists and up to 320 kbps audio.",
           "inLanguage": "en-IN",
-          "publisher": { "@id": "https://vibeify.github.io/#organization" }
+          "publisher": { "@id": "https://vibeify.github.io/#organization" },
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": { "@type": "EntryPoint", "urlTemplate": "https://vibeify.github.io/#/search?q={search_term_string}" },
+            "query-input": "required name=search_term_string"
+          }
         },
         {
           "@type": "Organization",
@@ -88,10 +94,20 @@
           "operatingSystem": "Web",
           "browserRequirements": "Requires JavaScript",
           "inLanguage": "en-IN",
-          "image": "https://vibeify.github.io/icons/icon-512.png",
+          "image": "https://vibeify.github.io/og-cover.png",
+          "screenshot": "https://vibeify.github.io/og-cover.png",
           "featureList": ["Music streaming up to 320 kbps", "Synced lyrics", "Smart recommendations", "Playlists and library", "Radio and autoplay", "Audio quality settings"],
           "author": { "@type": "Person", "name": "Krishna", "url": "https://github.com/vibeify" },
           "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+        },
+        {
+          "@type": "FAQPage",
+          "@id": "https://vibeify.github.io/#faq",
+          "mainEntity": [
+            { "@type": "Question", "name": "Is VIBEIFY free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. VIBEIFY is free music streaming — listen to Bollywood, Punjabi and English songs in up to 320 kbps with no sign-up needed to play." } },
+            { "@type": "Question", "name": "Does VIBEIFY have synced lyrics?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. VIBEIFY shows synced, word-by-word lyrics that move with the song, with the current line kept in the middle of the screen." } },
+            { "@type": "Question", "name": "Can I install VIBEIFY as an app?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Install VIBEIFY as a PWA from your browser, or download the free Android app from the website." } }
+          ]
         }
       ]
     }
@@ -111,6 +127,21 @@
           <li>Create playlists, like songs, follow artists and build your library</li>
           <li>Search songs, albums and artists, explore moods and discover your vibe</li>
           <li>Install Vibeify as an app (PWA) on your phone or desktop</li>
+        </ul>
+        <h2>Frequently asked questions</h2>
+        <h3>Is VIBEIFY free?</h3>
+        <p>Yes. VIBEIFY is free music streaming — listen to Bollywood, Punjabi and English songs in up to 320 kbps with no sign-up needed to play.</p>
+        <h3>Does VIBEIFY have synced lyrics?</h3>
+        <p>Yes. VIBEIFY shows synced, word-by-word lyrics that move with the song, with the current line kept in the middle of the screen.</p>
+        <h3>Can I install VIBEIFY as an app?</h3>
+        <p>Yes. Install VIBEIFY as a PWA from your browser, or download the free Android app from the website.</p>
+        <h2>Explore</h2>
+        <ul>
+          <li><a href="https://vibeify.github.io/trending-songs/" style="color:#8fb0e8">Trending songs</a></li>
+          <li><a href="https://vibeify.github.io/bollywood-songs/" style="color:#8fb0e8">Bollywood songs</a></li>
+          <li><a href="https://vibeify.github.io/punjabi-songs/" style="color:#8fb0e8">Punjabi songs</a></li>
+          <li><a href="https://vibeify.github.io/synced-lyrics/" style="color:#8fb0e8">Synced lyrics</a></li>
+          <li><a href="https://vibeify.github.io/free-music-streaming/" style="color:#8fb0e8">Free music streaming</a></li>
         </ul>
         <p>Please enable JavaScript to use the Vibeify player. <a href="https://github.com/vibeify" style="color:#8fb0e8">Vibeify on GitHub</a></p>
       </main>
