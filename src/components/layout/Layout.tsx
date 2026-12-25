@@ -461,7 +461,7 @@ export function Layout() {
               <a
                 href="/vibeify.apk"
                 download="VIBEIFY.apk"
-                className="btn-cobalt mt-3 flex min-h-[48px] flex-none items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-[13px] font-bold"
+                className="mt-3 flex min-h-[48px] flex-none items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-cream/25 bg-transparent px-3 text-[13px] font-semibold text-cream transition hover:border-cobalt-bright hover:bg-white/[0.04]"
               >
                 <Download size={16} /> Download App (APK)
               </a>
