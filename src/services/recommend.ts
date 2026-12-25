@@ -3,13 +3,36 @@ import { cleanTitle, dedupe, leadArtist, normTitle, sameSong, songKey } from '..
 import { searchTracks } from './api/saavn'
 
 /**
- * VIBEIFY recommendation engine — fully client-side.
+ * VIBEIFY recommendation engine — explicit HYBRID, fully client-side.
  *
  * The catalog API only offers /api/search + /api/stream, so taste is
  * modelled locally (liked / recent / stats / follows / playlists),
  * candidates come from a small set of parallel seed searches, and every
  * candidate is scored, deduped and diversity-filtered here. Nothing is
  * invented: every recommended track is a real search result.
+ *
+ * Hybrid blend (each component normalised 0-100, see scoreCandidate):
+ *   1. Content-Based Filtering — artist affinity, curated similar-artist
+ *      clusters, language, mood, liked title vocabulary, duration fit.
+ *   2. Collaborative Filtering — item-item (artist-artist) co-occurrence
+ *      cosine similarity learned from this device's implicit-feedback
+ *      sessions (playlists, liked chunks, recent windows, co-credits).
+ *      HONESTY NOTE: there is no multi-user dataset available client-side
+ *      (Firebase stats are admin-only aggregate counts), so this is
+ *      on-device implicit-feedback CF, NOT cross-user CF. No cross-user
+ *      data is faked and no Firebase reads/writes are added for it.
+ *   3. Listening Behaviour — completion vs skip, recency decay, repeat
+ *      penalties, search intent, daypart, already-heard penalties.
+ * Popularity (pool position / cross-pool surfacing) is only a small
+ * prior, never the driver for users with history.
+ *
+ * Cold-start reweighting (see buildTasteProfile): weights interpolate
+ * with history strength s = 1 - exp(-signals/18) from guest
+ * {content .45, collaborative 0, behaviour .05, popularity .50} to
+ * established {content .35, collaborative .35, behaviour .25,
+ * popularity .05}. Thin history therefore leans on content+popularity
+ * and barely trusts the sparse CF matrix; if the matrix has no
+ * neighbours for the top artists its weight folds back into content.
  */
 
 // ---------------------------------------------------------------- taste ---
@@ -64,6 +87,43 @@ export interface TasteProfile {
   topMood: Mood | null
   topLanguage: Language
   fingerprint: string
+  // --- Hybrid engine fields (additive; older consumers ignore them) ---
+  /**
+   * Artist-artist CF matrix: key -> neighbour key -> cosine similarity
+   * (0-1) from on-device implicit-feedback sessions. Bounded: at most
+   * 240 artists, 24 neighbours each (see buildCoOccurrence).
+   */
+  coOccurrence: Record<string, Record<string, number>>
+  /** Lead-artist key -> mean completion ratio 0-1 (listened / duration). */
+  artistCompletion: Record<string, number>
+  /** Lead-artist key -> plays behind the completion estimate. */
+  artistCompletionPlays: Record<string, number>
+  /** Lead-artist key -> recency 0-1 (1 = most recently played artist). */
+  recentArtistRecency: Record<string, number>
+  /** Artist keys the user explicitly searched for (search intent). */
+  searchArtistKeys: string[]
+  /** Median liked/recent track duration in seconds; 0 when unknown. */
+  typicalDuration: number
+  /** 0 = guest/no history, ->1 = established listener. */
+  historyStrength: number
+  /** Cold-start-reweighted hybrid blend weights; always sum to 1. */
+  blendWeights: BlendWeights
+}
+
+/** Hybrid blend weights (content / collaborative / behaviour / popularity). */
+export interface BlendWeights {
+  content: number
+  collaborative: number
+  behaviour: number
+  popularity: number
+}
+
+/** Per-component scores for one recommendation, each normalised 0-100. */
+export interface ScoreBreakdown {
+  content: number
+  collaborative: number
+  behaviour: number
+  popularity: number
 }
 
 export const artistKey = (name: string) =>
@@ -175,6 +235,92 @@ const LANGUAGE_QUERY: Record<Language, string> = {
 
 // ------------------------------------------------------------ profile ---
 
+/**
+ * Collaborative filtering, on-device: artist-artist co-occurrence from
+ * implicit-feedback "sessions" — each playlist, chunks of the liked
+ * set, sliding windows over recent plays, and co-credited tracks.
+ * Artists that keep showing up together in THIS user's library are
+ * similar for this user, beyond the curated clusters.
+ *
+ * Bounded by construction (no O(n^2) blowup on huge libraries):
+ * at most 200 sessions, at most 16 distinct artists kept per session
+ * (the most frequent ones), at most 240 artists in the matrix and 24
+ * neighbours per artist. Worst case pair increments are therefore
+ * 200 * (16*15/2) = 24k, trivial on a phone.
+ * Similarity is cosine-normalised: co(a,b) / sqrt(freq(a) * freq(b)),
+ * where freq is the weighted number of sessions containing the artist,
+ * so one giant playlist cannot make everything look identical.
+ */
+function buildCoOccurrence(input: TasteInput): Record<string, Record<string, number>> {
+  const MAX_SESSIONS = 200
+  const MAX_PER_SESSION = 16
+  const MAX_ARTISTS = 240
+  const MAX_NEIGHBOURS = 24
+  const sessions: { keys: string[]; weight: number }[] = []
+  const pushSession = (names: string[], weight: number) => {
+    if (sessions.length >= MAX_SESSIONS) return
+    const counts = new Map<string, number>()
+    for (const name of names) {
+      const key = artistKey(name)
+      if (key.length >= 3) counts.set(key, (counts.get(key) || 0) + 1)
+    }
+    if (counts.size < 2) return
+    const keys = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, MAX_PER_SESSION)
+      .map(([key]) => key)
+    sessions.push({ keys, weight })
+  }
+
+  // Playlists are the strongest "these belong together" signal.
+  for (const p of input.playlists.slice(0, 40)) {
+    pushSession(p.tracks.slice(0, 200).map((t) => leadArtist(t)), 1)
+  }
+  // Liked set, chunked so a 500-song liked list is many small sessions
+  // (neighbours in the list were saved in the same era of taste), not
+  // one giant clique.
+  for (let i = 0; i < input.liked.length && i < 120; i += 12) {
+    pushSession(input.liked.slice(i, i + 12).map((t) => leadArtist(t)), 1.2)
+  }
+  // Recent plays: sliding windows = listening sessions.
+  for (let i = 0; i + 2 <= input.recent.length && i < 80; i += 4) {
+    pushSession(input.recent.slice(i, i + 8).map((t) => leadArtist(t)), 1)
+  }
+  // Co-credits: artists on the same track belong together.
+  const credited = [...input.liked.slice(0, 80), ...input.recent.slice(0, 50)]
+  for (const t of credited) {
+    const credits = creditsOf(t)
+    if (credits.length > 1) pushSession(credits, 0.7)
+  }
+
+  const freq: Record<string, number> = {}
+  for (const s of sessions) for (const k of s.keys) freq[k] = (freq[k] || 0) + s.weight
+  const kept = new Set(
+    Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, MAX_ARTISTS).map(([k]) => k),
+  )
+  const co: Record<string, Record<string, number>> = {}
+  for (const s of sessions) {
+    const keys = s.keys.filter((k) => kept.has(k))
+    for (let i = 0; i < keys.length; i++) {
+      for (let j = i + 1; j < keys.length; j++) {
+        const [a, b] = [keys[i], keys[j]]
+        ;(co[a] ||= {})[b] = (co[a][b] || 0) + s.weight
+        ;(co[b] ||= {})[a] = (co[b][a] || 0) + s.weight
+      }
+    }
+  }
+  const matrix: Record<string, Record<string, number>> = {}
+  for (const [a, neighbours] of Object.entries(co)) {
+    const sims = Object.entries(neighbours)
+      .map(([b, count]) => [b, count / Math.sqrt((freq[a] || 1) * (freq[b] || 1))] as const)
+      .filter(([, sim]) => sim >= 0.05)
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, MAX_NEIGHBOURS)
+    if (sims.length) matrix[a] = Object.fromEntries(sims)
+  }
+  return matrix
+}
+
 export function buildTasteProfile(input: TasteInput): TasteProfile {
   const weights: Record<string, number> = {}
   const names: Record<string, string> = {}
@@ -216,12 +362,13 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
   // Search intent is a strong Spotify-style signal: an artist/mood/language
   // the user actively looked for counts even before they press play.
   const searchTerms = [...new Set((input.searchHistory || []).map((q) => q.trim()).filter((q) => q.length >= 3))].slice(0, 8)
+  const searchArtistKeys: string[] = []
   const knownArtists = CLUSTERS.flat()
   searchTerms.forEach((q, i) => {
     const decay = Math.pow(0.85, i)
     const qk = artistKey(q)
     const hit = knownArtists.find((name) => qk === artistKey(name) || qk.includes(artistKey(name)) || artistKey(name).includes(qk))
-    if (hit) addArtist(hit, 2.4 * decay)
+    if (hit) { addArtist(hit, 2.4 * decay); searchArtistKeys.push(artistKey(hit)) }
     for (const m of Object.keys(MOOD_WORDS) as Mood[]) if (MOOD_WORDS[m].test(q)) moods[m] = (moods[m] || 0) + 1.6 * decay
     if (/punjabi/i.test(q)) languages.punjabi += 2 * decay
     else if (/bhojpuri/i.test(q)) languages.bhojpuri += 2 * decay
@@ -264,14 +411,27 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
   // Completion vs skip: seconds-per-play near full length = loved;
   // many plays with a few seconds each = skipped, stop pushing them.
   const skippedArtists = new Set<string>()
+  // Per-artist completion ratio for the behaviour component: mean of
+  // listened-seconds-per-play / duration, weighted by plays.
+  const completionSum: Record<string, number> = {}
+  const artistCompletionPlays: Record<string, number> = {}
   const byId = new Map([...input.liked, ...input.recent].map((t) => [t.id, t]))
   for (const [id, st] of Object.entries(input.trackStats || {})) {
     const t = byId.get(id)
     if (!t || !st.plays) continue
     const perPlay = st.seconds / st.plays
     const ratio = t.duration > 0 ? perPlay / t.duration : 0
-    if (st.plays >= 3 && perPlay < 25) skippedArtists.add(artistKey(leadArtist(t)))
+    const lead = artistKey(leadArtist(t))
+    if (t.duration > 0) {
+      completionSum[lead] = (completionSum[lead] || 0) + Math.min(1, ratio) * st.plays
+      artistCompletionPlays[lead] = (artistCompletionPlays[lead] || 0) + st.plays
+    }
+    if (st.plays >= 3 && perPlay < 25) skippedArtists.add(lead)
     else if (ratio >= 0.8 && st.plays >= 2) addArtist(leadArtist(t), 2.5)
+  }
+  const artistCompletion: Record<string, number> = {}
+  for (const [key, plays] of Object.entries(artistCompletionPlays)) {
+    if (plays > 0) artistCompletion[key] = (completionSum[key] || 0) / plays
   }
 
   const topArtists = Object.entries(weights)
@@ -311,6 +471,50 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     searchTerms.slice(0, 3).join('|'),
   ].join('::')
 
+  // --- Hybrid engine profile fields ---
+  const coOccurrence = buildCoOccurrence(input)
+  const recentArtistRecency: Record<string, number> = {}
+  input.recent.slice(0, 60).forEach((t, i) => {
+    const key = artistKey(leadArtist(t))
+    if (!(key in recentArtistRecency)) recentArtistRecency[key] = Math.pow(0.92, i)
+  })
+  const durations = [...input.liked, ...input.recent]
+    .map((t) => t.duration)
+    .filter((d) => d >= 100 && d <= 900)
+    .sort((a, b) => a - b)
+  const typicalDuration = durations.length >= 3 ? durations[Math.floor(durations.length / 2)] : 0
+
+  // Cold-start reweighting. `signals` counts meaningful taste evidence;
+  // strength s saturates (1 - exp(-signals/18)) so the first likes move
+  // the blend fast and a heavy listener is fully "established".
+  //   guest (s=0):       content .45 / CF 0    / behaviour .05 / pop .50
+  //   thin (s~0.3):      content .42 / CF .11  / behaviour .11 / pop .37
+  //   established (s=1): content .35 / CF .35  / behaviour .25 / pop .05
+  const signals =
+    input.liked.length +
+    input.recent.length * 0.7 +
+    input.followedArtists.length * 3 +
+    input.savedAlbums.length +
+    Math.min(24, input.playlists.reduce((n, p) => n + p.tracks.length, 0) * 0.25) +
+    Math.min(12, input.artistStats.reduce((n, a) => n + (a.plays || 0), 0) * 0.08) +
+    searchTerms.length * 1.5
+  const historyStrength = hasHistory ? 1 - Math.exp(-signals / 18) : 0
+  const s = historyStrength
+  const blendWeights: BlendWeights = {
+    content: 0.45 - 0.1 * s,
+    collaborative: 0.35 * s,
+    behaviour: 0.05 + 0.2 * s,
+    popularity: 0.5 - 0.45 * s,
+  }
+  // A CF matrix with no neighbours for the favourite artists (e.g. a
+  // one-artist listener) would just tax every candidate equally; fold
+  // its weight back into content instead of pretending it signalled.
+  const cfUsable = topArtists.slice(0, 5).some((a) => coOccurrence[a.key])
+  if (!cfUsable) {
+    blendWeights.content += blendWeights.collaborative
+    blendWeights.collaborative = 0
+  }
+
   return {
     artistWeights: weights,
     artistNames: names,
@@ -336,6 +540,14 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     topMood,
     topLanguage,
     fingerprint,
+    coOccurrence,
+    artistCompletion,
+    artistCompletionPlays,
+    recentArtistRecency,
+    searchArtistKeys,
+    typicalDuration,
+    historyStrength,
+    blendWeights,
   }
 }
 
@@ -343,7 +555,16 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
 
 export interface RecoTrack {
   track: Track
+  /**
+   * Final hybrid score (~0-100): weighted blend of `breakdown` using
+   * the profile's cold-start-reweighted blendWeights, minus small
+   * quality guardrails (junk variant / missing artwork). Mix builders
+   * may add row-specific boosts on top; `breakdown` stays the base
+   * hybrid components so it always explains the underlying ranking.
+   */
   score: number
+  /** Component scores, each normalised 0-100 (see header comment). */
+  breakdown: ScoreBreakdown
   reason: string
   /** 'taste' = from the user's own artists; 'explore' = new/trending. */
   kind: 'taste' | 'explore'
@@ -362,6 +583,19 @@ interface Candidate {
 const JUNK_TITLE = /\b(cover|karaoke|instrumental version|ringtone|status|whatsapp|slowed|sped up|bass boosted|8d audio|nightcore|reverb version|trending version|lofi version|remix)\b/i
 const FRESH_TITLE = /\b(202[56]|new song|latest)\b/i
 
+const clamp100 = (v: number) => Math.max(0, Math.min(100, v))
+const round1 = (v: number) => Math.round(v * 10) / 10
+
+/** Cosine CF similarity between two artist keys (matrix is pruned, so check both ways). */
+const cfSimilarity = (profile: TasteProfile, a: string, b: string): number =>
+  Math.max(profile.coOccurrence[a]?.[b] || 0, profile.coOccurrence[b]?.[a] || 0)
+
+/**
+ * Hybrid scoring: content + collaborative + behaviour, each 0-100,
+ * blended with the profile's cold-start weights, plus popularity as a
+ * small prior. See the file header for the weight schedule and the
+ * on-device-CF honesty note.
+ */
 export function scoreCandidate(
   c: Candidate,
   profile: TasteProfile,
@@ -376,96 +610,213 @@ export function scoreCandidate(
   if (opts.excludeTitles?.has(titleKey)) return null
 
   const credits = creditsOf(t)
+  const creditKeys = credits.map(artistKey)
   const leadKey = artistKey(leadArtist(t))
   const maxWeight = profile.topArtists[0]?.weight || 1
-  let score = 0
-  let reason = ''
-  let kind: 'taste' | 'explore' = 'explore'
+  const trackMoods = detectMoods(t)
 
-  // Artist affinity (lead credit full, featured credits partial).
+  // ---------------------------------------------------------- content ---
+  // Artist affinity (lead credit full, featured credits partial): 0-45.
   let affinity = 0
   let affinityName = ''
   credits.forEach((name, i) => {
-    const w = (profile.artistWeights[artistKey(name)] || 0) / maxWeight
+    const w = (profile.artistWeights[creditKeys[i]] || 0) / maxWeight
     const v = i === 0 ? w : w * 0.5
     if (v > affinity) {
       affinity = v
       affinityName = name
     }
   })
-  if (affinity > 0.04) {
-    score += affinity * 46
-    kind = 'taste'
-    reason = `Because you like ${affinityName}`
-  }
+  let content = affinity * 45
 
-  // Similar to a top artist (but not already a favourite) = exploration.
-  if (!reason && profile.hasHistory) {
+  // Curated cluster similarity to a top artist: 0-20, closer neighbours
+  // in the cluster list and stronger top artists count more.
+  let similarTo = ''
+  let clusterPoints = 0
+  if (profile.hasHistory) {
     for (const top of profile.topArtists.slice(0, 4)) {
-      if (similarArtistsFor(top.name).some((s) => artistKey(s) === leadKey)) {
-        score += 20
-        reason = `Similar to ${top.name}`
-        break
+      const idx = similarArtistsFor(top.name).findIndex((s) => artistKey(s) === leadKey)
+      if (idx < 0) continue
+      const closeness = Math.max(0.35, 1 - idx * 0.06)
+      const points = 20 * closeness * (0.5 + 0.5 * (top.weight / maxWeight))
+      if (points > clusterPoints) {
+        clusterPoints = points
+        similarTo = top.name
       }
     }
   }
+  content += clusterPoints
 
-  // Seed similarity (radio / "because you listened").
+  // Seed similarity (radio / "because you listened"): same artist 18,
+  // cluster neighbour of the seed 12. Content, because it is about
+  // what the track IS relative to the seed, not user behaviour.
   if (opts.seedArtistKey) {
-    if (leadKey === opts.seedArtistKey) score += 26
+    if (leadKey === opts.seedArtistKey) content += 18
     else if (similarArtistsFor(profile.artistNames[opts.seedArtistKey] || opts.seedArtistKey)
-      .some((s) => artistKey(s) === leadKey)) score += 16
+      .some((s) => artistKey(s) === leadKey)) content += 12
   }
 
-  // Language + mood fit.
+  // Language fit: share of the user's listening in this language, 0-15
+  // (neutral 7.5 for guests, who have no language signal yet).
   const lang = detectLanguage(t)
-  const totalLang = Object.values(profile.languages).reduce((a, b) => a + b, 0) || 1
-  score += (profile.languages[lang] / totalLang) * 14
-  const trackMoods = detectMoods(t)
-  const topMood = (Object.entries(profile.moods) as [Mood, number][])
-    .sort((a, b) => b[1] - a[1])[0]?.[0]
-  if (topMood && trackMoods.includes(topMood)) {
-    score += 7
-    if (!reason) reason = `Your ${topMood} vibe`
+  const totalLang = Object.values(profile.languages).reduce((a, b) => a + b, 0)
+  content += totalLang > 0 ? (profile.languages[lang] / totalLang) * 15 : 7.5
+
+  // Mood fit: 0-10 by share of the user's mood profile this track hits
+  // (neutral for guests).
+  const totalMood = Object.values(profile.moods).reduce((a, b) => a + (b || 0), 0)
+  const moodShare = totalMood > 0
+    ? trackMoods.reduce((n, m) => n + (profile.moods[m] || 0), 0) / totalMood
+    : 0
+  content += totalMood > 0 ? Math.min(10, moodShare * 14) : trackMoods.length ? 5 : 2.5
+  const topMood = profile.topMood
+
+  // Liked title vocabulary (dil, raat, ...): 0-8.
+  let wordScore = 0
+  for (const word of titleKey.split(' ')) wordScore += Math.min(3, profile.titleWords[word] || 0)
+  content += Math.min(8, wordScore)
+
+  // Duration fit: 0-7, Gaussian around the user's typical track length
+  // (neutral 3.5 when unknown). Listeners who finish 3-minute songs
+  // rarely finish 9-minute ones, and vice versa.
+  content += profile.typicalDuration > 0 && t.duration > 0
+    ? 7 * Math.exp(-(((t.duration - profile.typicalDuration) / 110) ** 2))
+    : 3.5
+  content = clamp100(content)
+
+  // ---------------------------------------------------- collaborative ---
+  // Item-item CF: how strongly the candidate's artists co-occur with
+  // the user's weighted top artists in implicit-feedback sessions.
+  // 0.62 * best similarity + 0.38 * affinity-weighted mean, calibrated
+  // x1.35 because raw cosines from small session counts run low.
+  // Self-similarity is excluded: a favourite artist earns its place via
+  // content affinity, CF is for the artists around them.
+  let collaborative = 0
+  if (profile.blendWeights.collaborative > 0 || opts.seedArtistKey) {
+    const userArtists = profile.topArtists.slice(0, 8)
+    creditKeys.forEach((key, i) => {
+      const factor = i === 0 ? 1 : 0.6
+      let bestSim = 0
+      let weighted = 0
+      let weightSum = 0
+      for (const u of userArtists) {
+        if (u.key === key) continue
+        const sim = cfSimilarity(profile, key, u.key)
+        const w = u.weight / maxWeight
+        weighted += sim * w
+        weightSum += w
+        // Best link, discounted when it is only to a minor favourite.
+        bestSim = Math.max(bestSim, sim * (0.5 + 0.5 * w))
+      }
+      const mean = weightSum > 0 ? weighted / weightSum : 0
+      const raw = 0.62 * bestSim + 0.38 * mean
+      collaborative = Math.max(collaborative, clamp100(raw * 1.35 * 100) * factor)
+    })
+    // Legacy coArtists signal folds into CF as a floor: it catches
+    // co-credit/co-playlist artists the pruned matrix dropped.
+    const coHit = profile.coArtists.find((x) => x.key === leadKey)
+    if (coHit) collaborative = Math.max(collaborative, Math.min(55, 22 + coHit.weight * 7))
+    // Radio: co-occurrence with the seed artist is CF evidence too.
+    if (opts.seedArtistKey && leadKey !== opts.seedArtistKey) {
+      collaborative = Math.max(collaborative, cfSimilarity(profile, leadKey, opts.seedArtistKey) * 85)
+    }
   }
 
-  // Learned co-listening similarity + liked title vocabulary.
-  const coHit = profile.coArtists.find((c) => c.key === leadKey)
-  if (coHit) {
-    score += Math.min(18, 8 + coHit.weight * 3)
-    if (!reason) { reason = 'Fans of your favourites play this'; kind = 'explore' }
+  // -------------------------------------------------------- behaviour ---
+  // Neutral 50 baseline: no behaviour evidence is neither good nor bad.
+  // Evidence moves it up (completion, recency, search intent, daypart)
+  // or down (skips, repeats, already heard/saved).
+  let behaviour = 50
+  const completion = profile.artistCompletion[leadKey]
+  if (profile.skippedArtists.has(leadKey)) behaviour -= 35
+  else if (completion !== undefined) {
+    const confidence = Math.min(1, (profile.artistCompletionPlays[leadKey] || 0) / 4)
+    behaviour += (completion - 0.5) * 44 * confidence
   }
-  let wordScore = 0
-  for (const word of normTitle(t.title).split(' ')) wordScore += Math.min(3, profile.titleWords[word] || 0)
-  score += Math.min(8, wordScore)
+  // Artist heard recently (but this title not): warm, not stale.
+  if (!profile.recentTitles.has(titleKey)) {
+    behaviour += (profile.recentArtistRecency[leadKey] || 0) * 14
+  }
+  const plays = profile.trackPlays[t.id] || 0
+  if (plays >= 5) behaviour -= 40
+  else if (plays >= 3) behaviour -= 22
+  else if (plays >= 1) behaviour -= 10
+  if (profile.recentTitles.has(titleKey)) behaviour -= 50
+  // Already saved in a playlist: known, not a discovery.
+  if (profile.playlistTitles.has(titleKey)) behaviour -= 30
+  // Search intent: actively looked for this artist / term.
+  let searchHit = false
+  if (profile.searchArtistKeys.includes(leadKey)) {
+    behaviour += 18
+    searchHit = true
+  } else if (c.source === 'search') {
+    behaviour += 10
+    searchHit = true
+  } else if (profile.searchTerms.some((q) => q.length >= 4 && `${t.title} ${t.artist}`.toLowerCase().includes(q.toLowerCase()))) {
+    behaviour += 6
+    searchHit = true
+  }
   // Time-of-day context (Spotify daypart): night = chill/romantic,
   // morning = energetic/devotional, evening = party/romantic.
   const hour = new Date().getHours()
   const daypart: Mood[] = hour < 6 ? ['chill', 'sad'] : hour < 11 ? ['energetic', 'devotional']
     : hour < 17 ? ['energetic', 'party'] : hour < 22 ? ['party', 'romantic'] : ['chill', 'romantic']
-  if (trackMoods.some((m) => daypart.includes(m))) score += 5
-  if (profile.skippedArtists.has(leadKey)) score -= 20
+  if (trackMoods.some((m) => daypart.includes(m))) behaviour += 10
+  behaviour = clamp100(behaviour)
 
-  // Popularity proxy: early position + surfaced by several pools.
-  score += Math.max(0, 12 - c.bestPos * 0.7) + Math.min(8, (c.pools - 1) * 3)
-  // Freshness.
-  if (FRESH_TITLE.test(t.title)) score += 4
-  if (c.source === 'trending' || c.source === 'new') score += 5
+  // ------------------------------------------------------- popularity ---
+  // Small prior only: early pool position + surfaced by several pools
+  // + fresh/trending source. Weight is 0.50 for guests (nothing else
+  // to go on) and 0.05 once taste is established.
+  let popularity =
+    Math.max(0, 1 - c.bestPos / 18) * 60 +
+    Math.min(1, (c.pools - 1) / 3) * 25
+  if (FRESH_TITLE.test(t.title)) popularity += 8
+  if (c.source === 'trending' || c.source === 'new') popularity += 10
+  popularity = clamp100(popularity)
 
-  // Penalties: heard a lot already, junk variants, no artwork.
-  const plays = profile.trackPlays[t.id] || 0
-  if (plays >= 5) score -= 22
-  else if (plays >= 3) score -= 12
-  else if (plays >= 1) score -= 5
-  if (profile.recentTitles.has(titleKey)) score -= 26
-  // Already saved in a playlist: known, not a discovery.
-  if (profile.playlistTitles.has(titleKey)) score -= 16
-  if (JUNK_TITLE.test(cleanTitle(t.title))) score -= 18
-  if (!t.artwork) score -= 4
+  // ------------------------------------------------------------ blend ---
+  const w = profile.blendWeights
+  let score =
+    w.content * content +
+    w.collaborative * collaborative +
+    w.behaviour * behaviour +
+    w.popularity * popularity
+  // Quality guardrails, outside the blend: junk variants and missing
+  // artwork are catalog problems, not taste signals.
+  if (JUNK_TITLE.test(cleanTitle(t.title))) score -= 14
+  if (!t.artwork) score -= 3
 
-  if (c.source === 'search' && c.query) { score += 9; if (!reason || reason.startsWith('Similar')) reason = `From your search for ${c.query}` }
-  if (!reason) reason = c.source === 'trending' ? 'Trending now' : c.source === 'new' ? 'New release pick' : 'New for you'
-  return { track: t, score, reason, kind }
+  // Reason reflects the dominant component where sensible, keeping the
+  // existing strings Home chips and mix filters already rely on.
+  const kind: 'taste' | 'explore' = affinity > 0.04 ? 'taste' : 'explore'
+  let reason = ''
+  if (affinity > 0.04) {
+    reason = `Because you like ${affinityName}`
+  } else if (collaborative >= 28 && w.collaborative * collaborative >= w.content * content * 0.8) {
+    reason = 'Fans of your favourites play this'
+  } else if (similarTo) {
+    reason = `Similar to ${similarTo}`
+  }
+  if (searchHit && c.source === 'search' && c.query && (!reason || reason.startsWith('Similar'))) {
+    reason = `From your search for ${c.query}`
+  }
+  if (!reason && topMood && trackMoods.includes(topMood)) reason = `Your ${topMood} vibe`
+  if (!reason) {
+    reason = c.source === 'trending' ? 'Trending now' : c.source === 'new' ? 'New release pick' : 'New for you'
+  }
+  return {
+    track: t,
+    score,
+    breakdown: {
+      content: round1(content),
+      collaborative: round1(collaborative),
+      behaviour: round1(behaviour),
+      popularity: round1(popularity),
+    },
+    reason,
+    kind,
+  }
 }
 
 /** Greedy diversity pick: artist caps + 70% taste / 30% exploration. */
@@ -797,7 +1148,10 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   const onRepeat: RecoMix | null = profile.onRepeat.length >= 6 ? {
     id: 'on-repeat', title: 'On Repeat',
     subtitle: 'Songs you cannot stop playing',
-    tracks: profile.onRepeat.map((track) => ({ track, score: 0, reason: 'On repeat', kind: 'taste' as const })),
+    tracks: profile.onRepeat.map((track) => ({
+      track, score: 0, reason: 'On repeat', kind: 'taste' as const,
+      breakdown: { content: 0, collaborative: 0, behaviour: 100, popularity: 0 },
+    })),
     accent: accents[1],
   } : null
 
