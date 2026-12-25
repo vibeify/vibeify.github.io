@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { TrackRow } from '../components/cards/TrackCard'
 import { Artwork } from '../components/common/Artwork'
+import { TrackShareRow } from '../components/common/Growth'
 import { Breadcrumbs, ErrorState, PageShell, Section, TrackRowSkeletons } from '../components/common/ui'
 import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
@@ -157,6 +158,7 @@ export default function TrackPage() {
               <Share2 size={20} />
             </button>
           </div>
+          <TrackShareRow track={track} />
           {!playing && (
             <p className="mt-4 text-[13px] text-fog">Tap Play — the song is ready in your player.</p>
           )}
