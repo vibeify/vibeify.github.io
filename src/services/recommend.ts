@@ -11,28 +11,41 @@ import { searchTracks } from './api/saavn'
  * candidate is scored, deduped and diversity-filtered here. Nothing is
  * invented: every recommended track is a real search result.
  *
- * Hybrid blend (each component normalised 0-100, see scoreCandidate):
- *   1. Content-Based Filtering — artist affinity, curated similar-artist
- *      clusters, language, mood, liked title vocabulary, duration fit.
- *   2. Collaborative Filtering — item-item (artist-artist) co-occurrence
+ * Hybrid blend (each component normalised 0-100, see scoreCandidate).
+ * Established listeners get the PDF formula
+ *   Score = 0.30*Content + 0.30*Behaviour + 0.20*User(CF)
+ *         + 0.10*Discovery + 0.10*Popularity
+ *   1. Content — artist affinity, curated similar-artist clusters,
+ *      language, mood, liked title vocabulary, duration fit.
+ *   2. Behaviour — completion vs early skip, recency decay, repeat
+ *      penalties, search intent, daypart, already-heard penalties,
+ *      explicit "Not interested" artist penalty.
+ *   3. User / Collaborative — item-item (artist-artist) co-occurrence
  *      cosine similarity learned from this device's implicit-feedback
  *      sessions (playlists, liked chunks, recent windows, co-credits).
  *      HONESTY NOTE: there is no multi-user dataset available client-side
  *      (Firebase stats are admin-only aggregate counts), so this is
  *      on-device implicit-feedback CF, NOT cross-user CF. No cross-user
  *      data is faked and no Firebase reads/writes are added for it.
- *   3. Listening Behaviour — completion vs skip, recency decay, repeat
- *      penalties, search intent, daypart, already-heard penalties.
- * Popularity (pool position / cross-pool surfacing) is only a small
- * prior, never the driver for users with history.
+ *   4. Discovery — novelty near taste: unfamiliar artist, unplayed,
+ *      deeper in the catalog pools, yet cluster/CF-adjacent.
+ *   5. Popularity — pool position / cross-pool surfacing prior.
  *
  * Cold-start reweighting (see buildTasteProfile): weights interpolate
  * with history strength s = 1 - exp(-signals/18) from guest
- * {content .45, collaborative 0, behaviour .05, popularity .50} to
- * established {content .35, collaborative .35, behaviour .25,
- * popularity .05}. Thin history therefore leans on content+popularity
- * and barely trusts the sparse CF matrix; if the matrix has no
- * neighbours for the top artists its weight folds back into content.
+ * {content .40, behaviour .05, collaborative 0, discovery .05,
+ * popularity .50} to the established formula above. Thin history
+ * therefore leans on content+popularity and barely trusts the sparse
+ * CF matrix; if the matrix has no neighbours for the top artists its
+ * weight folds back into content (the one documented deviation).
+ *
+ * Signal weights (SIGNAL_WEIGHTS) feed artist affinity: complete +3,
+ * like +5, playlist +6 (capped per artist), replay +4, early-skip -4,
+ * not-interested -10 (track hard-excluded; artist penalty decays with
+ * a 60-day half-life). Signals are deduped by title/artist so one song
+ * saved in five playlists cannot count five times. There is no
+ * backend: no Postgres/Redis/cross-user model exists or is simulated;
+ * the bundle is cached on-device (memory + localStorage) as fallback.
  */
 
 // ---------------------------------------------------------------- taste ---
@@ -53,7 +66,21 @@ export interface TasteInput {
   /** Track id -> plays + listened seconds (completion / skip signal). */
   trackStats?: Record<string, { plays: number; seconds: number }>
   searchHistory?: string[]
+  /** Explicit negative feedback; hard-excluded from every recommendation. */
+  notInterested?: { track: Track; at?: number }[]
+  /** Cold-start taste-picker artists (explicit taste, like a follow). */
+  tasteArtists?: string[]
 }
+
+/** PDF signal weights for artist affinity (see header). */
+export const SIGNAL_WEIGHTS = {
+  complete: 3,
+  like: 5,
+  playlist: 6,
+  replay: 4,
+  earlySkip: -4,
+  notInterested: -10,
+} as const
 
 export interface TasteProfile {
   /** Normalised artist key -> affinity weight (higher = stronger taste). */
@@ -104,6 +131,11 @@ export interface TasteProfile {
   searchArtistKeys: string[]
   /** Median liked/recent track duration in seconds; 0 when unknown. */
   typicalDuration: number
+  /** Not-interested track ids + normalised titles (hard exclusion). */
+  notInterestedIds: Set<string>
+  notInterestedTitles: Set<string>
+  /** Lead-artist key -> decayed not-interested penalty magnitude (0-20). */
+  notInterestedArtistPenalty: Record<string, number>
   /** 0 = guest/no history, ->1 = established listener. */
   historyStrength: number
   /** Cold-start-reweighted hybrid blend weights; always sum to 1. */
@@ -115,6 +147,7 @@ export interface BlendWeights {
   content: number
   collaborative: number
   behaviour: number
+  discovery: number
   popularity: number
 }
 
@@ -123,6 +156,7 @@ export interface ScoreBreakdown {
   content: number
   collaborative: number
   behaviour: number
+  discovery: number
   popularity: number
 }
 
@@ -340,20 +374,44 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     for (const m of detectMoods(t)) moods[m] = (moods[m] || 0) + w * 0.6
   }
 
-  input.liked.forEach((t) => addTrack(t, 3))
+  // Like +5, deduped by title (a song liked via two catalog copies is
+  // still one signal).
+  const likedSeen = new Set<string>()
+  for (const t of input.liked) {
+    const key = normTitle(t.title)
+    if (!key || likedSeen.has(key)) continue
+    likedSeen.add(key)
+    addTrack(t, SIGNAL_WEIGHTS.like)
+  }
+  // Recent plays decay by position (no per-play timestamps are stored,
+  // so position is the honest time-decay proxy).
   input.recent.forEach((t, i) => addTrack(t, 2.6 * Math.pow(0.93, i)))
   input.followedArtists.forEach((name) => addArtist(name, 4))
+  // Cold-start taste picks are explicit taste: same weight as a like.
+  ;(input.tasteArtists || []).forEach((name) => addArtist(name, SIGNAL_WEIGHTS.like))
   input.savedAlbums.forEach((a) => addArtist(a.artist, 2))
-  // Playlists: real taste, but capped per artist so one big playlist
-  // cannot drown out likes/recent.
+  // Playlist +6, capped per artist and deduped by title across
+  // playlists: three saved songs by one artist earn the full +6, one
+  // song saved in five playlists still counts once, and one giant
+  // playlist cannot drown out likes.
   const playlistPerArtist: Record<string, number> = {}
+  const playlistSeen = new Set<string>()
   for (const p of input.playlists) {
     for (const t of p.tracks) {
+      const titleKey = normTitle(t.title)
+      if (!titleKey || playlistSeen.has(titleKey)) continue
+      playlistSeen.add(titleKey)
       const lead = artistKey(leadArtist(t))
       if ((playlistPerArtist[lead] || 0) >= 4) continue
       playlistPerArtist[lead] = (playlistPerArtist[lead] || 0) + 1
-      addTrack(t, 1.1)
+      addTrack(t, 1.1) // language/mood/featured-credit colour
     }
+  }
+  for (const [lead, count] of Object.entries(playlistPerArtist)) {
+    // Top the lead artist up to min(+6, 2 per saved song) in total.
+    const target = Math.min(SIGNAL_WEIGHTS.playlist, count * 2)
+    const already = count * 1.1
+    if (target > already && names[lead]) addArtist(names[lead], target - already)
   }
   for (const s of input.artistStats) {
     addArtist(s.name, Math.min(8, 1.6 * Math.log1p(Math.max(0, s.plays || 0)) + Math.max(0, s.seconds || 0) / 900))
@@ -427,7 +485,40 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
       artistCompletionPlays[lead] = (artistCompletionPlays[lead] || 0) + st.plays
     }
     if (st.plays >= 3 && perPlay < 25) skippedArtists.add(lead)
-    else if (ratio >= 0.8 && st.plays >= 2) addArtist(leadArtist(t), 2.5)
+  }
+  // Complete +3 / replay +4 / early-skip -4, once per artist (deduped):
+  // ten finished songs by one artist must not stack to +30.
+  const signalled = new Set<string>()
+  for (const [id, st] of Object.entries(input.trackStats || {})) {
+    const t = byId.get(id)
+    if (!t || !st.plays) continue
+    const lead = artistKey(leadArtist(t))
+    const perPlay = st.seconds / st.plays
+    const ratio = t.duration > 0 ? perPlay / t.duration : 0
+    if (ratio >= 0.8 && st.plays >= 2 && !signalled.has(`c:${lead}`)) {
+      signalled.add(`c:${lead}`)
+      addArtist(leadArtist(t), SIGNAL_WEIGHTS.complete)
+    }
+    if (st.plays >= 3 && ratio >= 0.5 && !signalled.has(`r:${lead}`)) {
+      signalled.add(`r:${lead}`)
+      addArtist(leadArtist(t), SIGNAL_WEIGHTS.replay)
+    }
+  }
+  // Early-skip -4 is applied as a behaviour penalty in scoreCandidate
+  // (skippedArtists), not by erasing affinity the user may still have.
+  // Not-interested -10: track hard-excluded below; the artist penalty
+  // decays with a 60-day half-life (floor 25% so old feedback still
+  // counts a little) and caps at 20 however many songs were hidden.
+  const notInterestedArtistPenalty: Record<string, number> = {}
+  for (const e of input.notInterested || []) {
+    const lead = artistKey(leadArtist(e.track))
+    if (lead.length < 3) continue
+    const ageDays = e.at ? Math.max(0, (Date.now() - e.at) / 86400000) : 0
+    const decay = Math.max(0.25, Math.pow(0.5, ageDays / 60))
+    notInterestedArtistPenalty[lead] = Math.min(
+      20,
+      (notInterestedArtistPenalty[lead] || 0) + Math.abs(SIGNAL_WEIGHTS.notInterested) * decay,
+    )
   }
   const artistCompletion: Record<string, number> = {}
   for (const [key, plays] of Object.entries(artistCompletionPlays)) {
@@ -440,7 +531,8 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     .slice(0, 12)
 
   const hasHistory =
-    input.liked.length + input.recent.length + input.followedArtists.length + searchTerms.length > 0 ||
+    input.liked.length + input.recent.length + input.followedArtists.length +
+      (input.tasteArtists?.length || 0) + searchTerms.length > 0 ||
     input.artistStats.some((s) => s.plays > 0)
 
   const seedTrack = input.recent[0] || input.liked[0] || null
@@ -469,6 +561,9 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     input.savedAlbums.length,
     Math.floor(input.artistStats.reduce((n, a) => n + (a.plays || 0), 0) / 10),
     searchTerms.slice(0, 3).join('|'),
+    (input.notInterested?.length || 0),
+    input.notInterested?.[0]?.track.id || '',
+    (input.tasteArtists || []).join('|'),
   ].join('::')
 
   // --- Hybrid engine profile fields ---
@@ -487,13 +582,13 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
   // Cold-start reweighting. `signals` counts meaningful taste evidence;
   // strength s saturates (1 - exp(-signals/18)) so the first likes move
   // the blend fast and a heavy listener is fully "established".
-  //   guest (s=0):       content .45 / CF 0    / behaviour .05 / pop .50
-  //   thin (s~0.3):      content .42 / CF .11  / behaviour .11 / pop .37
-  //   established (s=1): content .35 / CF .35  / behaviour .25 / pop .05
+  //   guest (s=0):       C .40 / B .05 / U 0   / D .05 / P .50
+  //   established (s=1): C .30 / B .30 / U .20 / D .10 / P .10 (PDF)
   const signals =
     input.liked.length +
     input.recent.length * 0.7 +
     input.followedArtists.length * 3 +
+    (input.tasteArtists?.length || 0) * 2 +
     input.savedAlbums.length +
     Math.min(24, input.playlists.reduce((n, p) => n + p.tracks.length, 0) * 0.25) +
     Math.min(12, input.artistStats.reduce((n, a) => n + (a.plays || 0), 0) * 0.08) +
@@ -501,10 +596,11 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
   const historyStrength = hasHistory ? 1 - Math.exp(-signals / 18) : 0
   const s = historyStrength
   const blendWeights: BlendWeights = {
-    content: 0.45 - 0.1 * s,
-    collaborative: 0.35 * s,
-    behaviour: 0.05 + 0.2 * s,
-    popularity: 0.5 - 0.45 * s,
+    content: 0.4 - 0.1 * s,
+    collaborative: 0.2 * s,
+    behaviour: 0.05 + 0.25 * s,
+    discovery: 0.05 + 0.05 * s,
+    popularity: 0.5 - 0.4 * s,
   }
   // A CF matrix with no neighbours for the favourite artists (e.g. a
   // one-artist listener) would just tax every candidate equally; fold
@@ -540,6 +636,9 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     topMood,
     topLanguage,
     fingerprint,
+    notInterestedIds: new Set((input.notInterested || []).map((e) => e.track.id)),
+    notInterestedTitles: new Set((input.notInterested || []).map((e) => normTitle(e.track.title))),
+    notInterestedArtistPenalty,
     coOccurrence,
     artistCompletion,
     artistCompletionPlays,
@@ -607,6 +706,8 @@ export function scoreCandidate(
   // Hard filters: short clips, already liked, explicitly excluded.
   if (t.duration > 0 && t.duration < 100) return null
   if (profile.likedIds.has(t.id) || profile.likedTitles.has(titleKey)) return null
+  // Explicit negative feedback always wins, in every row and radio.
+  if (profile.notInterestedIds.has(t.id) || profile.notInterestedTitles.has(titleKey)) return null
   if (opts.excludeTitles?.has(titleKey)) return null
 
   const credits = creditsOf(t)
@@ -728,6 +829,9 @@ export function scoreCandidate(
   // or down (skips, repeats, already heard/saved).
   let behaviour = 50
   const completion = profile.artistCompletion[leadKey]
+  // Early-skip (-4 signal) and not-interested (-10, decayed) artist
+  // penalties, scaled into the 0-100 behaviour component.
+  behaviour -= Math.min(40, (profile.notInterestedArtistPenalty[leadKey] || 0) * 2.5)
   if (profile.skippedArtists.has(leadKey)) behaviour -= 35
   else if (completion !== undefined) {
     const confidence = Math.min(1, (profile.artistCompletionPlays[leadKey] || 0) / 4)
@@ -775,12 +879,28 @@ export function scoreCandidate(
   if (c.source === 'trending' || c.source === 'new') popularity += 10
   popularity = clamp100(popularity)
 
+  // -------------------------------------------------------- discovery ---
+  // Novelty near taste, not randomness: an unfamiliar, unplayed artist
+  // found deeper in the pools scores high only when cluster/CF links
+  // tie them to the user's taste. Favourite-artist repeats score low.
+  let discovery = 0
+  discovery += affinity === 0 ? 28 : affinity < 0.25 ? 16 : affinity < 0.6 ? 8 : 3
+  discovery += (1 - (profile.recentArtistRecency[leadKey] || 0)) * 10
+  discovery += plays === 0 ? 12 : plays === 1 ? 5 : 0
+  discovery += c.bestPos >= 6 ? 12 : c.bestPos >= 3 ? 8 : 2
+  discovery += c.pools <= 1 ? 8 : c.pools === 2 ? 4 : 0
+  if (clusterPoints > 0 || collaborative >= 20) discovery += 10
+  if (FRESH_TITLE.test(t.title)) discovery += 4
+  if (profile.notInterestedArtistPenalty[leadKey]) discovery -= 25
+  discovery = clamp100(discovery)
+
   // ------------------------------------------------------------ blend ---
   const w = profile.blendWeights
   let score =
     w.content * content +
     w.collaborative * collaborative +
     w.behaviour * behaviour +
+    w.discovery * discovery +
     w.popularity * popularity
   // Quality guardrails, outside the blend: junk variants and missing
   // artwork are catalog problems, not taste signals.
@@ -812,6 +932,7 @@ export function scoreCandidate(
       content: round1(content),
       collaborative: round1(collaborative),
       behaviour: round1(behaviour),
+      discovery: round1(discovery),
       popularity: round1(popularity),
     },
     reason,
@@ -983,6 +1104,10 @@ export interface RecoBundle {
   dailyMix: RecoTrack[]
   dailyLabel: string
   dailyMixes: RecoMix[]
+  /** Lesser-known, taste-adjacent picks (low popularity, high discovery). */
+  hiddenGems: RecoTrack[]
+  /** Most-played songs lately (real play counts, >=2 plays). */
+  heavyRotation: RecoTrack[]
   discoverWeekly: RecoMix | null
   releaseRadar: RecoMix | null
   onRepeat: RecoMix | null
@@ -992,12 +1117,60 @@ export interface RecoBundle {
 let bundleCache: { key: string; at: number; bundle: RecoBundle } | null = null
 let bundleInflight: { key: string; promise: Promise<RecoBundle> } | null = null
 const BUNDLE_TTL = 10 * 60 * 1000
+const BUNDLE_STORAGE_KEY = 'vibeify-reco-cache-v1'
+
+/** Strip anything the listener has since liked/hidden from a stale bundle. */
+function filterBundle(bundle: RecoBundle, profile: TasteProfile): RecoBundle {
+  const keep = (r: RecoTrack) => {
+    const key = normTitle(r.track.title)
+    return !profile.notInterestedIds.has(r.track.id) && !profile.notInterestedTitles.has(key)
+  }
+  const mix = (m: RecoMix | null): RecoMix | null => {
+    if (!m) return null
+    const tracks = m.tracks.filter(keep)
+    return tracks.length >= 6 ? { ...m, tracks } : null
+  }
+  const because = bundle.becauseRows
+    .map((row) => ({ ...row, tracks: row.tracks.filter(keep) }))
+    .filter((row) => row.tracks.length >= 4)
+  return {
+    ...bundle,
+    madeForYou: bundle.madeForYou.filter(keep),
+    becauseRows: because,
+    becauseYouListened: because[0] || null,
+    moreLikeFavourites: bundle.moreLikeFavourites.filter(keep),
+    hiddenGems: (bundle.hiddenGems || []).filter(keep),
+    heavyRotation: bundle.heavyRotation || [],
+    dailyMix: bundle.dailyMix.filter(keep),
+    dailyMixes: bundle.dailyMixes.map(mix).filter((m): m is RecoMix => m !== null),
+    discoverWeekly: mix(bundle.discoverWeekly),
+    releaseRadar: mix(bundle.releaseRadar),
+  }
+}
+
+function readStoredBundle(): { key: string; at: number; bundle: RecoBundle } | null {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(BUNDLE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { key?: string; at?: number; bundle?: RecoBundle }
+    if (!parsed.key || !parsed.bundle || !Array.isArray(parsed.bundle.madeForYou)) return null
+    return { key: parsed.key, at: parsed.at || 0, bundle: parsed.bundle }
+  } catch {
+    return null
+  }
+}
 
 /** Cached bundle for instant revisit; stale entries refresh in background. */
 export function getCachedBundle(profile: TasteProfile): RecoBundle | null {
-  if (!bundleCache) return null
   const key = `${profile.fingerprint}::${dayKey()}`
-  return bundleCache.key === key ? bundleCache.bundle : null
+  if (bundleCache?.key === key) return bundleCache.bundle
+  const stored = readStoredBundle()
+  if (stored?.key === key) {
+    bundleCache = stored
+    return filterBundle(stored.bundle, profile)
+  }
+  return null
 }
 
 export function fetchRecommendations(profile: TasteProfile): Promise<RecoBundle> {
@@ -1008,8 +1181,26 @@ export function fetchRecommendations(profile: TasteProfile): Promise<RecoBundle>
   if (bundleInflight?.key === key) return bundleInflight.promise
   const promise = buildBundle(profile)
     .then((bundle) => {
+      // Cached fallback: every pool failed/empty -> serve the last good
+      // bundle from this device (filtered for new feedback) instead of
+      // blank rows. Only a bundle with real picks replaces the cache.
+      if (!bundle.madeForYou.length) {
+        const stored = readStoredBundle()
+        if (stored?.bundle.madeForYou.length) return filterBundle(stored.bundle, profile)
+        return bundle
+      }
       bundleCache = { key, at: Date.now(), bundle }
+      try {
+        localStorage.setItem(BUNDLE_STORAGE_KEY, JSON.stringify(bundleCache))
+      } catch {
+        /* storage full/blocked: memory cache still serves this session */
+      }
       return bundle
+    })
+    .catch((err) => {
+      const stored = readStoredBundle()
+      if (stored?.bundle.madeForYou.length) return filterBundle(stored.bundle, profile)
+      throw err
     })
     .finally(() => {
       if (bundleInflight?.key === key) bundleInflight = null
@@ -1087,6 +1278,37 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
     .map((r) => ({ ...r, score: r.score + (r.reason.startsWith('Similar to') ? 10 : 0) }))
   const moreLikeFavourites = profile.hasHistory ? take(favScored, 12) : []
 
+  // Hidden Gems: explore-kind candidates the charts have not pushed to
+  // the top (low popularity prior) but discovery/content tie to taste.
+  // "Hidden" is relative to the catalog pools — the API exposes no
+  // global play counts, so no stronger claim is made in the UI copy.
+  const gemPool = scored
+    .filter((r) => r.kind === 'explore' && r.breakdown.discovery >= 55)
+    .map((r) => ({
+      ...r,
+      score: r.score + r.breakdown.discovery * 0.25 - r.breakdown.popularity * 0.15,
+      reason: 'Hidden gem · new for you',
+    }))
+    .sort((a, b) => b.score - a.score)
+  let hiddenGems = take(gemPool.filter((r) => r.breakdown.popularity <= 55), 12)
+  if (hiddenGems.length < 4) {
+    hiddenGems = [...hiddenGems, ...take(gemPool.filter((r) => r.breakdown.popularity > 55 && r.breakdown.popularity <= 75), 12 - hiddenGems.length)]
+  }
+
+  // Your Heavy Rotation: the listener's own most-played songs (real
+  // on-device play counts). Bypasses scoreCandidate like On Repeat —
+  // liked/heard exclusion would empty the very row that celebrates them.
+  const heavyRotation: RecoTrack[] = profile.onRepeat
+    .filter((t) => (profile.trackPlays[t.id] || 0) >= 2)
+    .slice(0, 14)
+    .map((track) => ({
+      track,
+      score: 0,
+      reason: `${profile.trackPlays[track.id]} plays`,
+      kind: 'taste' as const,
+      breakdown: { content: 0, collaborative: 0, behaviour: 100, discovery: 0, popularity: 0 },
+    }))
+
   // Daily Mix — seeded by date + taste so it refreshes daily, stable today.
   const rng = seededRng(`${dayKey()}::${profile.fingerprint}`)
   const dailyScored = scored.map((r) => ({ ...r, score: r.score + rng() * 18 }))
@@ -1150,7 +1372,7 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
     subtitle: 'Songs you cannot stop playing',
     tracks: profile.onRepeat.map((track) => ({
       track, score: 0, reason: 'On repeat', kind: 'taste' as const,
-      breakdown: { content: 0, collaborative: 0, behaviour: 100, popularity: 0 },
+      breakdown: { content: 0, collaborative: 0, behaviour: 100, discovery: 0, popularity: 0 },
     })),
     accent: accents[1],
   } : null
@@ -1162,6 +1384,8 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
     becauseRows,
     moreLikeFavourites,
     dailyMixes,
+    hiddenGems,
+    heavyRotation,
     discoverWeekly,
     releaseRadar,
     onRepeat,
