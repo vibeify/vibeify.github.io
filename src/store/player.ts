@@ -37,6 +37,7 @@ interface PlayerState {
   lyricsOpen: boolean
   queueOpen: boolean
   sleepEndsAt: number | null
+  sleepStartedAt: number | null
   sleepAtTrackEnd: boolean
   /** What is driving the queue right now (AI DJ / Radio / Party), for UI labels. */
   sessionLabel: string | null
@@ -434,6 +435,7 @@ export const usePlayer = create<PlayerState>()(
       lyricsOpen: false,
       queueOpen: false,
       sleepEndsAt: null,
+      sleepStartedAt: null,
       sleepAtTrackEnd: false,
       sessionLabel: null,
       history: [],
@@ -778,19 +780,20 @@ export const usePlayer = create<PlayerState>()(
       setSleepAtTrackEnd: (v) => {
         if (sleepTimer) clearInterval(sleepTimer)
         engine.setVolume(get().volume)
-        set({ sleepAtTrackEnd: v, sleepEndsAt: null })
+        set({ sleepAtTrackEnd: v, sleepEndsAt: null, sleepStartedAt: null })
         useUi.getState().toast(v ? 'Sleep timer: end of track' : 'Sleep timer off')
       },
       setSleepTimer: (minutes) => {
         if (sleepTimer) clearInterval(sleepTimer)
         engine.setVolume(get().volume)
         if (!minutes || !Number.isFinite(minutes) || minutes <= 0) {
-          set({ sleepEndsAt: null, sleepAtTrackEnd: false })
+          set({ sleepEndsAt: null, sleepStartedAt: null, sleepAtTrackEnd: false })
           useUi.getState().toast('Sleep timer off')
           return
         }
-        const ends = Date.now() + minutes * 60 * 1000
-        set({ sleepEndsAt: ends, sleepAtTrackEnd: false })
+        const started = Date.now()
+        const ends = started + minutes * 60 * 1000
+        set({ sleepEndsAt: ends, sleepStartedAt: started, sleepAtTrackEnd: false })
         useUi.getState().toast(`Sleep timer: ${minutes} min`)
         sleepTimer = setInterval(() => {
           const remaining = ends - Date.now()
@@ -804,7 +807,7 @@ export const usePlayer = create<PlayerState>()(
             transitioning = false
             engine.pauseAll()
             engine.setVolume(usePlayer.getState().volume)
-            usePlayer.setState({ playing: false, sleepEndsAt: null })
+            usePlayer.setState({ playing: false, sleepEndsAt: null, sleepStartedAt: null })
             useUi.getState().toast('Sleep timer ended')
           }
         }, 250)
