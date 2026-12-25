@@ -384,7 +384,7 @@ export function Layout() {
             )}
           </nav>
 
-          <div className="mt-8 hidden min-h-0 flex-1 flex-col lg:flex">
+          <div className="mt-8 flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between px-2">
               <p className="eyebrow">Your Playlists</p>
               <button
@@ -395,7 +395,7 @@ export function Layout() {
                 <Plus size={17} />
               </button>
             </div>
-            <div className="mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
+            <div className="mt-2 min-h-[3rem] flex-1 space-y-0.5 overflow-y-auto pr-1">
               <Link
                 to="/library"
                 className="flex min-h-[48px] items-center gap-3 rounded-xl px-2.5 transition hover:bg-white/[0.04]"
@@ -416,7 +416,7 @@ export function Layout() {
                 >
                   <span className="grid h-10 w-10 flex-none place-items-center overflow-hidden rounded-lg bg-panel text-fog">
                     {p.tracks[0]?.artwork ? (
-                      <img src={p.tracks[0].artwork} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                      <img src={p.tracks[0].artwork} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                     ) : (
                       <ListMusic size={17} />
                     )}
@@ -437,20 +437,20 @@ export function Layout() {
               <a
                 href="/vibeify.apk"
                 download="VIBEIFY.apk"
-                className="btn-cobalt mt-3 flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-3 text-[13px] font-bold"
+                className="btn-cobalt mt-3 flex min-h-[48px] flex-none items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-[13px] font-bold"
               >
                 <Download size={16} /> Download App (APK)
               </a>
             )}
             <button
               onClick={() => setSettingsOpen(true)}
-              className="mt-3 flex min-h-[48px] items-center gap-3 rounded-xl px-3 text-left text-[13px] font-semibold text-fog transition hover:bg-white/[0.04] hover:text-cream"
+              className="mt-3 flex min-h-[48px] flex-none items-center gap-3 rounded-xl px-3 text-left text-[13px] font-semibold text-fog transition hover:bg-white/[0.04] hover:text-cream"
             >
               <Settings size={17} /> Settings
             </button>
             <button
               onClick={() => setAuthOpen(true)}
-              className="mt-2 flex min-h-[52px] items-center gap-3 rounded-xl border border-line bg-panel px-3 text-left transition hover:border-cobalt-bright"
+              className="mt-2 flex min-h-[52px] flex-none items-center gap-3 rounded-xl border border-line bg-panel px-3 text-left transition hover:border-cobalt-bright"
               aria-label={authUser ? 'Your account' : 'Log in to sync your library'}
             >
               {authUser?.photoURL ? (
@@ -481,7 +481,7 @@ export function Layout() {
                 </span>
               </span>
             </button>
-            <div className="flex items-center gap-1 px-2 pt-4">
+            <div className="flex flex-none items-center gap-1 px-2 pt-4">
               <button
                 onClick={() => useUi.getState().setAboutOpen(true)}
                 className="-my-2 inline-flex min-h-[44px] items-center rounded text-[11px] font-semibold text-fog transition hover:text-cream"
@@ -498,7 +498,7 @@ export function Layout() {
               </button>
               <span className="ml-auto text-[10px] font-semibold tracking-wider text-fog/60">v1.0.0</span>
             </div>
-            <p className="px-2 pt-2 text-[10px] font-semibold tracking-[0.28em] text-fog/70">
+            <p className="flex-none px-2 pt-2 text-[10px] font-semibold tracking-[0.28em] text-fog/70">
               MUSIC HAS A NEW FEELING
             </p>
           </div>
