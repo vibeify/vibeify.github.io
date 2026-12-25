@@ -37,12 +37,12 @@ const NAV = [
   { to: '/search', label: 'Search', icon: Search, end: false },
   { to: '/vibe', label: 'Discover Your Vibe', icon: Sparkles, end: false },
   { to: '/features', label: 'Features', icon: LayoutGrid, end: false },
-  { to: '/party', label: 'Party', icon: PartyPopper, end: false },
   { to: '/library', label: 'Library', icon: Library, end: false },
 ]
 
-/** Mobile bottom nav: six tabs max, so Features takes the Vibe slot
- *  (Vibe stays in the sidebar, footer and Features page). */
+/** Mobile bottom nav: Features takes the Vibe slot (Vibe stays in the
+ *  sidebar, footer and Features page). Party Mode lives once, under
+ *  Features in the sidebar menu — no duplicate Party entry. */
 const NAV_MOBILE = NAV.filter((n) => n.to !== '/vibe')
 
 /** New-feature shortcuts under Features in the sidebar menu. */
@@ -613,7 +613,7 @@ export function Layout() {
         aria-label="Mobile"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="grid grid-cols-6">
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${NAV_MOBILE.length}, minmax(0, 1fr))` }}>
           {NAV_MOBILE.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
