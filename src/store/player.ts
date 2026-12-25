@@ -126,6 +126,10 @@ function crossfadeRamps(
 // True while a new track's stream is loading; timeupdate from the previous
 // track must not paint a stale seek position onto the new one.
 let loadInFlight = false
+// Track whose stream is actually loaded on the active deck. While a
+// new track buffers, the deck may still hold the previous song's src;
+// toggle() must never resume that stale src under the new title.
+let loadedTrackId = ''
 
 // Offline blob URLs per deck, revoked when that deck loads something else.
 const deckObjectUrls = new Map<HTMLAudioElement, string>()
@@ -240,6 +244,7 @@ async function transitionTo(track: Track, fadeSec: number): Promise<boolean> {
     return true
   }
   engine.swap()
+  loadedTrackId = track.id
   loadInFlight = false
   failureStreak = 0
   preloadedId = ''
@@ -332,6 +337,7 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       return
     }
     setDeckSrc(engine.audio, url, offline)
+    loadedTrackId = track.id
     engine.setRate(useSettings.getState().speed)
     engine.setVolume(usePlayer.getState().volume)
     engine.setMuted(usePlayer.getState().muted)
@@ -366,7 +372,7 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       if (seq !== loadSeq) return
       return loadAndPlay(track, attempt + 1, startAt)
     }
-    usePlayer.setState({ playing: false, buffering: false , progress: startAt, resumeAt: startAt})
+    usePlayer.setState({ playing: false, buffering: false })
     failureStreak += 1
     const { queue, index } = usePlayer.getState()
     if (failureStreak < 3 && queue.length > 1 && index + 1 < queue.length) {
@@ -450,9 +456,16 @@ export const usePlayer = create<PlayerState>()(
         // Queue never holds the same song twice (variants included).
         const clean = dedupe(sanitized)
         const start = Math.max(0, clean.findIndex((t) => sameSong(t, sanitized[rawStart])))
-        const queue = shuffle
-          ? [clean[start], ...clean.filter((_, i) => i !== start).sort(() => Math.random() - 0.5)]
-          : clean
+        let queue = clean
+        if (shuffle) {
+          // Fisher-Yates: sort(() => Math.random() - 0.5) is biased.
+          const rest = clean.filter((_, i) => i !== start)
+          for (let i = rest.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1))
+            ;[rest[i], rest[j]] = [rest[j], rest[i]]
+          }
+          queue = [clean[start], ...rest]
+        }
         const index = shuffle ? 0 : start
         set({ queue, index, history: [], shuffle: shuffle || get().shuffle, sessionLabel: null })
         await loadAndPlay(queue[index])
@@ -471,9 +484,24 @@ export const usePlayer = create<PlayerState>()(
       },
 
       toggle: async () => {
-        const { current, playing, resumeAt, progress } = get()
+        const { current, playing, buffering, resumeAt, progress } = get()
         if (!current) return
+        sessionSeq += 1 // manual control cancels a pending auto-next/ad wait
+        if (!playing && (buffering || loadInFlight || transitioning)) {
+          // A new track is still loading and the deck may still hold
+          // the previous song's src — resuming would play the old song
+          // under the new title. Cancel the pending load instead.
+          loadSeq += 1
+          loadInFlight = false
+          transitioning = false
+          cancelFade()
+          engine.pauseAll()
+          engine.setVolume(get().volume)
+          set({ playing: false, buffering: false })
+          return
+        }
         if (playing) {
+          if (transitioning) loadSeq += 1 // stop in-flight crossfade reviving playback
           cancelFade()
           transitioning = false
           engine.pauseAll()
@@ -481,8 +509,10 @@ export const usePlayer = create<PlayerState>()(
           set({ playing: false, resumeAt: engine.audio.currentTime, progress: engine.audio.currentTime })
         } else {
           try {
-            if (!engine.audio.src) {
-              // First play after a reload: seek back to the saved position.
+            if (!engine.audio.src || loadedTrackId !== current.id) {
+              // First play after a reload (or deck holds a stale src
+              // from a cancelled load): load this track, seek back to
+              // the saved position.
               const startAt = Math.max(resumeAt, progress)
               const dur = current.duration || get().duration
               await loadAndPlay(current, false, dur && startAt >= dur - 2 ? 0 : startAt)
@@ -501,11 +531,18 @@ export const usePlayer = create<PlayerState>()(
       },
 
       next: async (auto = false) => {
-        const { queue, index, shuffle, repeat, current, history } = get()
-        if (!queue.length) return
+        if (!get().queue.length) return
+        // Manual next supersedes any pending auto-next (ad break /
+        // similar fetch); auto-next captures the session and bails
+        // after every await if the user started something meanwhile,
+        // so it can never hijack the track they just chose.
+        if (!auto) sessionSeq += 1
+        const seq = sessionSeq
+        const { repeat, current } = get()
         if (auto && repeat === 'one' && current) {
           engine.seek(0)
           await engine.play().catch(() => loadAndPlay(current, true))
+          if (seq !== sessionSeq) return
           set({ playing: true, progress: 0, resumeAt: 0 })
           useStats.getState().recordPlay(current)
           recordGlobalPlay(current)
@@ -522,8 +559,12 @@ export const usePlayer = create<PlayerState>()(
           ) {
             set({ playing: false })
             await maybeAdBreak(cfg.adBreakEverySongs)
+            if (seq !== sessionSeq) return // user took over during the break
           }
         }
+        // Re-read: queue/index may have changed while awaiting above.
+        const { queue, index, shuffle, history } = get()
+        if (!queue.length) return
         let nextIndex: number
         if (shuffle && queue.length > 1) {
           // The pick was planned early so it could preload gaplessly.
@@ -540,7 +581,9 @@ export const usePlayer = create<PlayerState>()(
             set({ buffering: true })
             try {
               const heard = [...queue, ...history]
-              const more = dedupe(await similarTracks(current, queue, 15))
+              const fetched = await similarTracks(current, queue, 15)
+              if (seq !== sessionSeq) return // superseded while fetching
+              const more = dedupe(fetched)
                 .filter((t) => !heard.some((h) => sameSong(h, t)))
               if (more.length) {
                 const extended = [...get().queue, ...more]
@@ -553,8 +596,11 @@ export const usePlayer = create<PlayerState>()(
               /* fall through to stop */
             } finally {
               autoplayFetching = false
-              set({ buffering: false })
+              // Only clear buffering if still ours — a track the user
+              // started meanwhile owns the buffering flag now.
+              if (seq === sessionSeq) set({ buffering: false })
             }
+            if (seq !== sessionSeq) return
             set({ playing: false })
             return
           } else {
@@ -568,6 +614,7 @@ export const usePlayer = create<PlayerState>()(
       },
 
       prev: async () => {
+        sessionSeq += 1 // manual control cancels a pending auto-next/ad wait
         const { queue, index, history, progress, current } = get()
         if (!current && !queue.length) return
         if (progress > 3 && current) {
@@ -702,6 +749,7 @@ export const usePlayer = create<PlayerState>()(
           return { queue, index }
         }),
       jumpTo: async (i) => {
+        sessionSeq += 1 // manual control cancels a pending auto-next/ad wait
         const { queue, current, history } = get()
         if (!Number.isInteger(i) || !queue[i]) return
         if (current) set({ history: [...history.slice(-30), current] })
