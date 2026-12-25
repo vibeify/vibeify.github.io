@@ -15,6 +15,7 @@ import type { RecoMix, RecoTrack } from '../services/recommend'
 import { useAuth } from '../store/auth'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
+import { useRecommendation } from '../store/recommendation'
 import type { Track } from '../types'
 import { cleanTitle, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, withoutSongs } from '../utils/format'
 
@@ -256,7 +257,7 @@ function MixCard({ mix, covers }: { mix: RecoMix; covers: string[] }) {
       <span className="relative block aspect-square overflow-hidden" style={{ background: `linear-gradient(150deg, ${mix.accent}, #171817 88%)` }}>
         {covers.length > 1 ? (
           <span className="grid h-full grid-cols-2">
-            {covers.map((src) => <Artwork key={src} src={src} className="h-full w-full object-cover opacity-90 transition duration-700 group-hover:scale-[1.05]" />)}
+            {covers.map((src) => <span key={src} className="block h-full min-h-0 overflow-hidden"><Artwork src={src} className="h-full w-full opacity-90 transition duration-700 group-hover:scale-[1.05]" /></span>)}
           </span>
         ) : covers[0] ? (
           <Artwork src={covers[0]} className="h-full w-full object-cover opacity-90 transition duration-700 group-hover:scale-[1.05]" />
@@ -276,6 +277,67 @@ function MixCard({ mix, covers }: { mix: RecoMix; covers: string[] }) {
   )
 }
 
+
+/** Cold-start taste picker: guests pick a few artists and the mixes
+ *  personalize immediately — no account or listening history needed. */
+const TASTE_ARTISTS = [
+  'Arijit Singh', 'Shreya Ghoshal', 'Diljit Dosanjh', 'AP Dhillon',
+  'Pritam', 'Anuv Jain', 'Badshah', 'Sunidhi Chauhan',
+  'Prateek Kuhad', 'Pawan Singh', 'Ed Sheeran', 'Taylor Swift',
+]
+function TastePicker() {
+  const [picked, setPicked] = useState<string[]>([])
+  const setTasteArtists = useRecommendation((st) => st.setTasteArtists)
+  const dismiss = useRecommendation((st) => st.dismissTastePicker)
+  const toggle = (name: string) =>
+    setPicked((cur) => (cur.includes(name) ? cur.filter((x) => x !== name) : [...cur, name].slice(0, 8)))
+  return (
+    <Reveal>
+      <Section
+        eyebrow="New here?"
+        title="Pick a few favourites"
+        subtitle="Tell us who you love and your mixes become personal right away"
+      >
+        <div className="mx-5 rounded-2xl border border-line bg-panel/80 p-4 md:mx-8 md:p-5">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Pick favourite artists">
+            {TASTE_ARTISTS.map((name) => {
+              const active = picked.includes(name)
+              return (
+                <button
+                  key={name}
+                  aria-pressed={active}
+                  onClick={() => toggle(name)}
+                  className={`min-h-[44px] rounded-full border px-4 text-[13px] font-semibold transition active:scale-95 ${
+                    active
+                      ? 'border-cobalt-bright bg-cobalt/[0.18] text-cream'
+                      : 'border-line text-fog hover:border-cream/30 hover:text-cream'
+                  }`}
+                >
+                  {name}
+                </button>
+              )
+            })}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <button
+              className="btn-cobalt flex min-h-[44px] items-center rounded-full px-6 text-sm font-bold disabled:opacity-50"
+              disabled={!picked.length}
+              onClick={() => setTasteArtists(picked)}
+            >
+              Personalize my mixes{picked.length ? ` (${picked.length})` : ''}
+            </button>
+            <button
+              className="flex min-h-[44px] items-center rounded-full border border-line px-5 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+              onClick={dismiss}
+            >
+              Skip for now
+            </button>
+          </div>
+        </div>
+      </Section>
+    </Reveal>
+  )
+}
 
 export default function Home() {
   const trending = useTracks(COLLECTIONS.trending.query, 18)
@@ -317,6 +379,9 @@ export default function Home() {
   const playQueue = usePlayer((s) => s.playQueue)
   const playTrack = usePlayer((s) => s.playTrack)
   const { bundle: reco, loading: recoLoading } = useRecommendations()
+  const tasteArtists = useRecommendation((s) => s.tasteArtists)
+  const tasteDismissed = useRecommendation((s) => s.tastePickerDismissed)
+  const personalizedOn = useRecommendation((s) => s.personalized)
   const daily = useMemo(() => reco?.dailyMix.map((r) => r.track) || [], [reco])
 
   const trendingTracks = useMemo(() => dedupe(preferFullLength(trending.tracks)), [trending.tracks])
@@ -375,10 +440,10 @@ export default function Home() {
       { tracks: trendingTracks, tag: 'Trending' },
     ]
     const picks: { track: Track; tag: string }[] = []
-    for (let i = 0; picks.length < 8 && i < 24; i++) {
+    for (let i = 0; picks.length < 16 && i < 32; i++) {
       for (const { tracks, tag } of sources) {
         const t = tracks[i]
-        if (!t || picks.length >= 8) continue
+        if (!t || picks.length >= 16) continue
         if (picks.some((x) => sameSong(x.track, t))) continue
         picks.push({ track: t, tag })
       }
@@ -395,8 +460,32 @@ export default function Home() {
   // each other either.
   const rows = useMemo(() => {
     const claimed: Track[] = hero ? [hero] : []
+    // Artwork uniqueness across Home: the catalog often gives unrelated
+    // tracks one generic compilation poster ("Trending Love Songs",
+    // "Romantic Classics"). A poster already shown for a different song
+    // is swapped for the track's own album cover when that is distinct;
+    // otherwise the track is skipped and the next candidate fills the
+    // slot, so no two cards on screen share identical artwork.
+    const claimedArtwork = new Set<string>()
+    const resolveArtwork = (track: Track): Track | null => {
+      if (!track.artwork || !claimedArtwork.has(track.artwork)) {
+        if (track.artwork) claimedArtwork.add(track.artwork)
+        return track
+      }
+      const album = track.albumArtwork
+      if (album && album !== track.artwork && !claimedArtwork.has(album)) {
+        claimedArtwork.add(album)
+        return { ...track, artwork: album }
+      }
+      return null
+    }
     const take = (tracks: Track[], limit = 14) => {
-      const row = withoutSongs(tracks, claimed).slice(0, limit)
+      const row: Track[] = []
+      for (const t of withoutSongs(tracks, claimed)) {
+        if (row.length >= limit) break
+        const resolved = resolveArtwork(t)
+        if (resolved) row.push(resolved)
+      }
       claimed.push(...row)
       return row
     }
@@ -406,20 +495,27 @@ export default function Home() {
         if (row.length >= limit) break
         if (claimed.some((x) => sameSong(x, r.track))) continue
         if (row.some((x) => sameSong(x.track, r.track))) continue
-        row.push(r)
+        const resolved = resolveArtwork(r.track)
+        if (resolved) row.push(resolved === r.track ? r : { ...r, track: resolved })
       }
       claimed.push(...row.map((r) => r.track))
       return row
     }
-    const quick = quickPicks.filter(
-      (pick) => !claimed.some((x) => sameSong(x, pick.track)),
-    )
+    const quick: typeof quickPicks = []
+    for (const pick of quickPicks) {
+      if (quick.length >= 8) break
+      if (claimed.some((x) => sameSong(x, pick.track))) continue
+      const resolved = resolveArtwork(pick.track)
+      if (resolved) quick.push(resolved === pick.track ? pick : { ...pick, track: resolved })
+    }
     claimed.push(...quick.map((pick) => pick.track))
     const picked = takeReco(madeForYou)
+    const heavy = takeReco(reco?.heavyRotation || [])
     const because = (reco?.becauseRows || [])
       .map((row) => ({ ...row, tracks: takeReco(row.tracks) }))
       .filter((row) => row.tracks.length > 0)
     const moreLike = takeReco(reco?.moreLikeFavourites || [])
+    const gems = takeReco(reco?.hiddenGems || [])
     const continueRow = take(recent, 12)
     const trendingRow = take(trendingTracks)
     const newRow = take(preferFullLength(newReleases.tracks))
@@ -453,7 +549,7 @@ export default function Home() {
         .filter((art) => art && !claimedArt.has(art)),
     )]
     return {
-      quick, picked, because, moreLike, continueRow, trendingRow,
+      quick, picked, heavy, because, moreLike, gems, continueRow, trendingRow,
       newRow, albums, punjabiRow, romanticRow, englishRow, likedRow,
       mixCards, moodArt,
     }
@@ -630,6 +726,10 @@ export default function Home() {
         </Reveal>
       )}
 
+      {personalizedOn && reco && !reco.personalized && !tasteArtists.length && !tasteDismissed && (
+        <TastePicker />
+      )}
+
       {/* Made For You — Spotify-style personalized mixes, right up top */}
       {(recoLoading || reco) && (
         <Reveal>
@@ -661,6 +761,16 @@ export default function Home() {
         loading={recoLoading}
       />
 
+      {rows.heavy.length >= 4 && (
+        <RecoSection
+          eyebrow="Your heavy rotation"
+          title="On Heavy Rotation"
+          subtitle="The songs you keep coming back to"
+          items={rows.heavy}
+          loading={false}
+        />
+      )}
+
       {rows.because.map((row) => (
         <RecoSection
           key={row.seed.id}
@@ -680,6 +790,16 @@ export default function Home() {
         items={rows.moreLike}
         loading={false}
       />
+
+      {rows.gems.length >= 4 && (
+        <RecoSection
+          eyebrow="Hidden gems"
+          title="Hidden Gems"
+          subtitle="Lesser-known picks near your taste — not the chart toppers"
+          items={rows.gems}
+          loading={false}
+        />
+      )}
 
       {/* Advertisement (admin ads toggle; hidden when off) */}
       <div className="px-5 md:px-8">
