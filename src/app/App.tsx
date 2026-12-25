@@ -47,16 +47,19 @@ export default function App() {
       }
     ).connection
     if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return
+    // Only the most likely next pages: warming every chunk (Party,
+    // Admin-adjacent pages, Track…) competed with artwork/API traffic
+    // on phone connections. Hover/focus preload covers the rest.
     const warm = () =>
-      Object.entries(loaders)
-        .filter(([name]) => name !== 'AdminPage')
-        .forEach(([, load]) => void load().catch(() => {}))
+      [loaders.SearchPage, loaders.Explore, loaders.Library].forEach((load) =>
+        void load().catch(() => {}),
+      )
     const idle = window.requestIdleCallback?.bind(window)
     if (idle) {
-      const id = idle(warm, { timeout: 2500 })
+      const id = idle(warm, { timeout: 4000 })
       return () => window.cancelIdleCallback?.(id)
     }
-    const t = setTimeout(warm, 1200)
+    const t = setTimeout(warm, 2500)
     return () => clearTimeout(t)
   }, [])
   return (
