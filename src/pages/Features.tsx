@@ -1,5 +1,5 @@
 import {
-  ArrowRight, AudioLines, BarChart3, Compass, Download, Mic2, Settings2, Sparkles,
+  ArrowRight, AudioLines, BarChart3, Compass, Download, Keyboard, ListMusic, Mic, Mic2, Palette, Settings2, Sparkles,
 } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -14,6 +14,7 @@ import { useUi } from '../store/ui'
 export default function Features() {
   const [params] = useSearchParams()
   const setSettingsOpen = useUi((s) => s.setSettingsOpen)
+  const setShortcutsOpen = useUi((s) => s.setShortcutsOpen)
 
   useEffect(() => {
     const section = params.get('section')
@@ -61,6 +62,34 @@ export default function Features() {
       text: 'Turn the line that hits you into a premium card. Open lyrics on any song and tap Share lyrics.',
       action: 'Find a song',
       to: '/search',
+    },
+    {
+      icon: Mic,
+      title: 'Voice Search',
+      text: 'Tap the mic in Search and just say the song, artist or mood — no typing needed.',
+      action: 'Try voice search',
+      to: '/search',
+    },
+    {
+      icon: Palette,
+      title: 'Accent Themes & HD Audio',
+      text: 'Five accent colours, HD streaming quality, playback speed and lyrics animation styles.',
+      action: 'Open settings',
+      onClick: () => setSettingsOpen(true),
+    },
+    {
+      icon: ListMusic,
+      title: 'Playlist Import & Export',
+      text: 'Back up your playlists as a file, or bring one in — your library stays yours.',
+      action: 'Go to Library',
+      to: '/library',
+    },
+    {
+      icon: Keyboard,
+      title: 'Keyboard Shortcuts',
+      text: 'Space to play or pause, arrows to seek and change volume, Ctrl+K to search instantly.',
+      action: 'See shortcuts',
+      onClick: () => setShortcutsOpen(true),
     },
   ]
 

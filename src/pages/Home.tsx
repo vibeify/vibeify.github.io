@@ -462,7 +462,7 @@ export default function Home() {
           variants={heroAnim}
           initial="hidden"
           animate="show"
-          className="relative max-w-2xl px-5 py-7 sm:px-6 sm:py-10 md:px-12 md:py-16"
+          className="relative max-w-2xl px-5 py-7 sm:px-6 sm:py-10 md:px-12 md:py-16 xl:max-w-xl"
         >
           <motion.p variants={heroItem} className="eyebrow">
             {greeting}

@@ -146,7 +146,7 @@ export default function Party() {
               Start a party
             </button>
             <form
-              className="flex items-center gap-2"
+              className="flex max-w-full flex-wrap items-center justify-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault()
                 const c = normalizePartyCode(joinInput)

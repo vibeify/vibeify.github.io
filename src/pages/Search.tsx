@@ -449,7 +449,7 @@ export default function SearchPage() {
                         Artist · {topArtist.tracks.length} songs
                         {topArtist.tracks[0] && ` · ${cleanTitle(topArtist.tracks[0].title)}`}
                       </p>
-                      <div className="mt-4 flex gap-2.5 max-sm:-ml-[96px] max-sm:w-[calc(100%+96px)] sm:flex-wrap">
+                      <div className="mt-4 flex flex-wrap gap-2.5">
                         <button
                           className="btn-primary flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-sm font-bold sm:flex-none sm:px-6"
                           onClick={() => void playQueue(topArtist.tracks.map((t) => ({ ...t, primaryArtist: topArtist.name })))}
