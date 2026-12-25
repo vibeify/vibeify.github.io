@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { AlertCircle, ChevronRight, Music2, RotateCcw } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { ReactNode, RefObject } from 'react'
+import { useEffect, useRef } from 'react'; import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 export function Section({
@@ -163,7 +163,7 @@ export function EqBars() {
 }
 
 
-export function InfiniteSentinel({ sentinelRef, hasMore, label = 'Loading more…' }: { sentinelRef: RefObject<HTMLDivElement | null>; hasMore: boolean; label?: string }) {
+export function InfiniteSentinel({ sentinelRef, hasMore, onVisible, active = true, loading = false, label = 'Loading more…' }: { sentinelRef?: { current: HTMLDivElement | null }; hasMore?: boolean; onVisible?: () => void; active?: boolean; loading?: boolean; label?: string }) { const localRef = useRef<HTMLDivElement | null>(null); const ref = sentinelRef ?? localRef; useEffect(() => { const el = ref.current; if (!el || !active || !onVisible || typeof IntersectionObserver === 'undefined') return; const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) onVisible() }, { rootMargin: '700px' }); observer.observe(el); return () => observer.disconnect() }, [active, onVisible, ref]); if (hasMore === false && !onVisible) return null; if (!active && !loading) return <div ref={ref} />
   if (!hasMore) return null
-  return <div ref={sentinelRef} className="flex justify-center py-8 text-[13px] text-fog" aria-live="polite">{label}</div>
+  return <div ref={ref} className="flex justify-center py-8 text-[13px] text-fog" aria-live="polite">{label}</div>
 }
