@@ -848,3 +848,30 @@ button, a, [role="button"], input, select, textarea { -webkit-tap-highlight-colo
 button { touch-action: manipulation; }
 /* Optical sizing makes Fraunces headings render at their designed shapes. */
 .font-display { font-optical-sizing: auto; }
+
+/* --- Final premium finishing (2026-12-25) --- */
+/* Native controls/scrollbars render dark everywhere, not just via meta. */
+:root { color-scheme: dark; }
+/* Chrome autofill paints login fields white/yellow — keep them ink. */
+input:-webkit-autofill, input:-webkit-autofill:hover,
+input:-webkit-autofill:focus, input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #20211f inset;
+  -webkit-text-fill-color: #f2f0e9;
+  caret-color: #f2f0e9;
+  transition: background-color 9999s ease-in-out 0s;
+}
+/* Headings balance across lines; body copy avoids orphan words. */
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
+/* Anchor/feature-card jumps land below the header, glide when allowed. */
+html { scroll-padding-top: 5.5rem; }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+/* Covers never drag as ghost images on desktop. */
+img { -webkit-user-drag: none; user-select: none; }
+/* One disabled language across every button. */
+button:disabled { cursor: not-allowed; }
+button:disabled:not(.play-main):not(.play-fab) { opacity: 0.55; }
+/* Numbers in stats/timers never jitter width while counting. */
+.tabular-nums { font-variant-numeric: tabular-nums; }
