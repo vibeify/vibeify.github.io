@@ -16,15 +16,15 @@ import { prefetchArtist, prefetchStream } from '../../utils/prefetch'
 import { EqBars } from '../common/ui'
 
 export function TrackMenu({
-  track, queue, onRemove, onMoveUp, onMoveDown,
+  track, queue, onRemove, removeLabel, onMoveUp, onMoveDown,
 }: {
   track: Track
   queue?: Track[]
-  onRemove?: () => void
+  onRemove?: () => void  removeLabel?: string
   onMoveUp?: () => void
   onMoveDown?: () => void
 }) {
-  const [open, setOpen] = useState(false)
+  void removeLabel  const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
@@ -254,12 +254,12 @@ export const TrackCard = memo(function TrackCard({ track, queue, reason }: { tra
 })
 
 export const TrackRow = memo(function TrackRow({
-  track, queue, index, onRemove, onMoveUp, onMoveDown, reason,
+  track, queue, index, onRemove, removeLabel, onMoveUp, onMoveDown, reason,
 }: {
   track: Track
   queue?: Track[]
   index?: number
-  onRemove?: () => void
+  onRemove?: () => void  removeLabel?: string
   onMoveUp?: () => void
   onMoveDown?: () => void
   reason?: string
@@ -334,7 +334,7 @@ export const TrackRow = memo(function TrackRow({
       <TrackMenu
         track={track}
         queue={queue}
-        onRemove={onRemove}
+        onRemove={onRemove} removeLabel={removeLabel}
         onMoveUp={onMoveUp}
         onMoveDown={onMoveDown}
       />
