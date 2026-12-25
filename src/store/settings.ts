@@ -23,24 +23,18 @@ export const QUALITY_KBPS: Record<AudioQuality, number> = {
 export type LyricsFlashStyle =
   | 'light-sweep'
   | 'karaoke'
-  | 'pill'
-  | 'neon'
-  | 'underline'
-  | 'bounce'
-  | 'wave'
+  | 'aurora'
+  | 'spotlight'
+  | 'rise'
   | 'letter'
-  | 'minimal'
 
 export const LYRICS_FLASH_STYLES: { id: LyricsFlashStyle; label: string; hint: string }[] = [
-  { id: 'light-sweep', label: 'Light Sweep', hint: 'Light travels across the word' },
-  { id: 'karaoke', label: 'Karaoke Fill', hint: 'Colour sweeps through the word' },
-  { id: 'pill', label: 'Pill Glow', hint: 'Cobalt pill behind the word' },
-  { id: 'neon', label: 'Neon', hint: 'Soft pulsing glow' },
-  { id: 'underline', label: 'Underline', hint: 'Line grows under the word' },
-  { id: 'bounce', label: 'Bounce', hint: 'Gentle spring pop' },
-  { id: 'wave', label: 'Wave', hint: 'Letters ripple up' },
+  { id: 'light-sweep', label: 'Light Sweep', hint: 'Apple-style white fill follows the vocal' },
+  { id: 'karaoke', label: 'Karaoke Fill', hint: 'Cobalt colour sweeps through the word' },
+  { id: 'aurora', label: 'Aurora', hint: 'Soft flowing gradient light' },
+  { id: 'spotlight', label: 'Spotlight', hint: 'Warm glow blooms behind the word' },
+  { id: 'rise', label: 'Rise', hint: 'Word rises into focus' },
   { id: 'letter', label: 'Letter Flash', hint: 'Letters light up one by one' },
-  { id: 'minimal', label: 'Minimal', hint: 'Just bright and bold' },
 ]
 
 export type AccentTheme = 'cobalt' | 'emerald' | 'amber' | 'rose' | 'violet'
