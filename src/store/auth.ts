@@ -21,6 +21,7 @@ interface AuthState {
   busy: boolean
   googleBusy: boolean
   init: () => void
+  initNow: () => void
   signInWithGoogle: () => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
   register: (name: string, email: string, password: string) => Promise<void>
@@ -105,6 +106,7 @@ export const useAuth = create<AuthState>((set) => ({
   busy: false,
   googleBusy: false,
 
+  initNow: () => useAuth.getState().init(),
   init: () => {
     if (initialized) return
     initialized = true
