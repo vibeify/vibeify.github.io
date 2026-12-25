@@ -20,7 +20,7 @@ img, video { max-width: 100%; }
 h1, h2, h3 { overflow-wrap: break-word; }
 
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   background: #171817;
   color: #f2f0e9;
   font-family: var(--font-sans);
@@ -813,4 +813,27 @@ article.group:active .card-art { transform: scale(0.98); transition-duration: 0.
   .player-actions { gap: 6px; }
   .player-actions .lyrics-btn { font-size: 13px; padding-right: 10px; }
   .lyr-controls { padding: 0.7rem 0.75rem 0.9rem; border-radius: 26px; }
+}
+
+/* --- Overlap audit layer (mobile + desktop) --- */
+#root { min-width: 0; }
+main, aside, header, footer, section, article { min-width: 0; }
+p, span, a, button, li, td, th { overflow-wrap: break-word; }
+.icon-btn { position: relative; }
+.badge-one { min-width: 15px; width: auto; padding: 0 4px; white-space: nowrap; }
+.toggle-btn .badge-one { min-width: 15px; width: auto; padding: 0 4px; }
+.sidebar-nav a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bottom-nav a { min-width: 0; }
+.bottom-nav a::before { width: min(52px, calc(100% - 6px)); }
+.modal-scroll { max-width: min(28rem, 100vw); }
+.lyr-line, .lyr-list p { overflow-wrap: anywhere; }
+@media (max-width: 430px) {
+  .player-actions { gap: 4px; }
+  .player-actions .toggle-btn.lg { width: 40px; height: 40px; }
+  .player-actions .lyrics-btn { padding: 4px 10px 4px 4px; gap: 5px; }
+  .player-actions .lyrics-btn .lyrics-btn-icon { width: 30px; height: 30px; }
+  .player-transport { gap: 2px; }
+}
+@media (max-width: 360px) {
+  .lyrics-btn { letter-spacing: 0; }
 }
