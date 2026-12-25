@@ -2,12 +2,11 @@
 <html lang="en-IN">
   <head>
     <meta charset="UTF-8" />
-    <!-- Security headers (meta form). CSP allows https: for Monetag rotating ad domains (script/connect/img/frame/media/style/font); default-src, object-src, base-uri and form-action stay locked down. -->
+    <!-- Security headers (meta form). Scripts only from self + Google AdSense; no third-party ad networks. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https: 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https:; font-src 'self' https: data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https: wss:; frame-src https:; worker-src 'self' blob: https:; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://saavn-extension.work06731.workers.dev https://api.deezer.com https://lrclib.net https://api.lyrics.ovh https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net; frame-src https://vibeify-musix.firebaseapp.com https://*.googlesyndication.com https://*.doubleclick.net; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
     />
-    <!-- Monetag loads dynamically from the app (admin ad-format toggles). -->
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
