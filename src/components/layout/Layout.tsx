@@ -1,6 +1,6 @@
 import {
-  Cloud, Compass, Download, Code2, Heart, Home, Keyboard, Library, ListMusic, Plus, Search,
-  Settings, ShieldCheck, Sparkles, User, WifiOff, Wrench, X,
+  Cloud, Compass, Download, Code2, Heart, Home, Keyboard, LayoutGrid, Library, ListMusic, Moon,
+  PartyPopper, Plus, Radio, Search, Settings, ShieldCheck, Sparkles, User, WifiOff, Wrench, X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -28,7 +28,21 @@ const NAV = [
   { to: '/explore', label: 'Explore', icon: Compass, end: false },
   { to: '/search', label: 'Search', icon: Search, end: false },
   { to: '/vibe', label: 'Discover Your Vibe', icon: Sparkles, end: false },
+  { to: '/features', label: 'Features', icon: LayoutGrid, end: false },
+  { to: '/party', label: 'Party', icon: PartyPopper, end: false },
   { to: '/library', label: 'Library', icon: Library, end: false },
+]
+
+/** Mobile bottom nav: six tabs max, so Features takes the Vibe slot
+ *  (Vibe stays in the sidebar, footer and Features page). */
+const NAV_MOBILE = NAV.filter((n) => n.to !== '/vibe')
+
+/** New-feature shortcuts under Features in the sidebar menu. */
+const FEATURE_LINKS = [
+  { to: '/features?section=ai-dj', label: 'AI DJ', icon: Sparkles },
+  { to: '/features?section=party', label: 'Party Mode', icon: PartyPopper },
+  { to: '/features?section=sleep', label: 'Sleep Timer', icon: Moon },
+  { to: '/features?section=radio', label: 'Song Radio', icon: Radio },
 ]
 
 function useKeyboardShortcuts() {
@@ -161,16 +175,18 @@ export function Layout() {
     if (path.startsWith('/track/')) return null
     const seg = (prefix: string) => safeDecode(path.slice(prefix.length))
     const titles: Record<string, [string, string]> = {
-      '/': ['VIBEIFY — Feel the Music | Free Music Streaming, Lyrics & Playlists', 'Vibeify is a free music streaming web app — Bollywood, Punjabi and English songs in up to 320 kbps with synced lyrics, smart recommendations and playlists.'],
+      '/': ['VIBEIFY — Feel the Music | Free Music Streaming, Lyrics & Playlists', 'Vibeify is a free music streaming web app — Bollywood, Punjabi and English songs in HD with synced lyrics, smart recommendations and playlists.'],
       '/explore': ['Explore · VIBEIFY', 'Trending, moods and new releases on VIBEIFY.'],
       '/search': ['Search · VIBEIFY', 'Search songs, albums and artists on VIBEIFY.'],
       '/vibe': ['Discover Your Vibe · VIBEIFY', 'Pick a mood and let VIBEIFY play it.'],
       '/library': ['Your Library · VIBEIFY', 'Liked songs, playlists and listening history.'],
+      '/party': ['Party Mode · VIBEIFY', 'Start a party, share the link, and let friends add songs and vote in the live queue.'],
+      '/features': ['Features · VIBEIFY', 'AI DJ mood mixes, Party Mode live queue, sleep timer, song radio, crossfade, offline downloads and Wrapped.'],
       '/admin': ['Admin · VIBEIFY', 'VIBEIFY admin dashboard.'],
     }
     const known =
       path in titles ||
-      ['/artist/', '/album/', '/playlist/', '/collection/'].some((p) => path.startsWith(p))
+      ['/artist/', '/album/', '/playlist/', '/collection/', '/party/'].some((p) => path.startsWith(p))
     let [title, desc] = titles[path] ?? [
       'Page not found · VIBEIFY',
       'This page does not exist on VIBEIFY.',
@@ -182,6 +198,7 @@ export function Layout() {
       title = pl ? `${pl.name} · VIBEIFY` : 'Playlist · VIBEIFY'
       desc = 'Your playlist on VIBEIFY.'
     }
+    if (path.startsWith('/party/')) { title = 'Join the party · VIBEIFY'; desc = 'Add songs and vote in this VIBEIFY party live queue.' }
     if (path.startsWith('/collection/')) {
       const slug = seg('/collection/')
       const name = COLLECTIONS[slug]?.title ?? slug.replace(/-/g, ' ')
@@ -189,7 +206,7 @@ export function Layout() {
       desc = COLLECTIONS[slug]?.blurb ?? `${name} collection on VIBEIFY.`
     }
     const noindex =
-      !known || path === '/library' || path === '/admin' || path.startsWith('/playlist/')
+      !known || path === '/library' || path === '/admin' || path.startsWith('/playlist/') || path.startsWith('/party/')
     return { title, desc, noindex }
   }, [location.pathname, playlists])
   useEffect(() => {
@@ -276,8 +293,8 @@ export function Layout() {
 
           <nav className="sidebar-nav mt-10 space-y-1" aria-label="Main">
             {NAV.map(({ to, label, icon: Icon, end }) => (
+              <div key={to}>
               <NavLink
-                key={to}
                 to={to}
                 end={end}
                 title={label}
@@ -294,7 +311,28 @@ export function Layout() {
               >
                 <Icon size={20} className="flex-none" />
                 <span className="leading-tight">{label}</span>
+                {to === '/features' && (
+                  <span className="ml-auto rounded-full bg-cobalt px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cream">
+                    New
+                  </span>
+                )}
               </NavLink>
+              {to === '/features' && (
+                <div className="ml-[26px] space-y-0.5 border-l border-line py-1 pl-3">
+                  {FEATURE_LINKS.map(({ to: fto, label: flabel, icon: FIcon }) => (
+                    <Link
+                      key={fto}
+                      to={fto}
+                      onMouseEnter={() => preloadRoute('/features')}
+                      className="flex min-h-[40px] items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-semibold text-fog transition hover:bg-white/[0.04] hover:text-cream"
+                    >
+                      <FIcon size={15} className="flex-none text-cobalt-bright" />
+                      {flabel}
+                    </Link>
+                  ))}
+                </div>
+              )}
+              </div>
             ))}
             {isAdminUser(authUser) && (
               <NavLink
@@ -511,7 +549,7 @@ export function Layout() {
                   <Logo />
                   <p className="mt-4 max-w-sm text-[13px] leading-relaxed text-fog">
                     FEEL THE MUSIC. Music has a new feeling — smart recommendations,
-                    synced lyrics and streaming in up to 320 kbps.
+                    synced lyrics and streaming in HD.
                   </p>
                   <p className="mt-3 text-[12px] text-fog/80">
                     Crafted by <span className="font-semibold text-cream">Krishna</span>, BCA student &amp; developer.
@@ -524,6 +562,8 @@ export function Layout() {
                     <li><Link className="footer-link inline-block py-1.5" to="/explore">Explore</Link></li>
                     <li><Link className="footer-link inline-block py-1.5" to="/search">Search</Link></li>
                     <li><Link className="footer-link inline-block py-1.5" to="/vibe">Discover Your Vibe</Link></li>
+                    <li><Link className="footer-link inline-block py-1.5" to="/features">Features</Link></li>
+                    <li><Link className="footer-link inline-block py-1.5" to="/party">Party Mode</Link></li>
                     <li><Link className="footer-link inline-block py-1.5" to="/library">Your Library</Link></li>
                   </ul>
                 </nav>
@@ -556,8 +596,8 @@ export function Layout() {
         aria-label="Mobile"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="grid grid-cols-5">
-          {NAV.map(({ to, label, icon: Icon, end }) => (
+        <div className="grid grid-cols-6">
+          {NAV_MOBILE.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
