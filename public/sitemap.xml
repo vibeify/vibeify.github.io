@@ -1,12 +1,40 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- VIBEIFY is a hash-routed SPA: only the root URL is indexable.
-     Hash routes (#/explore etc.) are not separate pages for search engines,
-     so they are intentionally not listed here. -->
+<!-- Root SPA + static SEO landing pages. Hash routes (#/explore etc.) are not separate pages for search engines. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://vibeify.github.io/</loc>
-    <lastmod>2026-12-23</lastmod>
+    <lastmod>2026-12-25</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://vibeify.github.io/trending-songs/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vibeify.github.io/bollywood-songs/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vibeify.github.io/punjabi-songs/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vibeify.github.io/synced-lyrics/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vibeify.github.io/free-music-streaming/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
   </url>
 </urlset>
