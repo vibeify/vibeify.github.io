@@ -151,7 +151,37 @@ async function resolveTrackUrl(
     const offlineUrl = await getOfflineUrl(track.id).catch(() => null)
     if (offlineUrl) return { url: offlineUrl, offline: true }
   }
-  return { url: await getStreamUrl(track.id, fresh, kbps), offline: false }
+  // One bounded fetch per attempt — loadAndPlay retries with a fresh
+  // URL; stacking getStreamUrl's own retries here hid failures behind
+  // a minute of silent buffering.
+  return { url: await getStreamUrl(track.id, fresh, kbps, 1, 6000), offline: false }
+}
+
+/**
+ * play() can hang forever on a stalled CDN connection (no error, no
+ * canplay) — bound it so the retry/skip path always gets a chance.
+ * The underlying promise keeps a catch handler so a late rejection
+ * after the timeout is never an unhandled rejection.
+ */
+function playWithTimeout(deck: HTMLAudioElement, ms = 12000): Promise<void> {
+  const p = deck.play()
+  p.catch(() => {})
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Stream timed out')), ms),
+    ),
+  ])
+}
+
+// Last audible volume, restored when the user explicitly unmutes at
+// volume 0 (otherwise unmute appears to do nothing — stuck silent).
+let lastAudibleVolume = 0.9
+// "Slow connection" notice while a load drags on (cleared on settle).
+let slowLoadTimer: ReturnType<typeof setTimeout> | null = null
+function clearSlowLoadTimer() {
+  if (slowLoadTimer) clearTimeout(slowLoadTimer)
+  slowLoadTimer = null
 }
 
 // Shuffle's next pick is decided early so it can preload like any other.
@@ -233,7 +263,7 @@ async function transitionTo(track: Track, fadeSec: number): Promise<boolean> {
     engine.setDeckVolume(incoming, 0)
     incoming.muted = usePlayer.getState().muted
     engine.setDeckRate(incoming, useSettings.getState().speed)
-    await incoming.play()
+    await playWithTimeout(incoming)
   } catch {
     transitioning = false
     return false
@@ -322,6 +352,16 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     resumeAt: startAt,
     duration: track.duration || 0,
   })
+  if (attempt === 0) {
+    // A long load must say something — silent buffering reads as broken.
+    clearSlowLoadTimer()
+    slowLoadTimer = setTimeout(() => {
+      const s = usePlayer.getState()
+      if (s.buffering && s.current?.id === track.id) {
+        useUi.getState().toast('Slow connection — still loading…')
+      }
+    }, 9000)
+  }
   // Warm the lyrics cache in the background (this track + next in queue)
   // so opening the lyrics panel is instant, even mid-song.
   prefetchLyrics(track)
@@ -346,9 +386,10 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       if (seq !== loadSeq) return
       engine.seek(startAt)
     }
-    await engine.play()
+    await playWithTimeout(engine.audio)
     if (seq !== loadSeq) return
     loadInFlight = false
+    clearSlowLoadTimer()
     failureStreak = 0
     usePlayer.setState({ playing: true, buffering: false, progress: engine.audio.currentTime })
     useLibrary.getState().pushRecent(track)
@@ -359,9 +400,13 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
   } catch (err) {
     if (seq !== loadSeq) return
     loadInFlight = false
+    // A timed-out play() may still start late underneath the retry /
+    // failure state — silence both decks before deciding what's next.
+    engine.pauseAll()
     // play() interrupted by a pause/new load (rapid clicking) rejects
     // with AbortError — not a stream failure, never retry/toast for it.
     if (err instanceof Error && err.name === 'AbortError') {
+      clearSlowLoadTimer()
       usePlayer.setState({ playing: false, buffering: false })
       return
     }
@@ -372,6 +417,7 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       if (seq !== loadSeq) return
       return loadAndPlay(track, attempt + 1, startAt)
     }
+    clearSlowLoadTimer()
     usePlayer.setState({ playing: false, buffering: false })
     failureStreak += 1
     const { queue, index } = usePlayer.getState()
@@ -383,7 +429,11 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       useUi.getState().toast(
         navigator.onLine === false
           ? 'You are offline. Check your connection.'
-          : 'Could not play this track. Try another.',
+          : 'Could not play this track.',
+        {
+          actionLabel: 'Retry',
+          onAction: () => void loadAndPlay(track, false, startAt),
+        },
       )
     }
   }
@@ -495,6 +545,7 @@ export const usePlayer = create<PlayerState>()(
           loadInFlight = false
           transitioning = false
           cancelFade()
+          clearSlowLoadTimer()
           engine.pauseAll()
           engine.setVolume(get().volume)
           set({ playing: false, buffering: false })
@@ -517,12 +568,12 @@ export const usePlayer = create<PlayerState>()(
               const dur = current.duration || get().duration
               await loadAndPlay(current, false, dur && startAt >= dur - 2 ? 0 : startAt)
             } else {
-              await engine.play()
-              set({ playing: true })
+              await playWithTimeout(engine.audio)
+              set({ playing: true, buffering: false })
             }
           } catch (err) {
             if (err instanceof Error && err.name === 'AbortError') {
-              set({ playing: false })
+              set({ playing: false, buffering: false })
               return
             }
             await loadAndPlay(current, true, Math.max(resumeAt, progress))
@@ -541,7 +592,7 @@ export const usePlayer = create<PlayerState>()(
         const { repeat, current } = get()
         if (auto && repeat === 'one' && current) {
           engine.seek(0)
-          await engine.play().catch(() => loadAndPlay(current, true))
+          await playWithTimeout(engine.audio).catch(() => loadAndPlay(current, true))
           if (seq !== sessionSeq) return
           set({ playing: true, progress: 0, resumeAt: 0 })
           useStats.getState().recordPlay(current)
@@ -601,10 +652,10 @@ export const usePlayer = create<PlayerState>()(
               if (seq === sessionSeq) set({ buffering: false })
             }
             if (seq !== sessionSeq) return
-            set({ playing: false })
+            set({ playing: false, buffering: false })
             return
           } else {
-            set({ playing: false })
+            set({ playing: false, buffering: false })
             return
           }
         }
@@ -657,12 +708,20 @@ export const usePlayer = create<PlayerState>()(
           preloadNext()
         }
         engine.setVolume(v)
+        if (v > 0) lastAudibleVolume = v
         set({ volume: v, muted: v === 0 ? get().muted : false })
         if (v > 0) engine.setMuted(false)
       },
       toggleMute: () => {
         const muted = !get().muted
         engine.setMuted(muted)
+        // Unmuting at volume 0 must restore sound, not stay silent:
+        // bring back the last audible level the user chose.
+        if (!muted && get().volume === 0) {
+          engine.setVolume(lastAudibleVolume)
+          set({ muted, volume: lastAudibleVolume })
+          return
+        }
         set({ muted })
       },
       toggleShuffle: () => {
@@ -822,7 +881,7 @@ export const usePlayer = create<PlayerState>()(
         const p = useLibrary.getState().createPlaylistWithTracks(name, queue, 'Saved from your queue')
         useUi.getState().toast(`Saved as “${p.name}”`)
       },
-      setExpanded: (v) => set({ expanded: v }),
+      setExpanded: (v) => set(v ? { expanded: true } : { expanded: false, lyricsOpen: false }),
       setLyricsOpen: (v) => set({ lyricsOpen: v }),
       setQueueOpen: (v) => set({ queueOpen: v }),
       setSleepAtTrackEnd: (v) => {
@@ -909,6 +968,7 @@ export const usePlayer = create<PlayerState>()(
         }
       },
       onRehydrateStorage: () => (state) => {
+        if (state && state.volume > 0) lastAudibleVolume = state.volume
         if (!state?.current) return
         // Show saved position + metadata duration immediately, before
         // any stream loads — never 0:00 / 0:00 for a restored track.
@@ -1072,7 +1132,7 @@ async function reloadAtQuality(): Promise<void> {
   loadInFlight = true
   usePlayer.setState({ buffering: true })
   try {
-    const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality])
+    const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality], 1, 6000)
     if (seq !== loadSeq) return
     setDeckSrc(engine.audio, url, false)
     engine.setRate(useSettings.getState().speed)
@@ -1081,7 +1141,7 @@ async function reloadAtQuality(): Promise<void> {
     await waitForMetadata()
     if (seq !== loadSeq) return
     engine.seek(pos)
-    if (wasPlaying) await engine.play()
+    if (wasPlaying) await playWithTimeout(engine.audio)
     if (seq !== loadSeq) return
     loadInFlight = false
     usePlayer.setState({ buffering: false, playing: wasPlaying, progress: pos, resumeAt: pos })
@@ -1109,22 +1169,62 @@ onActiveDeck('loadedmetadata', () => {
         : queue,
   })
 })
-onActiveDeck('waiting', () => { if (!engine.audio.paused) usePlayer.setState({ buffering: true }) })
-onActiveDeck('stalled', () => {
-  if (usePlayer.getState().playing) usePlayer.setState({ buffering: true })
+// Mid-song stall watchdog: 'waiting'/'stalled' with no recovery and
+// no error event used to spin the buffering indicator forever. If the
+// clock has not moved for 15s while supposedly playing, reload the
+// stream in place (loadAndPlay caps retries, then toasts/skips).
+let stallTimer: ReturnType<typeof setTimeout> | null = null
+function clearStallTimer() {
+  if (stallTimer) clearTimeout(stallTimer)
+  stallTimer = null
+}
+function armStallWatchdog() {
+  if (loadInFlight || stallTimer) return
+  const trackId = usePlayer.getState().current?.id
+  const at = engine.audio.currentTime
+  stallTimer = setTimeout(() => {
+    stallTimer = null
+    const s = usePlayer.getState()
+    if (
+      s.playing && s.buffering && !loadInFlight && s.current &&
+      s.current.id === trackId && !engine.audio.paused &&
+      Math.abs(engine.audio.currentTime - at) < 0.5
+    ) {
+      void loadAndPlay(s.current, true, s.progress)
+    }
+  }, 15000)
+}
+onActiveDeck('waiting', () => {
+  if (!engine.audio.paused) {
+    usePlayer.setState({ buffering: true })
+    armStallWatchdog()
+  }
 })
-onActiveDeck('canplay', () => usePlayer.setState({ buffering: false }))
-onActiveDeck('playing', () =>
-  usePlayer.setState({ buffering: false, playing: true }),
-)
+onActiveDeck('stalled', () => {
+  if (usePlayer.getState().playing) {
+    usePlayer.setState({ buffering: true })
+    armStallWatchdog()
+  }
+})
+onActiveDeck('canplay', () => { clearStallTimer(); usePlayer.setState({ buffering: false }) })
+onActiveDeck('playing', () => {
+  clearStallTimer()
+  usePlayer.setState({ buffering: false, playing: true })
+})
 onActiveDeck('pause', () => {
-  if (loadInFlight || engine.audio.ended) {
+  clearStallTimer()
+  if (loadInFlight) {
+    // pauseAll() at the start of a load: buffering belongs to the load.
     usePlayer.setState({ playing: false })
+    return
+  }
+  if (engine.audio.ended) {
+    usePlayer.setState({ playing: false, buffering: false })
     return
   }
   const t = engine.audio.currentTime
   lastResumeSave = t
-  usePlayer.setState({ playing: false, progress: t, resumeAt: t })
+  usePlayer.setState({ playing: false, buffering: false, progress: t, resumeAt: t })
 })
 // Save position when the tab/app is closed or backgrounded.
 const savePosition = () => {
@@ -1137,18 +1237,23 @@ const savePosition = () => {
 window.addEventListener('pagehide', savePosition)
 window.addEventListener('beforeunload', savePosition)
 onActiveDeck('ended', () => {
+  clearStallTimer()
   const s = usePlayer.getState()
   if (s.sleepAtTrackEnd) {
-    usePlayer.setState({ playing: false, sleepAtTrackEnd: false, progress: 0, resumeAt: 0 })
+    usePlayer.setState({ playing: false, buffering: false, sleepAtTrackEnd: false, progress: 0, resumeAt: 0 })
     useUi.getState().toast('Sleep timer ended')
     return
   }
   void s.next(true)
 })
 onActiveDeck('error', () => {
+  clearStallTimer()
   const { current, playing, progress } = usePlayer.getState()
   // Ignore errors from an empty/reset src; loadAndPlay caps retries.
   if (current && playing && !loadInFlight && engine.audio.src) {
     void loadAndPlay(current, true, progress)
+  } else if (!loadInFlight) {
+    // Not retrying (paused / no src): never leave the spinner stuck.
+    usePlayer.setState({ buffering: false })
   }
 })
