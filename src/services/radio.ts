@@ -9,7 +9,7 @@ import {
 } from './recommend'
 
 /** Current taste profile from the stores (radio/autoplay personalization). */
-function currentProfile(): TasteProfile {
+export function currentProfile(): TasteProfile {
   const lib = useLibrary.getState()
   const stats = useStats.getState()
   return buildTasteProfile({
