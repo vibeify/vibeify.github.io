@@ -347,7 +347,7 @@ export default function Home() {
     () => deriveArtists([...trendingTracks, ...daily]).slice(0, 12),
     [trendingTracks, daily],
   )
-  const madeForYou = reco?.madeForYou || []
+  const madeForYou = useMemo(() => reco?.madeForYou || [], [reco])
 
   // Jump back in: albums/artists from the user's own history first
   // (saved/followed, then recent+liked), never generic chart filler.
