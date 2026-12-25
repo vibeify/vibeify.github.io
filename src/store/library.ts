@@ -71,7 +71,7 @@ interface LibraryState {
   removeFromPlaylist: (id: string, trackId: string) => void
   reorderPlaylist: (id: string, from: number, to: number) => void
   pushRecent: (t: Track) => void
-  clearRecent: () => void
+  removeRecent: (id) => set((s) => ({ recent: s.recent.filter((t) => t.id !== id), meta: { ...s.meta, recent: Date.now() } })),      clearRecent: () => void  removeRecent: (id: string) => void
   pushSearch: (q: string) => void
   removeSearch: (q: string) => void
   clearSearchHistory: () => void
@@ -203,7 +203,7 @@ export const useLibrary = create<LibraryState>()(
           meta: { ...s.meta, recent: Date.now() },
         }))
       },
-      clearRecent: () => set((s) => ({ recent: [], meta: { ...s.meta, recent: Date.now() } })),
+      removeRecent: (id) => set((s) => ({ recent: s.recent.filter((t) => t.id !== id), meta: { ...s.meta, recent: Date.now() } })),      clearRecent: () => set((s) => ({ recent: [], meta: { ...s.meta, recent: Date.now() } })),
       pushSearch: (q) => {
         const v = q.trim().slice(0, 120)
         if (!v) return
