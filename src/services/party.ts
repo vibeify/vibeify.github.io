@@ -142,6 +142,11 @@ function sanitizeDoc(raw: unknown, code: string): PartyDoc | null {
 }
 
 let doc: PartyDoc | null = null
+// Generation token: bumped on every teardown (leave / join another /
+// create another / party ended). Async attach work captures its
+// generation and must bail after each await if it changed, so a slow
+// attach can never resurrect a party the user already left.
+let partyGen = 0
 let channel: BroadcastChannel | null = null
 let unsubscribeRemote: (() => void) | null = null
 let storageHandler: ((e: StorageEvent) => void) | null = null
@@ -227,6 +232,7 @@ async function mutate(next: PartyDoc, remotePath?: string, remoteValue?: unknown
 }
 
 function teardown() {
+  partyGen += 1
   unsubscribeRemote?.()
   unsubscribeRemote = null
   channel?.close()
@@ -239,10 +245,11 @@ function teardown() {
   lastPublishedTrackId = ''
 }
 
-function attachLocal(code: string) {
+function attachLocal(code: string, gen: number) {
   try {
     channel = new BroadcastChannel(`vibeify-party-${code}`)
     channel.onmessage = (e: MessageEvent) => {
+      if (gen !== partyGen) return // stale party
       const data = e.data as { from?: string; doc?: unknown }
       if (!data || data.from === ME) return
       const next = sanitizeDoc(data.doc, code)
@@ -250,6 +257,7 @@ function attachLocal(code: string) {
     }
   } catch { channel = null }
   storageHandler = (e) => {
+    if (gen !== partyGen) return // stale party
     if (e.key !== localKey(code) || !e.newValue) return
     try {
       const next = sanitizeDoc(JSON.parse(e.newValue), code)
@@ -259,15 +267,19 @@ function attachLocal(code: string) {
   window.addEventListener('storage', storageHandler)
 }
 
-/** Try Firebase; resolves 'live' | 'denied' | 'missing'. */
+/** Try Firebase; resolves 'live' | 'denied' | 'missing' | 'stale'. */
 async function attachFirebase(
   code: string,
   initial: PartyDoc | null,
-): Promise<{ status: 'live' | 'denied' | 'missing'; doc: PartyDoc | null }> {
+  gen: number,
+): Promise<{ status: 'live' | 'denied' | 'missing' | 'stale'; doc: PartyDoc | null }> {
+  const stale = () => gen !== partyGen
   try {
     const [{ db }, fb] = await Promise.all([loadFirebase(), import('firebase/database')])
+    if (stale()) return { status: 'stale', doc: null }
     const base = `parties/${code}`
-    firebaseWrite = async (path, value) => {
+    const write = async (path: string, value: unknown) => {
+      if (stale()) return // never write for a party already left
       await fb.set(fb.ref(db, path ? `${base}/${path}` : base), value)
     }
     if (initial) {
@@ -275,18 +287,23 @@ async function attachFirebase(
         fb.set(fb.ref(db, base), initial),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000)),
       ])
+      if (stale()) return { status: 'stale', doc: null }
     } else {
       const snap = await Promise.race([
         fb.get(fb.ref(db, base)),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000)),
       ])
+      if (stale()) return { status: 'stale', doc: null }
       const remote = sanitizeDoc((snap as { val: () => unknown }).val(), code)
       if (!remote) return { status: 'missing', doc: null }
       applyDoc(remote, true)
+      if (stale()) return { status: 'stale', doc: null }
     }
+    firebaseWrite = write
     unsubscribeRemote = fb.onValue(
       fb.ref(db, base),
       (snap) => {
+        if (stale()) return
         const remote = sanitizeDoc(snap.val(), code)
         if (remote) {
           applyDoc(remote, true)
@@ -294,13 +311,20 @@ async function attachFirebase(
         }
       },
       () => {
-        if (useParty.getState().sync === 'live') {
+        if (!stale() && useParty.getState().sync === 'live') {
           useParty.setState({ sync: 'local', error: 'Live sync disconnected — this party is now local to this browser.' })
         }
       },
     )
+    if (stale()) {
+      unsubscribeRemote?.()
+      unsubscribeRemote = null
+      if (firebaseWrite === write) firebaseWrite = null
+      return { status: 'stale', doc: null }
+    }
     return { status: 'live', doc }
   } catch {
+    if (stale()) return { status: 'stale', doc: null }
     firebaseWrite = null
     return { status: 'denied', doc: null }
   }
@@ -319,6 +343,7 @@ export const useParty = create<PartyState>((set, get) => ({
 
   createParty: async (hostName) => {
     teardown()
+    const gen = partyGen
     const code = Array.from({ length: 6 }, () =>
       CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)],
     ).join('')
@@ -350,10 +375,11 @@ export const useParty = create<PartyState>((set, get) => ({
       },
     }
     set({ code, role: 'host', sync: 'connecting', error: null, listenAlong: false, queueLive: false })
-    attachLocal(code)
+    attachLocal(code, gen)
     applyDoc(initial)
     persistLocal()
-    const result = await attachFirebase(code, initial)
+    const result = await attachFirebase(code, initial, gen)
+    if (gen !== partyGen || result.status === 'stale') return null // left/joined another meanwhile
     set({
       sync: result.status === 'live' ? 'live' : 'local',
       error: result.status === 'live'
@@ -372,15 +398,17 @@ export const useParty = create<PartyState>((set, get) => ({
     }
     if (get().code === code && get().sync !== 'idle') return true
     teardown()
+    const gen = partyGen
     set({ code, role: 'guest', sync: 'connecting', error: null, listenAlong: false, queueLive: false })
-    attachLocal(code)
+    attachLocal(code, gen)
     let local: PartyDoc | null = null
     try {
       const raw = localStorage.getItem(localKey(code))
       if (raw) local = sanitizeDoc(JSON.parse(raw), code)
     } catch { local = null }
     if (local && local.expiresAt > Date.now() && !local.ended) applyDoc(local)
-    const result = await attachFirebase(code, null)
+    const result = await attachFirebase(code, null, gen)
+    if (gen !== partyGen || result.status === 'stale') return false // left/joined another meanwhile
     if (result.status === 'live') {
       if (doc && doc.expiresAt < Date.now()) {
         teardown()
@@ -414,8 +442,10 @@ export const useParty = create<PartyState>((set, get) => ({
 
   endParty: async () => {
     if (!doc) return
+    const gen = partyGen
     const ended = { ...doc, ended: true }
     await mutate(ended, 'ended', true)
+    if (gen !== partyGen) return // user already moved to another party
     try { localStorage.removeItem(localKey(ended.code)) } catch { /* ignore */ }
     teardown()
     set({ code: null, role: null, sync: 'idle', items: [], nowPlaying: null, listenAlong: false, queueLive: false, error: null })
