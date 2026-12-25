@@ -1,6 +1,6 @@
 import { Check, Clock, Flame, Mic, Play, Plus, Search as SearchIcon, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
@@ -39,8 +39,11 @@ const TRENDING_SEARCHES = [
 ]
 
 export default function SearchPage() {
-  const [input, setInput] = useState('')
-  const [query, setQuery] = useState('')
+  // Deep-linkable search (#/search?q=arijit+singh) for shared/SEO links.
+  const [searchParams] = useSearchParams()
+  const initialQuery = (searchParams.get('q') || '').slice(0, 120)
+  const [input, setInput] = useState(initialQuery)
+  const [query, setQuery] = useState(initialQuery)
   const [tab, setTab] = useState<Tab>('songs')
   const [tracks, setTracks] = useState<Track[]>([])
   // Query whose request has fully settled; empty state may only show for it,
