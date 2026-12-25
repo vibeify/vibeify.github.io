@@ -19,6 +19,7 @@ export function useRecommendations() {
   const followedArtists = useLibrary((s) => s.followedArtists)
   const playlists = useLibrary((s) => s.playlists)
   const savedAlbums = useLibrary((s) => s.savedAlbums)
+  const searchHistory = useLibrary((s) => s.searchHistory)
   const byArtist = useStats((s) => s.byArtist)
   const byTrack = useStats((s) => s.byTrack)
 
@@ -30,12 +31,13 @@ export function useRecommendations() {
         followedArtists,
         playlists,
         savedAlbums,
+        searchHistory,
         artistStats: Object.values(byArtist),
         trackPlays: Object.fromEntries(
           Object.values(byTrack).map((t) => [t.id, t.plays]),
         ),
       }),
-    [liked, recent, followedArtists, playlists, savedAlbums, byArtist, byTrack],
+    [liked, recent, followedArtists, playlists, savedAlbums, searchHistory, byArtist, byTrack],
   )
 
   const fingerprint = profile.fingerprint
