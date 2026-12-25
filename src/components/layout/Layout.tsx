@@ -49,7 +49,7 @@ const NAV_MOBILE = NAV.filter((n) => n.to !== '/vibe')
 /** New-feature shortcuts under Features in the sidebar menu. */
 const FEATURE_LINKS = [
   { to: '/features?section=ai-dj', label: 'AI DJ', icon: Sparkles },
-  { to: '/features?section=party', label: 'Party Mode', icon: PartyPopper },
+  { to: '/features?section=party', label: 'Listen Together', icon: PartyPopper },
   { to: '/features?section=sleep', label: 'Sleep Timer', icon: Moon },
   { to: '/features?section=radio', label: 'Song Radio', icon: Radio },
 ]
@@ -502,11 +502,9 @@ export function Layout() {
               MUSIC HAS A NEW FEELING
             </p>
           </div>
-          {/* Clearance for the fixed player bar (~104px): a real spacer
-              element, because bottom padding on a flex scroll container
-              is not reliably scrollable-to — the sidebar bottom could
-              end up behind the translucent player. 96px + pb-6 = 120px. */}
-          {hasPlayer && <div aria-hidden="true" className="h-24 flex-none" />}
+          {/* No player clearance needed: on desktop the player bar is
+              in layout flow below this sidebar (see PlayerBar), so the
+              sidebar bottom can never hide behind it. */}
         </aside>
 
         {/* Main */}
@@ -574,9 +572,7 @@ export function Layout() {
 
           <main
             id="main-scroll" tabIndex={-1}
-            className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${
-              hasPlayer ? 'pb-[calc(10.5rem+env(safe-area-inset-bottom))] md:pb-32' : 'pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10'
-            }`}
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
           >
             <Outlet />
             <footer className="mx-5 mt-16 border-t border-line pb-6 pt-8 md:mx-8 md:pt-10">
@@ -622,13 +618,25 @@ export function Layout() {
                 <p className="font-semibold tracking-[0.24em]">MUSIC HAS A NEW FEELING</p>
               </div>
             </footer>
+            {/* Clearance spacer for the fixed mobile bars only: bottom
+                nav 68px + mini player 70px (+safe-area) needs 138px,
+                spacer gives 168px. Desktop player is in flow below the
+                content, so only a small breathing gap is needed. */}
+            <div
+              aria-hidden="true"
+              className={
+                hasPlayer
+                  ? 'h-[calc(10.5rem+env(safe-area-inset-bottom))] md:h-10'
+                  : 'h-[calc(6rem+env(safe-area-inset-bottom))] md:h-10'
+              }
+            />
           </main>
         </div>
       </div>
 
       {/* Mobile bottom nav */}
       <nav
-        className="bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink/95 md:hidden"
+        className="bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-line bg-ink md:hidden"
         aria-label="Mobile"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -659,7 +667,7 @@ export function Layout() {
           aria-label="Install VIBEIFY"
           className={`fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-cobalt/40 bg-panel/95 p-3 shadow-2xl shadow-black/70 md:left-auto md:right-6 md:mx-0 ${
             hasPlayer
-              ? 'bottom-[calc(9.75rem+env(safe-area-inset-bottom))] md:bottom-32'
+              ? 'bottom-[calc(9.75rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem]'
               : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6'
           }`}
         >
