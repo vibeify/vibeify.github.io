@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { Clock3, Flame, Heart, History, Pause, Play, RotateCcw, Shuffle, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlbumCard, ArtistCard } from '../components/cards/CollectionCards'
+import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
@@ -134,7 +134,7 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
         ) : (
           <span className="grid h-full place-items-center font-display text-2xl text-fog">V</span>
         )}
-        <span className="absolute inset-0 grid place-items-center bg-black/45 text-cream opacity-0 transition duration-300 group-hover:opacity-100">
+        <span className="absolute inset-0 grid place-items-center bg-black/45 text-[#f2f0e9] opacity-0 transition duration-300 group-hover:opacity-100">
           {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
         </span>
       </span>
@@ -182,7 +182,7 @@ function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
           ) : (
             <span className="grid h-full place-items-center font-display text-2xl text-fog">V</span>
           )}
-          <span className="absolute inset-0 grid place-items-center bg-black/45 text-cream opacity-0 transition duration-300 group-hover:opacity-100">
+          <span className="absolute inset-0 grid place-items-center bg-black/45 text-[#f2f0e9] opacity-0 transition duration-300 group-hover:opacity-100">
             {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
           </span>
         </span>
@@ -309,7 +309,7 @@ function MixCard({ mix }: { mix: RecoMix }) {
           <Artwork src={covers[0]} className="h-full w-full object-cover opacity-90 transition duration-700 group-hover:scale-[1.05]" />
         ) : null}
         <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
-        <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-cream">VIBEIFY</span>
+        <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-[#f2f0e9]">VIBEIFY</span>
         <span className="absolute inset-x-3 bottom-3 font-display text-[21px] font-semibold leading-[1.05] text-cream drop-shadow">{mix.title}</span>
         <span aria-hidden="true" className="absolute bottom-3 right-3 grid h-11 w-11 translate-y-1 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-xl shadow-black/60 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
           <Play size={17} className="ml-0.5 fill-current" />
@@ -525,7 +525,7 @@ export default function Home() {
             >
               <span className="relative h-10 w-10 flex-none overflow-hidden rounded-full">
                 <Artwork src={hero.artwork} eager className="h-full w-full object-cover" />
-                <span className="absolute inset-0 grid place-items-center bg-black/40 text-cream opacity-0 transition group-hover:opacity-100">
+                <span className="absolute inset-0 grid place-items-center bg-black/40 text-[#f2f0e9] opacity-0 transition group-hover:opacity-100">
                   <Play size={14} className="ml-0.5 fill-current" />
                 </span>
               </span>
@@ -769,6 +769,26 @@ export default function Home() {
           </Section>
         </Reveal>
       )}
+
+      <Reveal>
+        <Section eyebrow="Collections" title="Popular Playlists" subtitle="Curated collections everyone keeps on repeat" to="/explore">
+          <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-4 md:px-8">
+            {['trending', 'romantic', 'party', 'workout'].map((slug) => (
+              <MoodCard key={slug} slug={slug} title={COLLECTIONS[slug].title} blurb={COLLECTIONS[slug].blurb} />
+            ))}
+          </div>
+        </Section>
+      </Reveal>
+
+      <Reveal>
+        <Section eyebrow="Browse" title="Language & Genre" subtitle="Bollywood to Bhojpuri, indie to instrumental" to="/explore">
+          <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-3 md:px-8">
+            {['bollywood', 'punjabi', 'bhojpuri', 'english', 'indie', 'instrumental'].map((slug) => (
+              <MoodCard key={slug} slug={slug} title={COLLECTIONS[slug].title} blurb={COLLECTIONS[slug].blurb} />
+            ))}
+          </div>
+        </Section>
+      </Reveal>
 
       <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" query={COLLECTIONS.punjabi.query} slug="punjabi" exclude={screenSeen} />
       <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" query={COLLECTIONS.romantic.query} slug="romantic" exclude={screenSeen} />

@@ -1,10 +1,11 @@
-import { Check, Clock, Flame, Mic, Play, Plus, Search as SearchIcon, Trash2, X } from 'lucide-react'
+import { Check, Clock, Flame, ListMusic, Mic, Play, Plus, Search as SearchIcon, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
+import { AlbumCard, ArtistCard, MoodCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
-import { EmptyState, ErrorState, PageShell } from '../components/common/ui'
+import { EmptyState, ErrorState, InfiniteSentinel, PageShell } from '../components/common/ui'
+import { relatedQueries, useInfiniteReveal, useMoreTracks } from '../hooks/useInfiniteScroll'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { COLLECTIONS, isAbortError, searchRich, searchTracks } from '../services/api/saavn'
 import { useLibrary } from '../store/library'
@@ -13,7 +14,9 @@ import { useUi } from '../store/ui'
 import type { Track } from '../types'
 import { cleanTitle, dedupe, deriveAlbums, deriveArtists, rankTracks, searchFallbackQueries } from '../utils/format'
 
-type Tab = 'songs' | 'albums' | 'artists'
+type Tab = 'songs' | 'albums' | 'artists' | 'playlists'
+type SortMode = 'relevance' | 'title' | 'shortest' | 'longest'
+type DurationFilter = 'all' | 'short' | 'medium' | 'long'
 
 interface SpeechRecognitionLike {
   lang: string
@@ -45,6 +48,8 @@ export default function SearchPage() {
   const [input, setInput] = useState(initialQuery)
   const [query, setQuery] = useState(initialQuery)
   const [tab, setTab] = useState<Tab>('songs')
+  const [sort, setSort] = useState<SortMode>('relevance')
+  const [durationFilter, setDurationFilter] = useState<DurationFilter>('all')
   const [tracks, setTracks] = useState<Track[]>([])
   // Query whose request has fully settled; empty state may only show for it,
   // never in the gap between query changing and the effect starting.
@@ -59,6 +64,7 @@ export default function SearchPage() {
   const loading = !!query && settledQuery !== searchKey
   const history = useLibrary((s) => s.searchHistory)
   const followedArtists = useLibrary((s) => s.followedArtists)
+  const userPlaylists = useLibrary((s) => s.playlists)
   const toggleFollow = useLibrary((s) => s.toggleFollow)
   const playQueue = usePlayer((s) => s.playQueue)
   const toast = useUi((s) => s.toast)
@@ -69,6 +75,31 @@ export default function SearchPage() {
   const seq = useRef(0)
   const [listening, setListening] = useState(false)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+
+  // Keep the page in sync when the ?q= deep link changes while already on
+  // Search (shared link, browser back/forward) — initial state alone goes stale.
+  const paramQuery = (searchParams.get('q') || '').slice(0, 120)
+  const lastParamQuery = useRef(paramQuery)
+  useEffect(() => {
+    if (paramQuery !== lastParamQuery.current) {
+      lastParamQuery.current = paramQuery
+      setInput(paramQuery)
+      setQuery(paramQuery)
+    }
+  }, [paramQuery])
+
+  // Never leave the mic session running after leaving the page.
+  useEffect(
+    () => () => {
+      try {
+        recognitionRef.current?.stop()
+      } catch {
+        /* already stopped */
+      }
+      recognitionRef.current = null
+    },
+    [],
+  )
   const voiceSupported = typeof window !== 'undefined' && !!speechCtor()
   const startVoice = () => {
     const Ctor = speechCtor()
@@ -202,6 +233,75 @@ export default function SearchPage() {
     })[0]
   }, [artists, query, searching, error, tracks.length])
 
+  // Infinite scroll on the Songs tab: progressive reveal, then related
+  // catalog rounds (de-duplicated, capped) near the end of the list.
+  const more = useMoreTracks({
+    base: tracks,
+    queries: relatedQueries(query),
+    resetKey: searchKey,
+    enabled: !!query && !searching && !error && tracks.length > 0,
+  })
+  const allTracks = more.tracks
+  const reveal = useInfiniteReveal({
+    total: allTracks.length,
+    pageSize: 18,
+    resetKey: searchKey,
+    canLoadMore: more.canLoadMore,
+    onLoadMore: more.loadMore,
+  })
+
+  // Playlists tab: the catalog API has no playlist search, so match the
+  // user's own playlists plus VIBEIFY's curated collections — real
+  // results only, never invented playlist names.
+  const playlistResults = useMemo(() => {
+    const q = query.toLowerCase().trim()
+    if (!q) return { mine: [], curated: [] as string[] }
+    const words = q.split(/\s+/).filter(Boolean)
+    const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w))
+    const mine = userPlaylists.filter(
+      (p) =>
+        hit(`${p.name} ${p.description}`) ||
+        p.tracks.some((t) => hit(`${t.title} ${t.artist}`)),
+    )
+    const curated = Object.keys(COLLECTIONS).filter((slug) =>
+      hit(`${COLLECTIONS[slug].title} ${COLLECTIONS[slug].blurb} ${slug.replace(/-/g, ' ')}`),
+    )
+    return { mine, curated }
+  }, [query, userPlaylists])
+
+  // Song filters: sort + duration buckets over the loaded results.
+  const filteredTracks = useMemo(() => {
+    let list = allTracks
+    if (durationFilter === 'short') list = list.filter((t) => t.duration > 0 && t.duration < 180)
+    else if (durationFilter === 'medium') list = list.filter((t) => t.duration >= 180 && t.duration <= 300)
+    else if (durationFilter === 'long') list = list.filter((t) => t.duration > 300)
+    if (sort === 'title') list = [...list].sort((a, b) => cleanTitle(a.title).localeCompare(cleanTitle(b.title)))
+    else if (sort === 'shortest') list = [...list].sort((a, b) => (a.duration || Infinity) - (b.duration || Infinity))
+    else if (sort === 'longest') list = [...list].sort((a, b) => (b.duration || 0) - (a.duration || 0))
+    return list
+  }, [allTracks, sort, durationFilter])
+
+  // Live suggestions while typing (before results settle): recent
+  // searches, trending searches and collection names that match.
+  const liveSuggestions = useMemo(() => {
+    const q = input.trim().toLowerCase()
+    if (q.length < 2 || q === query.toLowerCase()) return []
+    const pool = [
+      ...history,
+      ...TRENDING_SEARCHES,
+      ...Object.values(COLLECTIONS).map((c) => c.title),
+    ]
+    const seen = new Set<string>()
+    return pool
+      .filter((item) => {
+        const key = item.toLowerCase()
+        if (key === q || seen.has(key) || !key.includes(q)) return false
+        seen.add(key)
+        return true
+      })
+      .slice(0, 6)
+  }, [input, query, history])
+
   const submit = (value: string) => {
     setInput(value)
     setQuery(value.trim())
@@ -228,7 +328,7 @@ export default function SearchPage() {
             id="vibeify-search"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Songs, artists, albums…"
+            placeholder="Songs, artists, albums, playlists…"
             className="min-h-[48px] min-w-0 flex-1 bg-transparent text-[16px] text-cream outline-none placeholder:text-fog/70"
             aria-label="Search music"
             autoComplete="off"
@@ -257,6 +357,21 @@ export default function SearchPage() {
             </button>
           )}
         </form>
+
+        {liveSuggestions.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-2" aria-label="Search suggestions">
+            {liveSuggestions.map((sug) => (
+              <button
+                key={sug}
+                onClick={() => submit(sug)}
+                className="chip flex min-h-[44px] max-w-full items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-silver transition hover:border-cobalt-bright hover:text-cream"
+              >
+                <SearchIcon size={13} className="flex-none text-fog" />
+                <span className="truncate">{sug}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {suggestions.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-2">
@@ -372,20 +487,20 @@ export default function SearchPage() {
       {query && (
         <div className="mt-8">
           <div
-            className="flex gap-2 px-5 md:px-8"
+            className="no-scrollbar flex gap-2 overflow-x-auto px-5 md:px-8"
             role="tablist"
             aria-label="Search results"
             onKeyDown={(e) => {
               if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-              const order: Tab[] = ['songs', 'albums', 'artists']
+              const order: Tab[] = ['songs', 'albums', 'artists', 'playlists']
               const i = order.indexOf(tab)
               const next = order[(i + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length]
               setTab(next)
               document.getElementById(`search-tab-${next}`)?.focus()
             }}
           >
-            {(['songs', 'albums', 'artists'] as Tab[]).map((t) => {
-              const count = t === 'songs' ? tracks.length : t === 'albums' ? albums.length : artists.length
+            {(['songs', 'albums', 'artists', 'playlists'] as Tab[]).map((t) => {
+              const count = t === 'songs' ? allTracks.length : t === 'albums' ? albums.length : t === 'artists' ? artists.length : playlistResults.mine.length + playlistResults.curated.length
               return (
                 <button
                   key={t}
@@ -394,7 +509,7 @@ export default function SearchPage() {
                   aria-selected={tab === t}
                   tabIndex={tab === t ? 0 : -1}
                   onClick={() => setTab(t)}
-                  className={`flex min-h-[44px] flex-1 items-center justify-center rounded-full px-2 text-sm font-bold capitalize transition sm:flex-none sm:px-5 ${
+                  className={`flex min-h-[44px] flex-none items-center justify-center rounded-full px-4 text-sm font-bold capitalize transition sm:px-5 ${
                     tab === t
                       ? 'bg-cream text-ink'
                       : 'border border-line bg-panel text-fog hover:text-cream'
@@ -415,8 +530,42 @@ export default function SearchPage() {
               ? `Searching for “${query}”…`
               : corrected?.key === searchKey
                 ? `Few matches for “${query}” — showing results for “${corrected.used}” too (${tracks.length} songs)`
-                : `Results for “${query}” — ${tracks.length} songs`}
+                : `Results for “${query}” — ${allTracks.length} songs`}
           </p>
+
+          {tab === 'songs' && !searching && tracks.length > 0 && (
+            <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto px-5 md:px-8" aria-label="Filter and sort songs">
+              {([
+                ['relevance', 'Best match'], ['title', 'Title A–Z'],
+                ['shortest', 'Shortest'], ['longest', 'Longest'],
+              ] as [SortMode, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  aria-pressed={sort === id}
+                  onClick={() => setSort(id)}
+                  className={`chip flex min-h-[40px] flex-none items-center rounded-full px-4 text-[13px] font-semibold transition ${sort === id ? 'text-cream' : 'text-fog'}`}
+                  data-active={sort === id}
+                >
+                  {label}
+                </button>
+              ))}
+              <span aria-hidden="true" className="mx-1 w-px flex-none bg-line" />
+              {([
+                ['all', 'Any length'], ['short', 'Under 3 min'],
+                ['medium', '3–5 min'], ['long', 'Over 5 min'],
+              ] as [DurationFilter, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  aria-pressed={durationFilter === id}
+                  onClick={() => setDurationFilter(id)}
+                  className={`chip flex min-h-[40px] flex-none items-center rounded-full px-4 text-[13px] font-semibold transition ${durationFilter === id ? 'text-cream' : 'text-fog'}`}
+                  data-active={durationFilter === id}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Keep previous results visible (dimmed) while typing — no flicker. */}
           <div className={`mt-4 px-2 transition-opacity duration-300 md:px-5 ${searching && tracks.length ? 'pointer-events-none opacity-45' : ''}`}>
@@ -428,12 +577,49 @@ export default function SearchPage() {
               </div>
             ) : error ? (
               <ErrorState message={error} onRetry={() => setNonce((n) => n + 1)} />
+            ) : tab === 'playlists' ? (
+              playlistResults.mine.length || playlistResults.curated.length ? (
+                <div className="px-3">
+                  {playlistResults.mine.length > 0 && (
+                    <>
+                      <h2 className="flex items-center gap-2 px-2 font-display text-[20px] font-semibold text-cream">
+                        <ListMusic size={18} className="text-cobalt-bright" /> Your playlists
+                      </h2>
+                      <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                        {playlistResults.mine.map((pl) => (
+                          <Link key={pl.id} to={`/playlist/${pl.id}`} className="group">
+                            <PlaylistCover tracks={pl.tracks} className="card-art rounded-2xl" />
+                            <p className="mt-3 truncate text-[14px] font-semibold text-cream">{pl.name}</p>
+                            <p className="text-[13px] text-fog">
+                              Playlist · {pl.tracks.length} {pl.tracks.length === 1 ? 'song' : 'songs'}
+                            </p>
+                          </Link>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {playlistResults.curated.length > 0 && (
+                    <>
+                      <h2 className="mt-8 px-2 font-display text-[20px] font-semibold text-cream">
+                        VIBEIFY collections
+                      </h2>
+                      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+                        {playlistResults.curated.map((slug) => (
+                          <MoodCard key={slug} slug={slug} title={COLLECTIONS[slug].title} blurb={COLLECTIONS[slug].blurb} />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <EmptyState title="No playlists found" hint="Try a mood or genre like Romantic, Party or Punjabi — or create a playlist in your library." actionLabel="Open library" actionTo="/library" />
+              )
             ) : !tracks.length ? (
               <EmptyState title="No results found" hint="Check the spelling or try another search." actionLabel="Explore trending" actionTo="/explore" />
             ) : tab === 'songs' ? (
               <>
                 {topArtist && (
-                  <div className="mx-3 mb-5 flex flex-wrap items-center gap-4 rounded-[24px] border border-line bg-[linear-gradient(140deg,rgba(52,84,161,0.35),#20211f_70%)] p-4 sm:gap-5 sm:p-5 md:p-6">
+                  <div className="mx-3 mb-5 flex flex-wrap items-center gap-4 rounded-[24px] border player-dark border-line bg-[linear-gradient(140deg,rgba(52,84,161,0.35),#20211f_70%)] p-4 sm:gap-5 sm:p-5 md:p-6">
                     <Link to={`/artist/${encodeURIComponent(topArtist.name)}`} aria-label={topArtist.name}>
                       <ArtistAvatar name={topArtist.name} className="h-20 w-20 shadow-2xl shadow-black/60 ring-4 ring-ink/40 sm:h-24 sm:w-24 md:h-32 md:w-32" />
                     </Link>
@@ -484,9 +670,19 @@ export default function SearchPage() {
                     </div>
                   </div>
                 )}
-                {tracks.map((t, i) => (
-                  <TrackRow key={t.id} track={t} queue={tracks} index={i} />
-                ))}
+                {filteredTracks.length ? (
+                  filteredTracks.slice(0, reveal.visibleCount).map((t, i) => (
+                    <TrackRow key={t.id} track={t} queue={filteredTracks} index={i} />
+                  ))
+                ) : (
+                  <EmptyState title="No songs match these filters" hint="Try a different length, or clear the filter to see every result." actionLabel="Clear filters" onAction={() => { setSort('relevance'); setDurationFilter('all') }} />
+                )}
+                <InfiniteSentinel
+                  sentinelRef={reveal.sentinelRef}
+                  loadingMore={more.loadingMore}
+                  exhausted={reveal.exhausted}
+                  total={allTracks.length}
+                />
               </>
             ) : tab === 'albums' ? (
               albums.length ? (
