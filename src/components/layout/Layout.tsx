@@ -2,7 +2,7 @@ import {
   Cloud, Compass, Download, Code2, Heart, Home, Keyboard, LayoutGrid, Library, ListMusic, Moon,
   PartyPopper, Plus, Radio, Search, Settings, ShieldCheck, Sparkles, User, WifiOff, Wrench, X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
@@ -11,9 +11,7 @@ import { useUi } from '../../store/ui'
 import { Logo } from '../common/Logo'
 import { AdBreakOverlay, DailyAdModal, MonetagLoader } from '../common/AdSlot'
 import { FullPlayer, PlayerBar, QueueDrawer } from '../player/Player'
-import { AuthModal } from '../modals/AuthModal'
 import { AboutModal, CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
-import { SettingsModal } from '../modals/SettingsModal'
 import { preloadRoute } from '../../app/routes'
 import { usePwa } from '../../services/pwa'
 import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
@@ -22,6 +20,16 @@ import { safeDecode } from '../../utils/format'
 import { COLLECTIONS } from '../../services/api/saavn'
 
 const YEAR = new Date().getFullYear()
+
+// Auth/Settings are heavy and rarely the first interaction: split them
+// out of the entry chunk and only mount after first open (kept mounted
+// afterwards so their exit animations still play).
+const AuthModal = lazy(() =>
+  import('../modals/AuthModal').then((m) => ({ default: m.AuthModal })),
+)
+const SettingsModal = lazy(() =>
+  import('../modals/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+)
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -115,6 +123,14 @@ export function Layout() {
   const likedCount = useLibrary((s) => s.liked.length)
   const setCreateOpen = useUi((s) => s.setCreatePlaylistOpen)
   const setSettingsOpen = useUi((s) => s.setSettingsOpen)
+  const authOpen = useUi((s) => s.authOpen)
+  const settingsOpen = useUi((s) => s.settingsOpen)
+  const [authEverOpened, setAuthEverOpened] = useState(false)
+  const [settingsEverOpened, setSettingsEverOpened] = useState(false)
+  // Latch during render (React's adjust-state pattern): first open mounts
+  // the lazy chunk; it stays mounted after for exit animations.
+  if (authOpen && !authEverOpened) setAuthEverOpened(true)
+  if (settingsOpen && !settingsEverOpened) setSettingsEverOpened(true)
   const installEvent = usePwa((s) => s.installEvent)
   const promptInstall = usePwa((s) => s.promptInstall)
   const installDismissed = usePwa((s) => s.installDismissed)
@@ -124,10 +140,11 @@ export function Layout() {
   // Install prompt only after real engagement (a song started, or ~40s in)
   // so first-time visitors meet the music before the prompt. iOS Safari has
   // no beforeinstallprompt, so it gets an Add-to-Home-Screen hint instead.
-  const [installReady, setInstallReady] = useState(false)
+  const [timerReady, setTimerReady] = useState(false)
+  const installReady = hasPlayer || timerReady
   useEffect(() => {
-    if (hasPlayer) { setInstallReady(true); return }
-    const t = setTimeout(() => setInstallReady(true), 40000)
+    if (hasPlayer) return
+    const t = setTimeout(() => setTimerReady(true), 40000)
     return () => clearTimeout(t)
   }, [hasPlayer])
   const isIosSafari =
@@ -258,7 +275,7 @@ export function Layout() {
             Admin login
           </button>
         )}
-        <AuthModal />
+        <Suspense fallback={null}>{authEverOpened && <AuthModal />}</Suspense>
         <Toasts />
       </div>
     )
@@ -426,7 +443,7 @@ export function Layout() {
                 <img
                   src={authUser.photoURL}
                   alt=""
-                  referrerPolicy="no-referrer"
+                  referrerPolicy="no-referrer" decoding="async"
                   className="h-9 w-9 flex-none rounded-full object-cover ring-2 ring-cobalt/60"
                 />
               ) : (
@@ -523,7 +540,7 @@ export function Layout() {
                 <img
                   src={authUser.photoURL}
                   alt=""
-                  referrerPolicy="no-referrer"
+                  referrerPolicy="no-referrer" decoding="async"
                   className="h-8 w-8 rounded-full object-cover ring-2 ring-cobalt/60"
                 />
               ) : authUser ? (
@@ -659,8 +676,10 @@ export function Layout() {
       <MonetagLoader />
       <DailyAdModal />
       <AdBreakOverlay />
-      <AuthModal />
-      <SettingsModal />
+      <Suspense fallback={null}>
+        {authEverOpened && <AuthModal />}
+        {settingsEverOpened && <SettingsModal />}
+      </Suspense>
       <ShortcutsModal />
       <AboutModal />
       <Toasts />
