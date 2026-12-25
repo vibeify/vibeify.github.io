@@ -8,6 +8,7 @@ import { QUALITY_KBPS, useSettings } from './settings'
 import { useStats } from './stats'
 import { useUi } from './ui'
 import { radioFromArtist, radioFromTrack, similarTracks } from '../services/radio'
+import { buildAiDjMix, type DjMoodId } from '../services/dj'
 import { recordGlobalPlay } from '../services/admin'
 import { maybeAdBreak } from '../services/adGate'
 import { useSiteConfig } from './siteConfig'
@@ -37,6 +38,8 @@ interface PlayerState {
   queueOpen: boolean
   sleepEndsAt: number | null
   sleepAtTrackEnd: boolean
+  /** What is driving the queue right now (AI DJ / Radio / Party), for UI labels. */
+  sessionLabel: string | null
   history: Track[]
   playQueue: (tracks: Track[], startIndex?: number, shuffle?: boolean) => Promise<void>
   playTrack: (track: Track, queue?: Track[]) => Promise<void>
@@ -61,6 +64,7 @@ interface PlayerState {
   setSpeed: (rate: number) => void
   startRadio: (seed: Track) => Promise<void>
   startArtistRadio: (name: string) => Promise<void>
+  startAiDj: (mood: DjMoodId) => Promise<void>
   clearQueue: () => void
   saveQueueAsPlaylist: () => void
 }
@@ -427,6 +431,7 @@ export const usePlayer = create<PlayerState>()(
       queueOpen: false,
       sleepEndsAt: null,
       sleepAtTrackEnd: false,
+      sessionLabel: null,
       history: [],
 
       playQueue: async (tracks, startIndex = 0, shuffle = false) => {
@@ -439,7 +444,7 @@ export const usePlayer = create<PlayerState>()(
           ? [clean[start], ...clean.filter((_, i) => i !== start).sort(() => Math.random() - 0.5)]
           : clean
         const index = shuffle ? 0 : start
-        set({ queue, index, history: [], shuffle: shuffle || get().shuffle })
+        set({ queue, index, history: [], shuffle: shuffle || get().shuffle, sessionLabel: null })
         await loadAndPlay(queue[index])
       },
 
@@ -449,7 +454,7 @@ export const usePlayer = create<PlayerState>()(
         const cleanQueue = sanitizeTracks(queue)
         const q = cleanQueue.length ? cleanQueue : [cleanTrack]
         const index = Math.max(0, q.findIndex((t) => t.id === cleanTrack.id))
-        set({ queue: q, index, history: [] })
+        set({ queue: q, index, history: [], sessionLabel: null })
         await loadAndPlay(q[index])
       },
 
@@ -693,7 +698,7 @@ export const usePlayer = create<PlayerState>()(
         try {
           const queue = await radioFromTrack(seed)
           if (queue.length < 2) throw new Error('empty')
-          set({ queue, index: 0, history: [] })
+          set({ queue, index: 0, history: [], sessionLabel: `Radio · ${cleanTitle(seed.title)}` })
           await loadAndPlay(queue[0])
           useUi.getState().toast(`Radio · ${cleanTitle(seed.title)}`)
         } catch {
@@ -705,11 +710,22 @@ export const usePlayer = create<PlayerState>()(
         try {
           const queue = await radioFromArtist(name)
           if (!queue.length) throw new Error('empty')
-          set({ queue, index: 0, history: [] })
+          set({ queue, index: 0, history: [], sessionLabel: `Radio · ${name}` })
           await loadAndPlay(queue[0])
           useUi.getState().toast(`Radio · ${name}`)
         } catch {
           useUi.getState().toast('Could not start radio. Try again.')
+        }
+      },
+      startAiDj: async (mood) => {
+        useUi.getState().toast('AI DJ is building your set…')
+        try {
+          const mix = await buildAiDjMix(mood)
+          set({ queue: mix.tracks, index: 0, history: [], sessionLabel: `AI DJ · ${mix.mood.label}` })
+          await loadAndPlay(mix.tracks[0])
+          useUi.getState().toast(mix.note)
+        } catch (err) {
+          useUi.getState().toast(err instanceof Error ? err.message : 'AI DJ could not start. Try again.')
         }
       },
       clearQueue: () => {
@@ -734,11 +750,13 @@ export const usePlayer = create<PlayerState>()(
       setQueueOpen: (v) => set({ queueOpen: v }),
       setSleepAtTrackEnd: (v) => {
         if (sleepTimer) clearInterval(sleepTimer)
+        engine.setVolume(get().volume)
         set({ sleepAtTrackEnd: v, sleepEndsAt: null })
         useUi.getState().toast(v ? 'Sleep timer: end of track' : 'Sleep timer off')
       },
       setSleepTimer: (minutes) => {
         if (sleepTimer) clearInterval(sleepTimer)
+        engine.setVolume(get().volume)
         if (!minutes || !Number.isFinite(minutes) || minutes <= 0) {
           set({ sleepEndsAt: null, sleepAtTrackEnd: false })
           useUi.getState().toast('Sleep timer off')
@@ -748,7 +766,12 @@ export const usePlayer = create<PlayerState>()(
         set({ sleepEndsAt: ends, sleepAtTrackEnd: false })
         useUi.getState().toast(`Sleep timer: ${minutes} min`)
         sleepTimer = setInterval(() => {
-          if (Date.now() >= ends) {
+          const remaining = ends - Date.now()
+          if (remaining <= 8000 && remaining > 0 && usePlayer.getState().playing) {
+            // Gentle fade-out over the final seconds, never a hard cut.
+            engine.setVolume(usePlayer.getState().volume * Math.max(0, remaining / 8000))
+          }
+          if (remaining <= 0) {
             if (sleepTimer) clearInterval(sleepTimer)
             cancelFade()
             transitioning = false
@@ -757,7 +780,7 @@ export const usePlayer = create<PlayerState>()(
             usePlayer.setState({ playing: false, sleepEndsAt: null })
             useUi.getState().toast('Sleep timer ended')
           }
-        }, 1000)
+        }, 250)
       },
     }),
     {
