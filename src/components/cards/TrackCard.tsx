@@ -20,11 +20,11 @@ export function TrackMenu({
 }: {
   track: Track
   queue?: Track[]
-  onRemove?: () => void  removeLabel?: string
+  onRemove?: () => void; removeLabel?: string
   onMoveUp?: () => void
   onMoveDown?: () => void
 }) {
-  void removeLabel  const [open, setOpen] = useState(false)
+  void removeLabel; const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
@@ -259,7 +259,7 @@ export const TrackRow = memo(function TrackRow({
   track: Track
   queue?: Track[]
   index?: number
-  onRemove?: () => void  removeLabel?: string
+  onRemove?: () => void; removeLabel?: string
   onMoveUp?: () => void
   onMoveDown?: () => void
   reason?: string
