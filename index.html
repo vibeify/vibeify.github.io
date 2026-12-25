@@ -48,12 +48,14 @@
     <meta name="twitter:image:alt" content="VIBEIFY logo — Feel the Music" />
     <link rel="preconnect" href="https://saavn-extension.work06731.workers.dev" crossorigin />
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin />
-    <link rel="preconnect" href="https://api.deezer.com" />
-    <link rel="preconnect" href="https://cdn-images.dzcdn.net" crossorigin />
-    <link rel="preconnect" href="https://lrclib.net" crossorigin />
+    <link rel="dns-prefetch" href="https://api.deezer.com" />
+    <link rel="dns-prefetch" href="https://cdn-images.dzcdn.net" />
+    <link rel="dns-prefetch" href="https://lrclib.net" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@500;700;800&display=swap" rel="stylesheet" />
+    <!-- Fonts load without blocking first paint (display=swap keeps text visible). -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@500;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@500;700&display=swap" rel="stylesheet" /></noscript>
     <title>VIBEIFY — Feel the Music | Free Music Streaming, Lyrics & Playlists</title>
     <script type="application/ld+json">
     {
@@ -114,7 +116,19 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot-shell" role="status" aria-label="Loading VIBEIFY"><div class="boot-mark">V</div><div class="boot-name">VIBEIFY</div><div class="boot-tag">FEEL THE MUSIC</div><div class="boot-bar"><span></span></div></div></div>
+    <style>
+      body{margin:0;background:#171817}
+      .boot-shell{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(70% 50% at 50% 38%,rgba(52,84,161,.32),transparent 70%),#171817;color:#f2f0e9;font-family:Georgia,serif}
+      .boot-mark{width:72px;height:72px;display:grid;place-items:center;border-radius:22px;background:linear-gradient(145deg,#7ea2e0,#3454a1 60%,#2a4484);font-size:38px;font-weight:600;box-shadow:0 24px 54px -18px rgba(52,84,161,.95),inset 0 1px 0 rgba(255,255,255,.35);animation:boot-pulse 1.6s ease-in-out infinite}
+      .boot-name{margin-top:8px;font-size:26px;font-weight:600;letter-spacing:.22em;text-indent:.22em}
+      .boot-tag{font-family:system-ui,sans-serif;font-size:10px;font-weight:600;letter-spacing:.34em;text-indent:.34em;color:#a7a8a3}
+      .boot-bar{margin-top:14px;width:132px;height:3px;border-radius:99px;background:rgba(242,240,233,.14);overflow:hidden}
+      .boot-bar span{display:block;height:100%;width:42%;border-radius:99px;background:#7ea2e0;animation:boot-slide 1.15s ease-in-out infinite}
+      @keyframes boot-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+      @keyframes boot-slide{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
+      @media (prefers-reduced-motion:reduce){.boot-mark,.boot-bar span{animation:none}}
+    </style>
     <noscript>
       <main style="max-width:720px;margin:0 auto;padding:48px 24px;font-family:Georgia,serif;color:#F2F0E9;background:#171817">
         <h1>VIBEIFY — Feel the Music</h1>
