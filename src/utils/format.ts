@@ -114,9 +114,11 @@ export function preferFullLength(tracks: Track[], minCount = 12): Track[] {
 }
 
 const SUFFIXES = [
-  'trending version', 'slowed reverb', 'slowed+reverb', 'sped up', 'bass boosted',
-  'lofi', 'lo-fi', 'remix', 'reprise', 'version', 'cover', 'unplugged', '8d',
-  'official audio', 'official video', 'audio', 'video', 'cv',
+  'trending version', 'slowed reverb', 'slowed+reverb', 'slowed and reverb', 'sped up', 'bass boosted',
+  'lofi', 'lo-fi', 'remix', 'reprise', 'version', 'cover', 'unplugged', '8d', '8d audio',
+  'official audio', 'official video', 'lyrical video', 'lyric video', 'full song', 'full video',
+  'with lyrics', 'lyrics', 'lyrical', 'official', 'audio', 'video', 'song', 'hd', '4k', 'cv',
+  'male version', 'female version', 'duet version', 'new song', 'latest song',
 ]
 
 export const normTitle = (t: string) => {
@@ -124,7 +126,12 @@ export const normTitle = (t: string) => {
     .replace(/\(.*?\)/g, ' ')
     .replace(/\[.*?\]/g, ' ')
     .replace(/\bfeat\.?\b.*$/, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(ft|featuring)\b.*$/, ' ')
+    // Keep Unicode letters: Hindi/Devanagari titles used to normalise to
+    // '' and slip past every dedupe, repeating all over the screen.
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\b(19|20)\d{2}\b/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim()
   let changed = true
   while (changed) {
@@ -140,36 +147,73 @@ export const normTitle = (t: string) => {
 }
 
 const artistTokens = (a: string) =>
-  new Set(asText(a).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))
+  new Set(asText(a).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2))
+
+const titleTokens = (t: string) => new Set(normTitle(t).split(' ').filter(Boolean))
+
+/**
+ * Same-song test used everywhere (screen rows, queue, recommendations):
+ * identical normalised title, or near-identical titles (token Jaccard
+ * >= 0.8 / one contained in the other) sharing an artist token. This
+ * collapses original + remix/lofi/cover/lyrical variants and copies
+ * credited to slightly different artist strings.
+ */
+export function sameSong(
+  a: { title: string; artist: string },
+  b: { title: string; artist: string },
+): boolean {
+  const ta = normTitle(a.title)
+  const tb = normTitle(b.title)
+  if (!ta || !tb) return false
+  if (ta === tb) return true
+  const A = titleTokens(a.title)
+  const B = titleTokens(b.title)
+  if (A.size < 2 || B.size < 2) return false
+  const inter = [...A].filter((w) => B.has(w)).length
+  const jaccard = inter / (A.size + B.size - inter)
+  const contained = inter === Math.min(A.size, B.size)
+  if (jaccard < 0.8 && !contained) return false
+  const aa = artistTokens(a.artist)
+  return [...artistTokens(b.artist)].some((tok) => aa.has(tok))
+}
+
+/** Stable identity key for a song (title-led; variants share the key). */
+export const songKey = (t: { title: string; artist: string }) =>
+  normTitle(t.title) || asText(t.title).toLowerCase().trim()
+
+const betterCopy = (a: Track, b: Track): Track => {
+  const score = (t: Track) =>
+    (t.duration >= 100 ? 2 : 0) + (t.artwork ? 1 : 0) +
+    (/\b(cover|karaoke|remix|lofi|slowed|sped up)\b/i.test(t.title) ? -2 : 0)
+  return score(b) > score(a) ? b : a
+}
 
 export function dedupe(tracks: Track[]): Track[] {
   const out: Track[] = []
-  const seen: { title: string; tokens: Set<string> }[] = []
   const seenIds = new Set<string>()
   for (const t of tracks) {
+    if (!t?.title) continue
     if (t.id && seenIds.has(t.id)) continue
-    const title = normTitle(t.title)
-    const tokens = artistTokens(t.artist)
-    const dup = seen.some(
-      (s) => !!title && s.title === title && [...tokens].some((tok) => s.tokens.has(tok)),
-    )
-    if (!dup) {
-      out.push(t)
+    const at = out.findIndex((o) => sameSong(o, t))
+    if (at >= 0) {
+      // Keep the better copy (full-length/original) in the first slot.
+      out[at] = betterCopy(out[at], t)
       if (t.id) seenIds.add(t.id)
-      seen.push({ title, tokens })
+      continue
     }
+    out.push(t)
+    if (t.id) seenIds.add(t.id)
   }
   return out
 }
 
 export function dedupeTitles(tracks: Track[]): Track[] {
-  const seen = new Set<string>()
-  return tracks.filter((t) => {
-    const k = normTitle(t.title)
-    if (seen.has(k)) return false
-    seen.add(k)
-    return true
-  })
+  const out: Track[] = []
+  for (const t of tracks) {
+    if (!t?.title || out.some((o) => sameSong(o, t))) continue
+    out.push(t)
+  }
+  return out
 }
 
 const JUNK_VARIANT =
