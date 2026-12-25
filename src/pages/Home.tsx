@@ -16,7 +16,7 @@ import { useAuth } from '../store/auth'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import type { Track } from '../types'
-import { cleanTitle, creditLine, deriveAlbums, deriveArtists, fmtTime, preferFullLength } from '../utils/format'
+import { cleanTitle, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong } from '../utils/format'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
 function Reveal({ children }: { children: ReactNode }) {
@@ -33,16 +33,19 @@ function Reveal({ children }: { children: ReactNode }) {
 }
 
 function TrackSection({
-  eyebrow, title, subtitle, query, slug,
+  eyebrow, title, subtitle, query, slug, exclude = [],
 }: {
   eyebrow: string
   title: string
   subtitle?: string
   query: string
   slug: string
+  /** Songs already shown higher on Home — never repeat them here. */
+  exclude?: Track[]
 }) {
   const { tracks: raw, loading, error, retry } = useTracks(query)
-  const tracks = preferFullLength(raw)
+  const fresh = dedupe(preferFullLength(raw)).filter((t) => !exclude.some((x) => sameSong(x, t)))
+  const tracks = fresh.length >= 6 ? fresh : dedupe(preferFullLength(raw))
   return (
     <Reveal>
       <Section eyebrow={eyebrow} title={title} subtitle={subtitle} to={`/collection/${slug}`}>
@@ -64,7 +67,7 @@ function TrackSection({
   )
 }
 
-function EnglishSection() {
+function EnglishSection({ exclude = [] }: { exclude?: Track[] }) {
   const [nonce, setNonce] = useState(0)
   const [state, setState] = useState<{ nonce: number; tracks: Track[]; error: boolean }>({
     nonce: -1,
@@ -72,7 +75,8 @@ function EnglishSection() {
     error: false,
   })
   const loading = state.nonce !== nonce
-  const tracks = loading ? [] : state.tracks
+  const freshEn = dedupe(state.tracks).filter((t) => !exclude.some((x) => sameSong(x, t)))
+  const tracks = loading ? [] : freshEn.length >= 6 ? freshEn : dedupe(state.tracks)
   const error = !loading && state.error
   useEffect(() => {
     let alive = true
@@ -332,7 +336,7 @@ export default function Home() {
   const { bundle: reco, loading: recoLoading } = useRecommendations()
   const daily = useMemo(() => reco?.dailyMix.map((r) => r.track) || [], [reco])
 
-  const trendingTracks = useMemo(() => preferFullLength(trending.tracks), [trending.tracks])
+  const trendingTracks = useMemo(() => dedupe(preferFullLength(trending.tracks)), [trending.tracks])
   const hero = trendingTracks[0]
   const collage = useMemo(
     () => [...new Set(trendingTracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4),
@@ -388,21 +392,31 @@ export default function Home() {
       { tracks: liked, tag: 'Liked' },
       { tracks: trendingTracks, tag: 'Trending' },
     ]
-    const seen = new Set<string>()
     const picks: { track: Track; tag: string }[] = []
     for (let i = 0; picks.length < 8 && i < 24; i++) {
       for (const { tracks, tag } of sources) {
         const t = tracks[i]
         if (!t || picks.length >= 8) continue
-        const key = `${t.id}:${cleanTitle(t.title).toLowerCase()}`
-        if (seen.has(key)) continue
-        seen.add(key)
+        if (picks.some((x) => sameSong(x.track, t))) continue
         picks.push({ track: t, tag })
       }
     }
     return picks
   }, [recent, liked, trendingTracks])
 
+  // Everything already visible above the genre rows: those rows must
+  // not repeat the same songs further down the screen.
+  const screenSeen = useMemo(
+    () => dedupe([
+      ...quickPicks.map((x) => x.track),
+      ...madeForYou.map((r) => r.track),
+      ...(reco?.becauseRows || []).flatMap((r) => r.tracks.map((x) => x.track)),
+      ...(reco?.moreLikeFavourites || []).map((r) => r.track),
+      ...trendingTracks.slice(0, 14),
+      ...recent.slice(0, 12),
+    ]),
+    [quickPicks, madeForYou, reco, trendingTracks, recent],
+  )
   const moodArtwork = useMemo(
     () => [...new Set([...trendingTracks, ...daily, ...recent].map((t) => t.artwork).filter(Boolean))],
     [trendingTracks, daily, recent],
@@ -721,6 +735,7 @@ export default function Home() {
         subtitle="Fresh from the studio"
         query={COLLECTIONS['new-releases'].query}
         slug="new-releases"
+        exclude={screenSeen}
       />
 
       {(albums.length > 0 || trending.loading) && (
@@ -755,9 +770,9 @@ export default function Home() {
         </Reveal>
       )}
 
-      <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" query={COLLECTIONS.punjabi.query} slug="punjabi" />
-      <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" query={COLLECTIONS.romantic.query} slug="romantic" />
-      <EnglishSection />
+      <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" query={COLLECTIONS.punjabi.query} slug="punjabi" exclude={screenSeen} />
+      <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" query={COLLECTIONS.romantic.query} slug="romantic" exclude={screenSeen} />
+      <EnglishSection exclude={screenSeen} />
 
 
       {liked.length > 0 && (
