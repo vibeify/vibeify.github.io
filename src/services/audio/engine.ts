@@ -11,7 +11,7 @@
 function makeDeck(): HTMLAudioElement {
   const a = new Audio()
   a.preload = 'auto'
-  a.crossOrigin = 'anonymous'
+
   return a
 }
 
