@@ -1,26 +1,52 @@
 /**
- * Single global HTMLAudioElement for VIBEIFY.
- * One instance only — playback persists across routes.
+ * Dual-deck audio engine for VIBEIFY.
+ * `audio` is the active deck (what the UI/lyrics clock reads);
+ * `standby` preloads the next track so transitions can be truly
+ * gapless, or overlap both decks for a real crossfade. `swap()`
+ * exchanges the decks — the incoming track becomes active while the
+ * outgoing one fades out on the standby deck.
  * Every setter guards against NaN/out-of-range values: assigning an
  * invalid volume/playbackRate/currentTime throws in some browsers.
  */
+function makeDeck(): HTMLAudioElement {
+  const a = new Audio()
+  a.preload = 'auto'
+  a.crossOrigin = 'anonymous'
+  return a
+}
+
 class AudioEngine {
   audio: HTMLAudioElement
+  standby: HTMLAudioElement
 
   constructor() {
-    this.audio = new Audio()
-    this.audio.preload = 'auto'
-    this.audio.crossOrigin = 'anonymous'
+    this.audio = makeDeck()
+    this.standby = makeDeck()
+  }
+
+  /** Exchange active/standby decks (crossfade / gapless handover). */
+  swap() {
+    const old = this.audio
+    this.audio = this.standby
+    this.standby = old
   }
 
   load(url: string) {
+    this.loadInto(this.audio, url)
+  }
+
+  loadStandby(url: string) {
+    this.loadInto(this.standby, url)
+  }
+
+  loadInto(deck: HTMLAudioElement, url: string) {
     if (!url) return
-    if (this.audio.src !== url) {
-      this.audio.src = url
-    } else if (this.audio.error || this.audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+    if (deck.src !== url) {
+      deck.src = url
+    } else if (deck.error || deck.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
       // Same URL after a load error: force a fresh fetch, otherwise
       // play() keeps failing on the dead resource.
-      this.audio.load()
+      deck.load()
     }
   }
 
@@ -30,6 +56,12 @@ class AudioEngine {
 
   pause() {
     this.audio.pause()
+  }
+
+  /** Pause both decks (user pause / hard stop during a crossfade). */
+  pauseAll() {
+    this.audio.pause()
+    this.standby.pause()
   }
 
   seek(seconds: number) {
@@ -44,17 +76,27 @@ class AudioEngine {
   }
 
   setVolume(v: number) {
+    this.setDeckVolume(this.audio, v)
+  }
+
+  setDeckVolume(deck: HTMLAudioElement, v: number) {
     if (!Number.isFinite(v)) return
-    this.audio.volume = Math.min(1, Math.max(0, v))
+    deck.volume = Math.min(1, Math.max(0, v))
   }
 
   setMuted(m: boolean) {
     this.audio.muted = m
+    this.standby.muted = m
   }
 
   setRate(rate: number) {
+    this.setDeckRate(this.audio, rate)
+    this.setDeckRate(this.standby, rate)
+  }
+
+  setDeckRate(deck: HTMLAudioElement, rate: number) {
     if (!Number.isFinite(rate) || rate <= 0) return
-    const a = this.audio as HTMLAudioElement & {
+    const a = deck as HTMLAudioElement & {
       preservesPitch?: boolean
       webkitPreservesPitch?: boolean
     }
