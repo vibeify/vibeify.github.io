@@ -2,20 +2,21 @@ import { motion } from 'framer-motion'
 import { Clock3, Flame, Heart, History, Pause, Play, RotateCcw, Shuffle, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlbumCard, ArtistCard, PlaylistCover } from '../components/cards/CollectionCards'
+import { AlbumCard, ArtistCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
+import { InviteCard } from '../components/common/Growth'
 import { CardSkeletons, EmptyState, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS, englishHits } from '../services/api/saavn'
-import type { RecoTrack } from '../services/recommend'
+import type { RecoMix, RecoTrack } from '../services/recommend'
 import { useAuth } from '../store/auth'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import type { Track } from '../types'
-import { cleanTitle, creditLine, deriveAlbums, deriveArtists, fmtTime, fmtTotal, preferFullLength } from '../utils/format'
+import { cleanTitle, creditLine, deriveAlbums, deriveArtists, fmtTime, preferFullLength } from '../utils/format'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
 function Reveal({ children }: { children: ReactNode }) {
@@ -284,73 +285,40 @@ function RecoSection({
   )
 }
 
-function DailyMixCard({ tracks, label, loading }: { tracks: Track[]; label: string; loading: boolean }) {
+/** Spotify-style Made For You playlist card: collage cover, mix name, artists, play. */
+function MixCard({ mix }: { mix: RecoMix }) {
   const playQueue = usePlayer((s) => s.playQueue)
+  const tracks = mix.tracks.map((r) => r.track)
   const covers = [...new Set(tracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4)
-  const total = tracks.reduce((sum, t) => sum + (t.duration || 0), 0)
-  if (loading) {
-    return (
-      <div className="mx-5 overflow-hidden rounded-[28px] border border-line bg-panel md:mx-8">
-        <div className="flex flex-col gap-6 p-6 sm:flex-row md:p-8">
-          <div className="skeleton aspect-square w-40 flex-none rounded-2xl md:w-48" />
-          <div className="flex-1">
-            <div className="skeleton h-4 w-28 rounded" />
-            <div className="skeleton mt-4 h-10 w-56 max-w-full rounded" />
-            <div className="skeleton mt-3 h-4 w-72 max-w-full rounded" />
-            <div className="skeleton mt-7 h-[52px] w-64 max-w-full rounded-full" />
-          </div>
-        </div>
-      </div>
-    )
-  }
-  if (!tracks.length) return null
   return (
-    <div className="relative mx-5 overflow-hidden rounded-[28px] border border-cobalt/35 bg-panel shadow-2xl shadow-black/40 md:mx-8">
-      {covers[0] && (
-        <Artwork src={covers[0]} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl" />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-br from-cobalt/45 via-ink/80 to-ink" />
-      <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-6 sm:p-6 md:gap-8 md:p-8">
-        <PlaylistCover
-          tracks={tracks}
-          iconSize={56}
-          className="w-32 flex-none rounded-2xl shadow-2xl shadow-black/60 ring-1 ring-cream/15 sm:w-40 md:w-48"
-        />
-        <div className="min-w-0 flex-1">
-          <p className="eyebrow">Made for today</p>
-          <h3 className="mt-2 font-display text-[30px] font-semibold leading-none text-cream sm:text-[34px] md:text-[42px]">
-            Today&apos;s <em className="text-cobalt-bright">Mix</em>
-          </h3>
-          <p className="mt-3 max-w-md text-[14px] leading-relaxed text-silver">
-            {label}, refreshed daily — {tracks.length} tracks{total > 0 ? ` · ${fmtTotal(total)}` : ''} picked to keep
-            the day moving.
-          </p>
-          <div className="mt-5 hidden min-w-0 gap-1 lg:block">
-            {tracks.slice(0, 3).map((t) => (
-              <p key={t.id} className="truncate text-[13px] text-fog">
-                <span className="font-semibold text-cream">{cleanTitle(t.title)}</span> · {creditLine(t)}
-              </p>
-            ))}
-          </div>
-          <div className="mt-5 flex gap-2.5 sm:mt-6 sm:flex-wrap sm:gap-3">
-            <button
-              className="btn-primary flex min-h-[50px] flex-1 items-center justify-center gap-2.5 rounded-full px-5 text-sm font-bold sm:flex-none sm:px-7"
-              onClick={() => void playQueue(tracks)}
-            >
-              <Play size={18} className="fill-current" /> Play mix
-            </button>
-            <button
-              className="flex min-h-[50px] flex-1 items-center justify-center gap-2.5 rounded-full border border-cream/25 bg-ink/40 px-5 text-sm font-bold text-cream transition hover:bg-ink/70 sm:flex-none sm:px-7"
-              onClick={() => void playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
-            >
-              <Shuffle size={17} /> Shuffle
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <button
+      onClick={() => void playQueue(tracks)}
+      aria-label={`Play ${mix.title}`}
+      className="group w-[168px] flex-none snap-start overflow-hidden rounded-2xl border border-line bg-panel text-left transition duration-300 hover:-translate-y-1 hover:border-cream/20 hover:shadow-2xl hover:shadow-black/60 sm:w-[190px] md:w-[210px]"
+    >
+      <span className="relative block aspect-square overflow-hidden" style={{ background: `linear-gradient(150deg, ${mix.accent}, #171817 88%)` }}>
+        {covers.length > 1 ? (
+          <span className="grid h-full grid-cols-2">
+            {covers.map((src) => <Artwork key={src} src={src} className="h-full w-full object-cover opacity-90 transition duration-700 group-hover:scale-[1.05]" />)}
+          </span>
+        ) : covers[0] ? (
+          <Artwork src={covers[0]} className="h-full w-full object-cover opacity-90 transition duration-700 group-hover:scale-[1.05]" />
+        ) : null}
+        <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
+        <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-cream">VIBEIFY</span>
+        <span className="absolute inset-x-3 bottom-3 font-display text-[21px] font-semibold leading-[1.05] text-cream drop-shadow">{mix.title}</span>
+        <span aria-hidden="true" className="absolute bottom-3 right-3 grid h-11 w-11 translate-y-1 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-xl shadow-black/60 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+          <Play size={17} className="ml-0.5 fill-current" />
+        </span>
+      </span>
+      <span className="block p-3.5">
+        <span className="line-clamp-2 block min-h-[34px] text-[12.5px] leading-snug text-fog">{mix.subtitle}</span>
+        <span className="mt-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cobalt-bright">{tracks.length} songs · Updated for you</span>
+      </span>
+    </button>
   )
 }
+
 
 export default function Home() {
   const trending = useTracks(COLLECTIONS.trending.query, 18)
@@ -363,7 +331,6 @@ export default function Home() {
   const playTrack = usePlayer((s) => s.playTrack)
   const { bundle: reco, loading: recoLoading } = useRecommendations()
   const daily = useMemo(() => reco?.dailyMix.map((r) => r.track) || [], [reco])
-  const dailyLoading = recoLoading && !reco
 
   const trendingTracks = useMemo(() => preferFullLength(trending.tracks), [trending.tracks])
   const hero = trendingTracks[0]
@@ -609,6 +576,57 @@ export default function Home() {
         </Reveal>
       )}
 
+      {/* Made For You — Spotify-style personalized mixes, right up top */}
+      {(recoLoading || reco) && (
+        <Reveal>
+          <Section eyebrow="Made for you" title="Your Mixes" subtitle={reco?.personalized ? 'Daily Mix, Discover Weekly and more — tuned to your taste' : 'Like and play songs and these mixes become personal'}>
+            {recoLoading && !reco ? (
+              <CardSkeletons />
+            ) : (
+              <RowScroller>
+                {[reco?.discoverWeekly, reco?.releaseRadar, ...(reco?.dailyMixes || []), reco?.onRepeat]
+                  .filter((m): m is RecoMix => !!m)
+                  .map((mix) => <MixCard key={mix.id} mix={mix} />)}
+              </RowScroller>
+            )}
+          </Section>
+        </Reveal>
+      )}
+
+      <RecoSection
+        eyebrow="For you"
+        title="Picked for You"
+        subtitle={
+          reco?.personalized
+            ? reco.topArtistName
+              ? `Tuned to your taste — ${reco.topArtistName} and beyond`
+              : 'Tuned to your taste'
+            : 'A smart mix from the charts — like songs to personalize it'
+        }
+        items={madeForYou}
+        loading={recoLoading}
+      />
+
+      {(reco?.becauseRows || []).map((row) => (
+        <RecoSection
+          key={row.seed.id}
+          eyebrow="Because you listened to"
+          title={cleanTitle(row.seed.title)}
+          subtitle={`More in the feeling of ${creditLine(row.seed)}`}
+          items={row.tracks}
+          loading={false}
+        />
+      ))}
+
+
+      <RecoSection
+        eyebrow="Discover"
+        title="More Like Your Favourites"
+        subtitle="Similar voices and fresh finds, picked for you"
+        items={reco?.moreLikeFavourites || []}
+        loading={false}
+      />
+
       {/* Advertisement (admin ads toggle; hidden when off) */}
       <div className="px-5 md:px-8">
         <AdSlot placement="home" className="mt-8" />
@@ -668,20 +686,6 @@ export default function Home() {
           </Section>
         </Reveal>
       )}
-
-      <RecoSection
-        eyebrow="For you"
-        title="Made for You"
-        subtitle={
-          reco?.personalized
-            ? reco.topArtistName
-              ? `Tuned to your taste — ${reco.topArtistName} and beyond`
-              : 'Tuned to your taste'
-            : 'A smart mix from the charts — like songs to personalize it'
-        }
-        items={madeForYou}
-        loading={recoLoading}
-      />
 
       <Reveal>
         <Section eyebrow="Charts" title="Trending Music" subtitle="What India is playing right now" to="/collection/trending">
@@ -751,49 +755,10 @@ export default function Home() {
         </Reveal>
       )}
 
-      {reco?.becauseYouListened && (
-        <RecoSection
-          eyebrow="Because you listened to"
-          title={cleanTitle(reco.becauseYouListened.seed.title)}
-          subtitle={`More in the feeling of ${creditLine(reco.becauseYouListened.seed)}`}
-          items={reco.becauseYouListened.tracks}
-          loading={false}
-        />
-      )}
-
-      <RecoSection
-        eyebrow="Discover"
-        title="More Like Your Favourites"
-        subtitle="Similar voices and fresh finds, picked for you"
-        items={reco?.moreLikeFavourites || []}
-        loading={false}
-      />
-
       <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" query={COLLECTIONS.punjabi.query} slug="punjabi" />
       <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" query={COLLECTIONS.romantic.query} slug="romantic" />
       <EnglishSection />
 
-      {/* Today's Mix */}
-      {(daily.length > 0 || dailyLoading) && (
-        <Reveal>
-          <Section
-            eyebrow="Daily discovery"
-            title="Today's Mix"
-            subtitle={reco?.personalized ? 'Your personal mix — refreshed every day' : 'A fresh mix, made for today'}
-          >
-            <DailyMixCard tracks={daily} label={reco?.dailyLabel || 'A fresh mix for today'} loading={dailyLoading} />
-            {reco && reco.dailyMix.length > 0 && (
-              <div className="mt-6">
-                <RowScroller>
-                  {reco.dailyMix.slice(0, 14).map((r) => (
-                    <TrackCard key={r.track.id} track={r.track} queue={daily} reason={r.reason} />
-                  ))}
-                </RowScroller>
-              </div>
-            )}
-          </Section>
-        </Reveal>
-      )}
 
       {liked.length > 0 && (
         <Reveal>
@@ -806,6 +771,10 @@ export default function Home() {
           </Section>
         </Reveal>
       )}
+
+      <Reveal>
+        <InviteCard />
+      </Reveal>
 
       <p className="mt-12 flex items-center justify-center gap-2 px-5 text-center text-[12px] uppercase tracking-[0.24em] text-fog">
         <Heart size={13} className="fill-current text-cobalt-bright" /> VIBEIFY · Feel the music

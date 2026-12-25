@@ -106,8 +106,22 @@ export function Layout() {
   const installDismissed = usePwa((s) => s.installDismissed)
   const dismissInstall = usePwa((s) => s.dismissInstall)
   const pwaInstalled = usePwa((s) => s.installed)
-  const showInstallBanner = !!installEvent && !installDismissed && !pwaInstalled
   const hasPlayer = usePlayer((s) => !!s.current)
+  // Install prompt only after real engagement (a song started, or ~40s in)
+  // so first-time visitors meet the music before the prompt. iOS Safari has
+  // no beforeinstallprompt, so it gets an Add-to-Home-Screen hint instead.
+  const [installReady, setInstallReady] = useState(false)
+  useEffect(() => {
+    if (hasPlayer) { setInstallReady(true); return }
+    const t = setTimeout(() => setInstallReady(true), 40000)
+    return () => clearTimeout(t)
+  }, [hasPlayer])
+  const isIosSafari =
+    typeof navigator !== 'undefined' &&
+    /iphone|ipad|ipod/i.test(navigator.userAgent) &&
+    !/crios|fxios|edgios/i.test(navigator.userAgent)
+  const showInstallBanner =
+    installReady && !installDismissed && !pwaInstalled && (!!installEvent || isIosSafari)
   const navigate = useNavigate()
   // Admin killer switch (RTDB config): siteEnabled=false shows the
   // maintenance screen to everyone except the verified admin.
@@ -578,14 +592,20 @@ export function Layout() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-bold text-cream">Install VIBEIFY</span>
-            <span className="block truncate text-[12px] text-fog">Full-screen app, faster launch, offline shell.</span>
+            <span className="block truncate text-[12px] text-fog">
+              {installEvent
+                ? 'Full-screen app, faster launch, offline shell.'
+                : 'Tap Share, then "Add to Home Screen".'}
+            </span>
           </span>
-          <button
-            onClick={() => void promptInstall()}
-            className="btn-primary flex min-h-[44px] flex-none items-center rounded-full px-4 text-[12px] font-bold"
-          >
-            Install
-          </button>
+          {installEvent && (
+            <button
+              onClick={() => void promptInstall()}
+              className="btn-primary flex min-h-[44px] flex-none items-center rounded-full px-4 text-[12px] font-bold"
+            >
+              Install
+            </button>
+          )}
           <button className="icon-btn h-11 w-11 flex-none" onClick={dismissInstall} aria-label="Dismiss install prompt" title="Not now">
             <X size={16} />
           </button>
