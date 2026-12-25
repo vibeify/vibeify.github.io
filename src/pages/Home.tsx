@@ -7,6 +7,7 @@ import { TrackCard } from '../components/cards/TrackCard'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
 import { InviteCard } from '../components/common/Growth'
+import { FeatureHub } from '../components/common/FeatureHub'
 import { CardSkeletons, EmptyState, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
@@ -413,12 +414,12 @@ export default function Home() {
   const firstName = user?.displayName?.trim().split(/\s+/)[0]
   const heroLine =
     hour < 5
-      ? 'Late-night songs, zero distractions — in up to 320 kbps.'
+      ? 'Late-night songs, zero distractions — in HD.'
       : hour < 12
-        ? 'Start the day with what India is playing — in up to 320 kbps.'
+        ? 'Start the day with what India is playing — in HD.'
         : hour < 17
-          ? 'Trending, romantic, Punjabi and everything in between — in up to 320 kbps.'
-          : 'Wind down or turn it up — tonight’s picks are ready in up to 320 kbps.'
+          ? 'Trending, romantic, Punjabi and everything in between — in HD.'
+          : 'Wind down or turn it up — tonight’s picks are ready in HD.'
 
   const heroAnim = {
     hidden: {},
@@ -592,6 +593,10 @@ export default function Home() {
           </Section>
         </Reveal>
       )}
+
+      <Reveal>
+        <FeatureHub />
+      </Reveal>
 
       <RecoSection
         eyebrow="For you"
