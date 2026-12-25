@@ -525,7 +525,7 @@ export function Layout() {
             </button>
             {isAdminUser(authUser) && (
               <button
-                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright transition hover:text-cream lg:hidden"
+                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright transition hover:text-cream md:hidden"
                 onClick={() => navigate('/admin')}
                 aria-label="Admin dashboard" title="Admin dashboard"
               >
@@ -535,21 +535,21 @@ export function Layout() {
             {!navigator.userAgent.includes('VIBEIFY-Android') && (
               <a
                 href="/vibeify.apk" download="VIBEIFY.apk"
-                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright lg:hidden"
+                className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright md:hidden"
                 aria-label="Download VIBEIFY app" title="Download App"
               >
                 <Download size={19} />
               </a>
             )}
             <button
-              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream lg:hidden"
+              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream md:hidden"
               onClick={() => setSettingsOpen(true)}
               aria-label="Settings" title="Settings"
             >
               <Settings size={19} />
             </button>
             <button
-              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream lg:hidden"
+              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream md:hidden"
               onClick={() => setAuthOpen(true)}
               aria-label={authUser ? 'Your account' : 'Log in to sync your library'}
             >
@@ -576,7 +576,7 @@ export function Layout() {
           >
             <Outlet />
             <footer className="mx-5 mt-16 border-t border-line pb-6 pt-8 md:mx-8 md:pt-10">
-              <div className="grid gap-6 sm:gap-10 sm:grid-cols-[1.4fr_1fr_1fr]">
+              <div className="grid gap-6 sm:gap-10 sm:grid-cols-[1.4fr_1fr]">
                 <div>
                   <Logo />
                   <p className="mt-4 max-w-sm text-[13px] leading-relaxed text-fog">
@@ -587,18 +587,6 @@ export function Layout() {
                     Crafted by <span className="font-semibold text-cream">Krishna</span>, BCA student &amp; developer.
                   </p>
                 </div>
-                <nav aria-label="Footer">
-                  <p className="eyebrow">Listen</p>
-                  <ul className="mt-3.5 space-y-2.5">
-                    <li><Link className="footer-link inline-block py-1.5" to="/">Home</Link></li>
-                    <li><Link className="footer-link inline-block py-1.5" to="/explore">Explore</Link></li>
-                    <li><Link className="footer-link inline-block py-1.5" to="/search">Search</Link></li>
-                    <li><Link className="footer-link inline-block py-1.5" to="/vibe">Discover Your Vibe</Link></li>
-                    <li><Link className="footer-link inline-block py-1.5" to="/features">Features</Link></li>
-                    <li><Link className="footer-link inline-block py-1.5" to="/party">Party Mode</Link></li>
-                    <li><Link className="footer-link inline-block py-1.5" to="/library">Your Library</Link></li>
-                  </ul>
-                </nav>
                 <div>
                   <p className="eyebrow">VIBEIFY</p>
                   <ul className="mt-3.5 space-y-2.5">
