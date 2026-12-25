@@ -162,8 +162,17 @@ export function EqBars() {
   )
 }
 
-
-export function InfiniteSentinel({ sentinelRef, hasMore, onVisible, active = true, loading = false, label = 'Loading more…' }: { sentinelRef?: { current: HTMLDivElement | null }; hasMore?: boolean; onVisible?: () => void; active?: boolean; loading?: boolean; label?: string }) { const localRef = useRef<HTMLDivElement | null>(null); const ref = sentinelRef ?? localRef; useEffect(() => { const el = ref.current; if (!el || !active || !onVisible || typeof IntersectionObserver === 'undefined') return; const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) onVisible() }, { rootMargin: '700px' }); observer.observe(el); return () => observer.disconnect() }, [active, onVisible, ref]); if (hasMore === false && !onVisible) return null; if (!active && !loading) return <div ref={ref} />
-  if (!hasMore) return null
-  return <div ref={ref} className="flex justify-center py-8 text-[13px] text-fog" aria-live="polite">{label}</div>
+export function InfiniteSentinel({ sentinelRef, hasMore, onVisible, active = true, loading = false, loadingMore = false, exhausted = false, total, visibleCount, label = 'Loading more…' }: { sentinelRef?: React.RefObject<HTMLDivElement | null>; hasMore?: boolean; onVisible?: () => void; active?: boolean; loading?: boolean; loadingMore?: boolean; exhausted?: boolean; total?: number; visibleCount?: number; label?: string }) {
+  const innerRef = useRef<HTMLDivElement | null>(null)
+  const ref = sentinelRef ?? innerRef
+  useEffect(() => {
+    if (!active || !onVisible || !ref.current || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) onVisible() }, { rootMargin: '600px' })
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [active, onVisible, ref])
+  const show = active && !exhausted && (hasMore ?? true)
+  if (!show) return null
+  const countLabel = typeof total === 'number' && typeof visibleCount === 'number' ? ` (${visibleCount}/${total})` : ''
+  return <div ref={ref} className="flex justify-center py-8 text-[13px] text-fog" aria-live="polite">{loading || loadingMore ? label : `Scroll for more${countLabel}`}</div>
 }
