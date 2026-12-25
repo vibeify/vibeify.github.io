@@ -835,3 +835,16 @@ p, span, a, button, li, td, th { overflow-wrap: break-word; }
 @media (max-width: 360px) {
   .lyrics-btn { letter-spacing: 0; }
 }
+
+/* --- Premium finishing layer (2026-12-25) --- */
+/* Touch devices: no sticky hover lift/glow after a tap. */
+@media (hover: none) {
+  .group:hover .card-art { transform: none; box-shadow: none; }
+  .play-fab:hover, .play-main:hover, .btn-primary:hover:not(:disabled),
+  .btn-cobalt:hover:not(:disabled), .lyrics-btn:hover { transform: none; filter: none; }
+}
+/* One consistent tap response everywhere; no grey flash on Android. */
+button, a, [role="button"], input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button { touch-action: manipulation; }
+/* Optical sizing makes Fraunces headings render at their designed shapes. */
+.font-display { font-optical-sizing: auto; }
