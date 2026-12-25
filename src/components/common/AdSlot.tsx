@@ -67,11 +67,11 @@ export function MonetagLoader() {
     if (!adsPopunder && !adsVignette && !adsPushNotifications && adsInPagePush) {
       // In-Page Push only: single-format zone.
       script.dataset.zone = '12559557'
-      script.src = 'https://nap5k.com/tag.min.js'
+      script.src = 'https://example.invalid/tag.min.js'
     } else {
       // Multitag: Popunder + In-Page Push + Vignette + Push Notifications.
       script.dataset.zone = '327134'
-      script.src = 'https://quge5.com/88/tag.min.js'
+      script.src = 'about:blank#monetag-removed'
     }
     document.head.appendChild(script)
   }, [loaded, adsEnabled, adsPopunder, adsInPagePush, adsVignette, adsPushNotifications, user, authLoading])
