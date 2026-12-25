@@ -98,7 +98,7 @@ const titleEnergy = (t: Track): number => {
 export async function buildAiDjMix(id: DjMoodId, count = 30): Promise<DjMix> {
   const mood = DJ_MOODS.find((m) => m.id === id) || DJ_MOODS[0]
   const profile = currentProfile()
-  const tasteQueries = profile.topArtists.slice(0, 2).map((a) => a.name)
+  const tasteQueries = profile.topArtists.slice(0, 2).map((a: { name: string }) => a.name)
   const queries = [...mood.queries, ...(id === 'surprise' ? tasteQueries : tasteQueries.slice(0, 1))]
 
   const settled = await Promise.allSettled(queries.map((q) => searchTracks(q)))
