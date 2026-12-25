@@ -7,7 +7,6 @@ import { TrackCard } from '../components/cards/TrackCard'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
 import { InviteCard } from '../components/common/Growth'
-import { FeatureHub } from '../components/common/FeatureHub'
 import { CardSkeletons, EmptyState, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
@@ -593,10 +592,6 @@ export default function Home() {
           </Section>
         </Reveal>
       )}
-
-      <Reveal>
-        <FeatureHub />
-      </Reveal>
 
       <RecoSection
         eyebrow="For you"
