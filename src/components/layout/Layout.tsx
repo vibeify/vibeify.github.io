@@ -476,7 +476,7 @@ export function Layout() {
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex min-w-0 flex-none items-center justify-between gap-2 px-4 pb-2 sm:gap-3 sm:px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] md:px-8 md:pt-6">
-            <div className="md:hidden"><Logo /></div>
+            <div className="min-w-0 shrink md:hidden max-[380px]:[&_span]:hidden"><Logo /></div>
             <p className="eyebrow hidden min-w-0 truncate md:block">VIBEIFY · Feel the music</p>
             <button
               onClick={() => {
