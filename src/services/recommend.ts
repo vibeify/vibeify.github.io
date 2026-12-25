@@ -1,5 +1,5 @@
 import type { Album, Playlist, Track } from '../types'
-import { cleanTitle, dedupe, leadArtist, normTitle } from '../utils/format'
+import { cleanTitle, dedupe, leadArtist, normTitle, sameSong, songKey } from '../utils/format'
 import { searchTracks } from './api/saavn'
 
 /**
@@ -27,6 +27,8 @@ export interface TasteInput {
   artistStats: { name: string; plays: number; seconds: number }[]
   /** From listening stats: track id -> play count. */
   trackPlays: Record<string, number>
+  /** Track id -> plays + listened seconds (completion / skip signal). */
+  trackStats?: Record<string, { plays: number; seconds: number }>
   searchHistory?: string[]
 }
 
@@ -52,6 +54,12 @@ export interface TasteProfile {
   seedTrack: Track | null
   seedTracks: Track[]
   searchTerms: string[]
+  /** Artists who co-occur with favourites in liked/playlists (learned similarity). */
+  coArtists: { name: string; key: string; weight: number }[]
+  /** Title words the user keeps liking (dil, raat, …) -> weight. */
+  titleWords: Record<string, number>
+  /** Artists repeatedly skipped (many plays, few seconds). */
+  skippedArtists: Set<string>
   onRepeat: Track[]
   topMood: Mood | null
   topLanguage: Language
@@ -221,6 +229,51 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     else if (/hindi|bollywood/i.test(q)) languages.hindi += 2 * decay
   })
 
+  // Learned similarity: artists credited together / saved together in
+  // the user's own library are similar FOR THIS USER, beyond the
+  // curated clusters (Spotify's co-listening idea, on-device).
+  const co: Record<string, number> = {}
+  const coNames: Record<string, string> = {}
+  const titleWords: Record<string, number> = {}
+  const STOP = new Set(['the','and','for','you','mera','meri','tere','tera','hai','from','with','song','version'])
+  const learnFrom = (t: Track, w: number) => {
+    const credits = creditsOf(t)
+    credits.slice(1).forEach((c) => {
+      const k = artistKey(c)
+      if (k.length >= 3) { co[k] = (co[k] || 0) + w; coNames[k] = c }
+    })
+    for (const word of normTitle(t.title).split(' ')) {
+      if (word.length >= 3 && !STOP.has(word)) titleWords[word] = (titleWords[word] || 0) + w
+    }
+  }
+  input.liked.forEach((t) => learnFrom(t, 1))
+  input.recent.slice(0, 30).forEach((t) => learnFrom(t, 0.6))
+  input.playlists.forEach((pl) => {
+    const leads = [...new Set(pl.tracks.map((t) => leadArtist(t)))]
+    leads.forEach((name) => {
+      const k = artistKey(name)
+      if (k.length >= 3 && !(k in weights)) { co[k] = (co[k] || 0) + 0.8; coNames[k] = name }
+    })
+    pl.tracks.slice(0, 40).forEach((t) => learnFrom(t, 0.3))
+  })
+  const coArtists = Object.entries(co)
+    .filter(([k]) => !weights[k])
+    .map(([key, weight]) => ({ key, weight, name: coNames[key] || key }))
+    .sort((a, b) => b.weight - a.weight).slice(0, 8)
+
+  // Completion vs skip: seconds-per-play near full length = loved;
+  // many plays with a few seconds each = skipped, stop pushing them.
+  const skippedArtists = new Set<string>()
+  const byId = new Map([...input.liked, ...input.recent].map((t) => [t.id, t]))
+  for (const [id, st] of Object.entries(input.trackStats || {})) {
+    const t = byId.get(id)
+    if (!t || !st.plays) continue
+    const perPlay = st.seconds / st.plays
+    const ratio = t.duration > 0 ? perPlay / t.duration : 0
+    if (st.plays >= 3 && perPlay < 25) skippedArtists.add(artistKey(leadArtist(t)))
+    else if (ratio >= 0.8 && st.plays >= 2) addArtist(leadArtist(t), 2.5)
+  }
+
   const topArtists = Object.entries(weights)
     .map(([key, weight]) => ({ key, weight, name: names[key] || key }))
     .sort((a, b) => b.weight - a.weight)
@@ -276,6 +329,9 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     seedTrack,
     seedTracks,
     searchTerms,
+    coArtists,
+    titleWords,
+    skippedArtists,
     onRepeat,
     topMood,
     topLanguage,
@@ -373,6 +429,23 @@ export function scoreCandidate(
     if (!reason) reason = `Your ${topMood} vibe`
   }
 
+  // Learned co-listening similarity + liked title vocabulary.
+  const coHit = profile.coArtists.find((c) => c.key === leadKey)
+  if (coHit) {
+    score += Math.min(18, 8 + coHit.weight * 3)
+    if (!reason) { reason = 'Fans of your favourites play this'; kind = 'explore' }
+  }
+  let wordScore = 0
+  for (const word of normTitle(t.title).split(' ')) wordScore += Math.min(3, profile.titleWords[word] || 0)
+  score += Math.min(8, wordScore)
+  // Time-of-day context (Spotify daypart): night = chill/romantic,
+  // morning = energetic/devotional, evening = party/romantic.
+  const hour = new Date().getHours()
+  const daypart: Mood[] = hour < 6 ? ['chill', 'sad'] : hour < 11 ? ['energetic', 'devotional']
+    : hour < 17 ? ['energetic', 'party'] : hour < 22 ? ['party', 'romantic'] : ['chill', 'romantic']
+  if (trackMoods.some((m) => daypart.includes(m))) score += 5
+  if (profile.skippedArtists.has(leadKey)) score -= 20
+
   // Popularity proxy: early position + surfaced by several pools.
   score += Math.max(0, 12 - c.bestPos * 0.7) + Math.min(8, (c.pools - 1) * 3)
   // Freshness.
@@ -412,6 +485,7 @@ export function selectDiverse(
   const tryPick = (r: RecoTrack, respectMix: boolean): boolean => {
     const titleKey = normTitle(r.track.title)
     if (seenTitles.has(titleKey)) return false
+    if (picked.some((x) => sameSong(x.track, r.track))) return false
     const lead = artistKey(leadArtist(r.track))
     if ((perArtist[lead] || 0) >= maxPerArtist) return false
     if (respectMix) {
@@ -439,6 +513,7 @@ export function selectDiverse(
     if (picked.length >= count) break
     const titleKey = normTitle(r.track.title)
     if (seenTitles.has(titleKey) || picked.includes(r)) continue
+    if (picked.some((x) => sameSong(x.track, r.track))) continue
     picked.push(r)
     seenTitles.add(titleKey)
   }
@@ -477,7 +552,7 @@ async function fetchPools(queries: { q: string; source: string }[]): Promise<Poo
     if (!q.trim() || seen.has(k)) return false
     seen.add(k)
     return true
-  }).slice(0, 9)
+  }).slice(0, 11)
   const results = await Promise.all(
     unique.map(async ({ q, source }) => ({
       source,
@@ -492,9 +567,12 @@ function toCandidates(pools: Pool[]): Candidate[] {
   const map = new Map<string, Candidate>()
   for (const pool of pools) {
     pool.tracks.forEach((track, pos) => {
-      const key = `${normTitle(track.title)}|${artistKey(leadArtist(track))}`
+      const key = songKey(track)
       if (!key) return
-      const existing = map.get(key)
+      let existing = map.get(key)
+      if (!existing) {
+        for (const c of map.values()) if (sameSong(c.track, track)) { existing = c; break }
+      }
       if (existing) {
         existing.pools++
         existing.bestPos = Math.min(existing.bestPos, pos)
@@ -607,7 +685,9 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
       ...(top[1] ? similarArtistsFor(top[1].name).slice(0, 1) : []),
     ]
     sims.forEach((name) => queries.push({ q: name, source: 'similar' }))
+    profile.coArtists.slice(0, 2).forEach((c) => queries.push({ q: c.name, source: 'similar' }))
     if (topMood) queries.push({ q: MOOD_QUERY[topMood], source: 'mood' })
+    queries.push({ q: `${top[0].name} ${topMood || 'romantic'} songs`, source: 'taste' })
     queries.push({ q: LANGUAGE_QUERY[topLang], source: 'trending' })
     queries.push({ q: `new ${top[0].name} songs`, source: 'new' })
   } else {
@@ -681,8 +761,13 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   // searches): Daily Mix 01-04 by artist lane, Discover Weekly (explore-
   // heavy, stable for the week), Release Radar (fresh + favourite artists).
   const accents = ['#3454A1', '#7c3aed', '#0e7490', '#b45309', '#be185d', '#15803d']
+  const mixUse: Record<string, number> = {}
   const mixFrom = (id: string, title: string, list: RecoTrack[], n: number, accent: string, exploreRatio = 0.3): RecoMix | null => {
-    const tracks = selectDiverse(list, n, { maxPerArtist: 3, exploreRatio })
+    // A song may headline at most ~2 mixes; beyond that it is heavily
+    // penalised so Daily/Discover/Radar stop showing the same screen.
+    const penalised = list.map((r) => ({ ...r, score: r.score - (mixUse[songKey(r.track)] || 0) * 16 }))
+    const tracks = selectDiverse(penalised, n, { maxPerArtist: 3, exploreRatio })
+    tracks.forEach((r) => { mixUse[songKey(r.track)] = (mixUse[songKey(r.track)] || 0) + 1 })
     if (tracks.length < 6) return null
     const artists = [...new Set(tracks.map((r) => leadArtist(r.track)))].slice(0, 3)
     return { id, title, subtitle: `${artists.join(', ')} and more`, tracks, accent }
