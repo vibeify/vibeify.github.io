@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AudioLines, ChevronDown, ChevronUp, Download, Gauge, GripVertical, Heart, ListMusic, ListPlus,
-  Loader2, Maximize2, Moon, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
+  Check, HardDriveDownload, Loader2, Maximize2, Moon, PartyPopper, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
   SkipForward, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { QUALITY_KBPS, SPEEDS, useSettings } from '../../store/settings'
@@ -17,13 +18,53 @@ import { LyricsPanel } from './LyricsPanel'
 import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
+import { removeOffline, saveOffline, useOffline } from '../../services/offline'
 import { useSiteConfig } from '../../store/siteConfig'
 import { AdSlot } from '../common/AdSlot'
 import { engine } from '../../services/audio/engine'
+import { useModalFocus } from '../../hooks/useModalFocus'
 
 /** Tiny haptic tick where supported (Android Chrome); silent elsewhere. */
 function haptic(ms = 8) {
   try { navigator.vibrate?.(ms) } catch { /* unsupported */ }
+}
+
+/**
+ * Outside-click + Escape dismissal for the sleep/speed popovers.
+ * Attach the returned ref to the wrapper holding trigger + popover.
+ * Escape also returns focus to the trigger button.
+ */
+function usePopoverDismiss(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(close)
+  useEffect(() => {
+    closeRef.current = close
+  }, [close])
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      // If this runs before the full player's dialog handler, the
+      // popover closes alone; if after, the dialog handler has
+      // already closed the popover instead of the player.
+      e.stopImmediatePropagation()
+      closeRef.current()
+      ref.current
+        ?.querySelector<HTMLElement>('button[aria-expanded]')
+        ?.focus({ preventScroll: true })
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('keydown', onKey, true)
+    }
+  }, [open])
+  return ref
 }
 
 function useFill(value: number, max: number) {
@@ -91,6 +132,9 @@ function PlayButton({ large = false }: { large?: boolean }) {
 }
 
 function SeekBar({ compact = false }: { compact?: boolean }) {
+  const playing = usePlayer((s) => s.playing)
+  // Repaint once on seek-while-paused (no rAF loop runs then).
+  const pausedProgress = usePlayer((s) => (s.playing ? 0 : s.progress))
   const duration = usePlayer((s) => s.duration)
   const seek = usePlayer((s) => s.seek)
   const currentId = usePlayer((s) => s.current?.id)
@@ -99,11 +143,15 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
   const [dragState, setDragState] = useState<{ id?: string; value: number } | null>(null)
   const drag = dragState && dragState.id === currentId ? dragState.value : null
   const dragRef = useRef<number | null>(null)
-  dragRef.current = drag
+  // Track change mid-drag clears the derived drag; keep the ref in sync
+  // outside render (setDrag below writes it synchronously on input).
+  useEffect(() => { dragRef.current = null }, [currentId])
   // Paint progress straight to DOM via rAF: no React re-render per frame.
+  // The loop only runs while playing and visible; when paused/hidden we
+  // paint once (seek/track change/pause) instead of spinning at 60fps.
   useEffect(() => {
     let raf = 0
-    const tick = () => {
+    const paint = () => {
       const el = inputRef.current
       if (el && dragRef.current == null) {
         const t = engine.audio.currentTime || 0
@@ -111,13 +159,20 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
         el.style.setProperty('--fill', `${duration > 0 ? Math.min(100, (t / duration) * 100) : 0}%`)
         if (timeRef.current) timeRef.current.textContent = fmtTime(t)
       }
+    }
+    paint()
+    if (!playing) return
+    const tick = () => {
+      if (!document.hidden) paint()
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [duration, currentId])
-  const setDrag = (v: number | null) =>
+  }, [duration, currentId, playing, pausedProgress])
+  const setDrag = (v: number | null) => {
+    dragRef.current = v
     setDragState(v == null ? null : { id: currentId, value: v })
+  }
   const value = drag ?? engine.audio.currentTime ?? 0
   return (
     <div className="flex w-full items-center gap-2.5">
@@ -141,20 +196,29 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
   )
 }
 
-/** Mobile progress line painted via rAF transform, zero re-renders. */
+/** Mobile progress line painted via rAF transform, zero re-renders.
+ *  Loop gated on playing + visible; one paint when paused. */
 function MobileProgress() {
   const ref = useRef<HTMLDivElement>(null)
+  const playing = usePlayer((s) => s.playing)
+  const currentId = usePlayer((s) => s.current?.id)
+  const progress = usePlayer((s) => (s.playing ? 0 : s.progress))
   useEffect(() => {
     let raf = 0
-    const tick = () => {
+    const paint = () => {
       const d = engine.audio.duration
       const pct = Number.isFinite(d) && d > 0 ? engine.audio.currentTime / d : 0
       if (ref.current) ref.current.style.transform = `scaleX(${Math.min(1, Math.max(0, pct))})`
+    }
+    paint()
+    if (!playing) return
+    const tick = () => {
+      if (!document.hidden) paint()
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [])
+  }, [playing, currentId, progress])
   return <div ref={ref} className="absolute left-0 top-0 h-[3px] w-full origin-left bg-cobalt-bright md:hidden" style={{ transform: 'scaleX(0)' }} />
 }
 
@@ -382,30 +446,77 @@ export function FullPlayer() {
   const prev = usePlayer((s) => s.prev)
   const setQueueOpen = usePlayer((s) => s.setQueueOpen)
   const sleepEndsAt = usePlayer((s) => s.sleepEndsAt)
+  const sleepStartedAt = usePlayer((s) => s.sleepStartedAt)
   const sleepAtTrackEnd = usePlayer((s) => s.sleepAtTrackEnd)
   const setSleepAtTrackEnd = usePlayer((s) => s.setSleepAtTrackEnd)
   const setSleepTimer = usePlayer((s) => s.setSleepTimer)
   const setSpeed = usePlayer((s) => s.setSpeed)
   const startRadio = usePlayer((s) => s.startRadio)
+  const sessionLabel = usePlayer((s) => s.sessionLabel)
+  const [sleepNow, setSleepNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!sleepEndsAt) return
+    const t = setInterval(() => setSleepNow(Date.now()), 250)
+    return () => clearInterval(t)
+  }, [sleepEndsAt])
+  // Cap at the set duration: a stale mount-time clock made a fresh
+  // 15 min timer read 15:20 until the first tick.
+  const sleepLeftSec = sleepEndsAt
+    ? Math.max(0, Math.min(
+        Math.ceil((sleepEndsAt - sleepNow) / 1000),
+        sleepStartedAt ? Math.ceil((sleepEndsAt - sleepStartedAt) / 1000) : Number.POSITIVE_INFINITY,
+      ))
+    : 0
+  const sleepLeft = sleepLeftSec * 1000
+  const sleepLeftLabel = sleepAtTrackEnd
+    ? 'End of track'
+    : sleepEndsAt
+      ? `${Math.floor(sleepLeft / 60000)}:${String(Math.floor((sleepLeft % 60000) / 1000)).padStart(2, '0')} left`
+      : null
   const speed = useSettings((s) => s.speed)
   const audioQuality = useSettings((s) => s.audioQuality)
   const isAdmin = useAuth((s) => isAdminUser(s.user))
   const downloadForAll = useSiteConfig((s) => s.downloadForAll)
   const canDownload = isAdmin || downloadForAll
+  const offlineSaved = useOffline((st) => (current ? Boolean(st.items[current.id]) : false))
+  const offlineProgress = useOffline((st) => (current ? st.downloading[current.id] : undefined))
   const [sleepOpen, setSleepOpen] = useState(false)
   const lyricsOpen = usePlayer((s) => s.lyricsOpen)
   const setLyricsOpen = usePlayer((s) => s.setLyricsOpen)
   const [speedOpen, setSpeedOpen] = useState(false)
+  const sleepRef = usePopoverDismiss(sleepOpen, () => setSleepOpen(false))
+  const speedRef = usePopoverDismiss(speedOpen, () => setSpeedOpen(false))
+  // Never reopen the player with a stale popover still up
+  // (adjust-state-during-render pattern, as in Layout).
+  if (!expanded && (sleepOpen || speedOpen)) {
+    setSleepOpen(false)
+    setSpeedOpen(false)
+  }
+  // Esc closes an open popover first, then the player; Tab is trapped.
+  const panelRef = useModalFocus<HTMLDivElement>(
+    expanded && !!current,
+    () => {
+      if (sleepOpen || speedOpen) {
+        setSleepOpen(false)
+        setSpeedOpen(false)
+      } else {
+        setExpanded(false)
+      }
+    },
+    { initialFocus: 'panel' },
+  )
 
   return (
     <AnimatePresence>
       {expanded && current && (
         <motion.div
+          ref={panelRef}
+          tabIndex={-1}
           initial={{ y: '100%' }}
           animate={{ y: 0 }}
           exit={{ y: '100%' }}
           transition={{ type: 'spring', damping: 32, stiffness: 260 }}
-          className={`fixed inset-0 z-[80] bg-ink ${lyricsOpen ? 'overflow-hidden' : 'overflow-y-auto'}`}
+          className={`fixed inset-0 z-[80] bg-ink outline-none ${lyricsOpen ? 'overflow-hidden' : 'overflow-y-auto'}`}
           role="dialog"
           aria-modal="true"
           aria-label="Now playing"
@@ -430,38 +541,50 @@ export function FullPlayer() {
               <button className="icon-btn h-11 w-11" onClick={() => setExpanded(false)} aria-label="Close player">
                 <ChevronDown size={24} />
               </button>
-              <p className="eyebrow">{lyricsOpen ? 'Lyrics' : 'Now Playing'}</p>
-              <div className="relative">
+              <p className="eyebrow max-w-[55vw] truncate">{lyricsOpen ? 'Lyrics' : sessionLabel || 'Now Playing'}</p>
+              <div className="relative" ref={sleepRef}>
                 <button
                   className={`icon-btn h-11 w-11 ${sleepEndsAt || sleepAtTrackEnd ? 'text-cobalt-bright' : ''}`}
-                  onClick={() => setSleepOpen((v) => !v)}
-                  aria-label="Sleep timer"
+                  onClick={() => { setSleepOpen((v) => !v); setSpeedOpen(false) }}
+                  aria-label={sleepLeftLabel ? `Sleep timer, ${sleepLeftLabel}` : 'Sleep timer'}
+                  aria-haspopup="menu"
+                  aria-expanded={sleepOpen}
+                  title={sleepLeftLabel ? `Sleep timer · ${sleepLeftLabel}` : 'Sleep timer'}
                 >
                   <Moon size={20} />
+                  {sleepLeftLabel && <span className="badge-one">{sleepAtTrackEnd ? 'End' : `${Math.ceil(sleepLeft / 60000)}m`}</span>}
                 </button>
                 {sleepOpen && (
-                  <div className="absolute right-0 top-full z-10 mt-1 w-44 rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl">
-                    {[5, 15, 30, 60].map((m) => (
-                      <button
-                        key={m}
-                        className="block min-h-[44px] w-full rounded-lg px-3 text-left text-sm font-medium text-cream hover:bg-white/[0.06]"
-                        onClick={() => { setSleepTimer(m); setSleepOpen(false) }}
-                      >
-                        {m} minutes
-                      </button>
-                    ))}
+                  <div className="absolute right-0 top-full z-10 mt-1 w-56 rounded-2xl border border-line bg-panel2 p-2 shadow-2xl" role="menu" aria-label="Sleep timer">
+                    <p className="px-2 pb-1.5 pt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-fog">
+                      Sleep timer{sleepLeftLabel ? ` · ${sleepLeftLabel}` : ''}
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[5, 10, 15, 30, 45, 60].map((m) => (
+                        <button
+                          key={m}
+                          className="min-h-[44px] rounded-xl bg-white/[0.04] px-2 text-[13px] font-bold text-cream transition hover:bg-cobalt/30 active:scale-95"
+                          onClick={() => { setSleepTimer(m); setSleepOpen(false) }}
+                        >
+                          {m} min
+                        </button>
+                      ))}
+                    </div>
                     <button
-                      className="block min-h-[44px] w-full rounded-lg px-3 text-left text-sm font-medium text-cream hover:bg-white/[0.06]"
+                      className={`mt-1.5 flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold transition hover:bg-white/[0.06] ${sleepAtTrackEnd ? 'text-cobalt-bright' : 'text-cream'}`}
                       onClick={() => { setSleepAtTrackEnd(true); setSleepOpen(false) }}
                     >
-                      End of track
+                      End of track {sleepAtTrackEnd && <Check size={16} />}
                     </button>
-                    <button
-                      className="block min-h-[44px] w-full rounded-lg px-3 text-left text-sm font-medium text-cream hover:bg-white/[0.06]"
-                      onClick={() => { setSleepTimer(null); setSleepOpen(false) }}
-                    >
-                      Off
-                    </button>
+                    {(sleepEndsAt || sleepAtTrackEnd) && (
+                      <button
+                        className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-red-300 transition hover:bg-white/[0.06]"
+                        onClick={() => { setSleepTimer(null); setSleepOpen(false) }}
+                      >
+                        Turn off
+                      </button>
+                    )}
+                    <p className="px-2 pb-1 pt-1.5 text-[11px] leading-relaxed text-fog">Music fades out gently at the end.</p>
                   </div>
                 )}
               </div>
@@ -485,7 +608,7 @@ export function FullPlayer() {
             >
             <div className={`relative flex-none ${lyricsOpen ? 'mt-3 md:mx-auto md:mt-2 md:w-[min(430px,100%,38dvh)]' : 'mx-auto mt-3 w-[min(440px,84vw,42dvh)] sm:mt-6 sm:w-[min(440px,86vw,46dvh)]'}`}>
               {lyricsOpen && current.artwork && (
-                <img src={current.artwork} alt="" aria-hidden className="lyr-art-glow pointer-events-none absolute inset-0 hidden h-full w-full rounded-[32px] object-cover md:block" />
+                <img src={current.artwork} alt="" aria-hidden decoding="async" fetchPriority="low" className="lyr-art-glow pointer-events-none absolute inset-0 hidden h-full w-full rounded-[32px] object-cover md:block" />
               )}
               <motion.img
                 key={current.id}
@@ -501,7 +624,7 @@ export function FullPlayer() {
                 }`}
               />
               {lyricsOpen && current.artwork && (
-                <img src={current.artwork} alt="" aria-hidden className="lyr-art-reflection pointer-events-none absolute left-0 top-full hidden w-full rounded-[32px] object-cover md:block" />
+                <img src={current.artwork} alt="" aria-hidden decoding="async" fetchPriority="low" className="lyr-art-reflection pointer-events-none absolute left-0 top-full hidden w-full rounded-[32px] object-cover md:block" />
               )}
             </div>
 
@@ -572,20 +695,21 @@ export function FullPlayer() {
                 onClick={() => current && void shareTrack(current, useUi.getState().toast)}>
                 <Share2 size={20} strokeWidth={2.1} />
               </button>
-              <div className="relative">
+              <div className="relative" ref={speedRef}>
                 <button
                   className="toggle-btn lg"
                   data-active={speed !== 1}
                   aria-label={`Playback speed ${speed}×`}
+                  aria-haspopup="menu"
                   aria-expanded={speedOpen}
                   title="Playback speed"
-                  onClick={() => setSpeedOpen((v) => !v)}
+                  onClick={() => { setSpeedOpen((v) => !v); setSleepOpen(false) }}
                 >
                   <Gauge size={21} strokeWidth={2.1} />
                   {speed !== 1 && <span className="badge-one">{speed}×</span>}
                 </button>
                 {speedOpen && (
-                  <div className="absolute bottom-full right-0 z-10 mb-2 flex max-w-[calc(100vw-2.5rem)] gap-1 overflow-x-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl sm:left-1/2 sm:-translate-x-1/2">
+                  <div role="menu" aria-label="Playback speed" className="absolute bottom-full right-0 z-10 mb-2 flex max-w-[calc(100vw-2.5rem)] gap-1 overflow-x-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2">
                     {SPEEDS.map((rate) => (
                       <button
                         key={rate}
@@ -603,12 +727,34 @@ export function FullPlayer() {
               </div>
               <button
                 className="toggle-btn lg"
+                data-active={sessionLabel?.startsWith('Radio') || false}
                 aria-label="Start radio from this song"
-                title="Start radio"
+                title={sessionLabel?.startsWith('Radio') ? sessionLabel : 'Start radio'}
                 onClick={() => void startRadio(current)}
               >
                 <Radio size={21} strokeWidth={2.1} />
               </button>
+              {(
+                <button
+                  className="toggle-btn lg"
+                  data-active={offlineSaved}
+                  aria-label={offlineSaved ? 'Remove offline download' : 'Save offline'}
+                  aria-pressed={offlineSaved}
+                  title={offlineSaved ? 'Saved offline — tap to remove' : 'Save offline'}
+                  onClick={() => void (offlineSaved ? removeOffline(current.id) : saveOffline(current))}
+                >
+                  {offlineProgress != null ? (
+                    <Loader2 size={21} strokeWidth={2.1} className="animate-spin" />
+                  ) : offlineSaved ? (
+                    <Check size={21} strokeWidth={2.4} />
+                  ) : (
+                    <HardDriveDownload size={21} strokeWidth={2.1} />
+                  )}
+                  {offlineProgress != null && offlineProgress >= 0 && (
+                    <span className="badge-one">{Math.round(offlineProgress * 100)}%</span>
+                  )}
+                </button>
+              )}
               {canDownload && (
                 <button
                   className="toggle-btn lg"
@@ -623,7 +769,7 @@ export function FullPlayer() {
             </div>
             </div>
             <p className="mt-4 hidden text-center text-[11px] tracking-[0.3em] text-fog [@media(min-height:681px)]:block">
-              VIBEIFY · {QUALITY_KBPS[audioQuality]} KBPS
+              VIBEIFY · {audioQuality === 'high' ? 'HD' : `${QUALITY_KBPS[audioQuality]} KBPS`}{offlineSaved ? ' · OFFLINE' : ''}
             </p>
             {!lyricsOpen && <AdSlot placement="player" className="mt-5 text-left" />}
           </div>
@@ -634,6 +780,8 @@ export function FullPlayer() {
 }
 
 export function QueueDrawer() {
+  const navigate = useNavigate()
+  const sessionLabel = usePlayer((s) => s.sessionLabel)
   const open = usePlayer((s) => s.queueOpen)
   const setOpen = usePlayer((s) => s.setQueueOpen)
   const queue = usePlayer((s) => s.queue)
@@ -648,6 +796,9 @@ export function QueueDrawer() {
   const [dragging, setDragging] = useState<number | null>(null)
   const toast = useUi((s) => s.toast)
   // Touch swipe-left to remove (per-row offset, current track excluded).
+  const panelRef = useModalFocus<HTMLElement>(open, () => setOpen(false), {
+    initialFocus: 'panel',
+  })
   const rowTouch = useRef<{ index: number; x: number; y: number } | null>(null)
   const [swipe, setSwipe] = useState<{ index: number; dx: number } | null>(null)
   const rowSwiped = useRef(false)
@@ -796,16 +947,20 @@ export function QueueDrawer() {
             onClick={() => setOpen(false)}
           />
           <motion.aside
+            ref={panelRef}
+            tabIndex={-1}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 32, stiffness: 300 }}
-            className="fixed bottom-[calc(144px+env(safe-area-inset-bottom))] right-0 top-0 z-[86] flex w-full max-w-sm flex-col border-b border-l border-line bg-panel shadow-2xl shadow-black/60 md:bottom-[104px] md:rounded-bl-[28px]"
+            className="fixed bottom-[calc(144px+env(safe-area-inset-bottom))] right-0 top-0 z-[86] flex w-full max-w-sm flex-col border-b border-l border-line bg-panel shadow-2xl shadow-black/60 outline-none md:bottom-[104px] md:rounded-bl-[28px]"
+            role="dialog"
+            aria-modal="true"
             aria-label="Queue"
           >
             <div className="flex items-center justify-between px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-5 sm:pb-4 sm:pt-[calc(1rem+env(safe-area-inset-top))]">
               <div>
-                <p className="eyebrow">Up Next</p>
+                <p className="eyebrow max-w-[220px] truncate">{sessionLabel || 'Up Next'}</p>
                 <h3 className="font-display text-[22px] font-semibold text-cream">Queue</h3>
                 <p className="mt-0.5 text-[12px] text-fog">
                   {Math.max(0, queue.length - index - 1)}{' '}
@@ -825,13 +980,19 @@ export function QueueDrawer() {
               <div className="flex gap-2 px-4 pb-3 sm:px-5">
                 <button
                   onClick={saveQueueAsPlaylist}
-                  className="btn-cobalt flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-[13px] font-bold"
+                  className="btn-cobalt flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-bold sm:px-4 sm:text-[13px]"
                 >
                   <ListPlus size={16} /> Save as playlist
                 </button>
                 <button
+                  onClick={() => { setOpen(false); navigate('/party') }}
+                  className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/10 px-2 text-[12px] font-bold text-amber-200 transition active:scale-[0.97] sm:px-4 sm:text-[13px]"
+                >
+                  <PartyPopper size={16} /> Party
+                </button>
+                <button
                   onClick={clearQueue}
-                  className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full border border-line bg-ink px-4 text-[13px] font-bold text-cream transition hover:border-[#b3402f] active:scale-[0.97]"
+                  className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-line bg-ink px-2 text-[12px] font-bold text-cream transition hover:border-[#b3402f] active:scale-[0.97] sm:px-4 sm:text-[13px]"
                 >
                   <Trash2 size={16} /> Clear queue
                 </button>
