@@ -605,6 +605,8 @@ export function Layout() {
                     <li><button className="footer-link inline-block py-1.5" onClick={() => useUi.getState().setAboutOpen(true)}>About</button></li>
                     <li><button className="footer-link inline-block py-1.5" onClick={() => useUi.getState().setShortcutsOpen(true)}>Keyboard shortcuts</button></li>
                     <li><button className="footer-link inline-block py-1.5" onClick={() => setSettingsOpen(true)}>Settings</button></li>
+                    <li><a className="footer-link inline-block py-1.5" href="/terms/">Terms</a></li>
+                    <li><a className="footer-link inline-block py-1.5" href="/privacy/">Privacy Policy</a></li>
                     <li>
                       <a className="footer-link inline-flex items-center gap-1.5 py-1.5" href="https://github.com/vibeify" target="_blank" rel="noopener noreferrer">
                         <Code2 size={14} /> GitHub
