@@ -10,7 +10,7 @@ export type AudioQuality = 'normal' | 'medium' | 'high'
 export const AUDIO_QUALITIES: { id: AudioQuality; label: string; kbps: number; hint: string }[] = [
   { id: 'normal', label: 'Normal', kbps: 96, hint: '96 kbps · Data saver' },
   { id: 'medium', label: 'Medium', kbps: 160, hint: '160 kbps · Balanced' },
-  { id: 'high', label: 'High', kbps: 320, hint: '320 kbps · Best sound' },
+  { id: 'high', label: 'High', kbps: 320, hint: 'HD · Best sound' },
 ]
 
 export const QUALITY_KBPS: Record<AudioQuality, number> = {
@@ -71,8 +71,10 @@ export function applyReduceMotion(on: boolean) {
 interface SettingsState {
   /** When the queue ends, keep playing similar songs automatically. */
   autoplaySimilar: boolean
-  /** Volume fade out/in seconds on track change (0 = off, max 8). */
+  /** Overlapping blend between songs in seconds (0 = off, max 8). */
   crossfadeSec: number
+  /** Preload the next song so track changes have no silent gap. */
+  gapless: boolean
   /** Playback speed multiplier. */
   speed: number
   /** Lyrics word-flash animation style. */
@@ -88,6 +90,7 @@ interface SettingsState {
   reduceMotion: boolean
   setAutoplaySimilar: (v: boolean) => void
   setCrossfadeSec: (v: number) => void
+  setGapless: (v: boolean) => void
   setSpeed: (v: number) => void
   setLyricsFlashStyle: (v: LyricsFlashStyle) => void
   setAudioQuality: (v: AudioQuality) => void
@@ -103,7 +106,8 @@ export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
       autoplaySimilar: true,
-      crossfadeSec: 0,
+      crossfadeSec: 4,
+      gapless: true,
       speed: 1,
       lyricsFlashStyle: 'light-sweep',
       audioQuality: 'high',
@@ -114,6 +118,7 @@ export const useSettings = create<SettingsState>()(
       setAutoplaySimilar: (v) => set({ autoplaySimilar: v === true }),
       setCrossfadeSec: (v) =>
         set({ crossfadeSec: Number.isFinite(v) ? Math.min(8, Math.max(0, v)) : 0 }),
+      setGapless: (v) => set({ gapless: v === true }),
       setSpeed: (v) =>
         set({ speed: (SPEEDS as readonly number[]).includes(v) ? v : 1 }),
       setLyricsFlashStyle: (v) => {
@@ -143,7 +148,7 @@ export const useSettings = create<SettingsState>()(
         applyAccent('cobalt')
         applyReduceMotion(false)
         set({
-          autoplaySimilar: true, crossfadeSec: 0, speed: 1,
+          autoplaySimilar: true, crossfadeSec: 4, gapless: true, speed: 1,
           lyricsFlashStyle: 'light-sweep', audioQuality: 'high',
           accentTheme: 'cobalt', lyricsSyncOffsetSec: 0, reduceMotion: false,
         })
@@ -177,9 +182,13 @@ export const useSettings = create<SettingsState>()(
         return {
           ...current,
           autoplaySimilar: typeof p.autoplaySimilar === 'boolean' ? p.autoplaySimilar : current.autoplaySimilar,
-          crossfadeSec: Number.isFinite(p.crossfadeSec)
-            ? Math.min(8, Math.max(0, p.crossfadeSec as number))
-            : current.crossfadeSec,
+          crossfadeSec:
+            p.gapless === undefined && (!Number.isFinite(p.crossfadeSec) || p.crossfadeSec === 0)
+              ? 4 // one-time: crossfade arrived, turn the blend on
+              : Number.isFinite(p.crossfadeSec)
+                ? Math.min(8, Math.max(0, p.crossfadeSec as number))
+                : current.crossfadeSec,
+          gapless: typeof p.gapless === 'boolean' ? p.gapless : true,
           speed: (SPEEDS as readonly number[]).includes(p.speed as number) ? (p.speed as number) : 1,
           lyricsFlashStyle: styles.includes(p.lyricsFlashStyle as LyricsFlashStyle)
             ? (p.lyricsFlashStyle as LyricsFlashStyle)

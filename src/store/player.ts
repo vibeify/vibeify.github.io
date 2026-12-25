@@ -14,6 +14,7 @@ import { useSiteConfig } from './siteConfig'
 import { useAuth } from './auth'
 import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
+import { getOfflineUrl, useOffline } from '../services/offline'
 import { cleanTitle, creditLine, hiResArtwork, leadArtist, sanitizeTrack, sanitizeTracks } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 
@@ -68,64 +69,197 @@ let loadSeq = 0
 let sleepTimer: ReturnType<typeof setInterval> | null = null
 let autoplayFetching = false
 
-// --- Crossfade (volume ramp; single audio element, so fade out -> switch
-// -> fade in rather than overlapping two streams) ---
-let fadeTimer: ReturnType<typeof setInterval> | null = null
-let fadeResolve: (() => void) | null = null
-function cancelFade() {
-  if (fadeTimer) clearInterval(fadeTimer)
-  fadeTimer = null
-  // Resolve any pending ramp: cancelling mid-crossfade (e.g. user drags
-  // volume) must not leave loadAndPlay awaiting forever.
-  fadeResolve?.()
-  fadeResolve = null
-}
-function rampVolume(to: number, ms: number): Promise<void> {
-  cancelFade()
-  if (ms <= 0) {
-    engine.setVolume(to)
-    return Promise.resolve()
+let failureStreak = 0
+// --- Crossfade + gapless (dual-deck) ---
+// The standby deck preloads the next track. On transition the decks
+// swap: the incoming song starts at once while the outgoing one fades
+// out underneath (equal-power curve, no volume dip). With crossfade
+// off but gapless on, the swap happens at the very end — no silent gap.
+let transitioning = false
+const fadeTimers = new Map<HTMLAudioElement, ReturnType<typeof setInterval>>()
+function cancelFade(deck?: HTMLAudioElement) {
+  if (deck) {
+    const t = fadeTimers.get(deck)
+    if (t) clearInterval(t)
+    fadeTimers.delete(deck)
+    return
   }
-  const from = engine.audio.volume
+  for (const t of fadeTimers.values()) clearInterval(t)
+  fadeTimers.clear()
+}
+/** Equal-power blend: outgoing cos, incoming sin — constant loudness. */
+function crossfadeRamps(
+  outgoing: HTMLAudioElement,
+  incoming: HTMLAudioElement,
+  targetVolume: number,
+  ms: number,
+  done: () => void,
+) {
+  cancelFade(outgoing)
+  cancelFade(incoming)
+  const outFrom = outgoing.volume
   const started = performance.now()
-  return new Promise((resolve) => {
-    fadeResolve = resolve
-    fadeTimer = setInterval(() => {
-      const p = Math.min(1, (performance.now() - started) / ms)
-      engine.setVolume(from + (to - from) * p)
-      if (p >= 1) {
-        cancelFade()
-        resolve()
-      }
-    }, 40)
-  })
+  const timer = setInterval(() => {
+    const p = Math.min(1, (performance.now() - started) / ms)
+    const angle = (p * Math.PI) / 2
+    engine.setDeckVolume(outgoing, outFrom * Math.cos(angle))
+    engine.setDeckVolume(incoming, targetVolume * Math.sin(angle))
+    if (p >= 1) {
+      cancelFade(outgoing)
+      cancelFade(incoming)
+      engine.setDeckVolume(incoming, targetVolume)
+      done()
+    }
+  }, 30)
+  fadeTimers.set(outgoing, timer)
+  fadeTimers.set(incoming, timer)
 }
 // True while a new track's stream is loading; timeupdate from the previous
 // track must not paint a stale seek position onto the new one.
 let loadInFlight = false
 
-// Gapless-ish: warm the next track's stream (URL + audio bytes) while
-// the current one plays, so track changes start instantly. Skipped on
-// data-saver connections.
-let preloadAudio: HTMLAudioElement | null = null
+// Offline blob URLs per deck, revoked when that deck loads something else.
+const deckObjectUrls = new Map<HTMLAudioElement, string>()
+function setDeckSrc(deck: HTMLAudioElement, url: string, isObjectUrl: boolean) {
+  const prev = deckObjectUrls.get(deck)
+  if (prev && prev !== url) URL.revokeObjectURL(prev)
+  if (isObjectUrl) deckObjectUrls.set(deck, url)
+  else deckObjectUrls.delete(deck)
+  engine.loadInto(deck, url)
+}
+
+/** Saved-offline copy first (plays with no network), else the stream. */
+async function resolveTrackUrl(
+  track: Track,
+  fresh = false,
+  kbps?: number,
+): Promise<{ url: string; offline: boolean }> {
+  if (!fresh) {
+    const offlineUrl = await getOfflineUrl(track.id).catch(() => null)
+    if (offlineUrl) return { url: offlineUrl, offline: true }
+  }
+  return { url: await getStreamUrl(track.id, fresh, kbps), offline: false }
+}
+
+// Shuffle's next pick is decided early so it can preload like any other.
+let plannedShuffleIndex = -1
+let plannedForId = ''
+function plannedNextIndex(): number {
+  const { queue, index, shuffle, repeat, current, history } = usePlayer.getState()
+  if (!queue.length || repeat === 'one') return -1
+  if (shuffle && queue.length > 1) {
+    if (plannedForId === current?.id && plannedShuffleIndex >= 0 && plannedShuffleIndex !== index && queue[plannedShuffleIndex]) {
+      return plannedShuffleIndex
+    }
+    const recentIds = new Set(history.slice(-Math.min(10, queue.length - 1)).map((t) => t.id))
+    const pool = queue.map((_, i) => i).filter((i) => i !== index && !recentIds.has(queue[i].id))
+    const choices = pool.length ? pool : queue.map((_, i) => i).filter((i) => i !== index)
+    plannedShuffleIndex = choices[Math.floor(Math.random() * choices.length)]
+    plannedForId = current?.id ?? ''
+    return plannedShuffleIndex
+  }
+  if (index + 1 < queue.length) return index + 1
+  return repeat === 'all' && queue.length > 1 ? 0 : -1
+}
+
+function adBreakPending(): boolean {
+  const cfg = useSiteConfig.getState()
+  const auth = useAuth.getState()
+  return cfg.adsEnabled && cfg.adsAdBreak && !cfg.dailyOneAd && !auth.loading && !isAdminUser(auth.user)
+}
+
 let preloadedId = ''
 function preloadNext() {
-  const { queue, index, shuffle, repeat } = usePlayer.getState()
-  if (shuffle || repeat === 'one' || index + 1 >= queue.length) return
-  const nextTrack = queue[index + 1]
-  if (!nextTrack || nextTrack.id === preloadedId) return
+  const { crossfadeSec, gapless } = useSettings.getState()
+  if (crossfadeSec <= 0 && !gapless) return
+  if (transitioning) return // standby deck is busy fading the old song out
+  const { queue, current } = usePlayer.getState()
+  const ni = plannedNextIndex()
+  const nextTrack = ni >= 0 ? queue[ni] : undefined
+  if (!nextTrack || nextTrack.id === current?.id) return
+  if (nextTrack.id === preloadedId && engine.standby.src) return
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-  if (conn?.saveData) return
+  if (conn?.saveData && !useOffline.getState().items[nextTrack.id]) return
   preloadedId = nextTrack.id
-  void getStreamUrl(nextTrack.id, false, QUALITY_KBPS[useSettings.getState().audioQuality])
-    .then((url) => {
-      if (preloadedId !== nextTrack.id) return
-      preloadAudio ??= new Audio()
-      preloadAudio.preload = 'auto'
-      preloadAudio.crossOrigin = 'anonymous'
-      if (preloadAudio.src !== url) preloadAudio.src = url
+  void resolveTrackUrl(nextTrack, false, QUALITY_KBPS[useSettings.getState().audioQuality])
+    .then(({ url, offline }) => {
+      if (preloadedId !== nextTrack.id || transitioning) {
+        if (offline) URL.revokeObjectURL(url)
+        return
+      }
+      setDeckSrc(engine.standby, url, offline)
+      engine.setDeckVolume(engine.standby, 0)
+      engine.standby.muted = usePlayer.getState().muted
+      engine.setDeckRate(engine.standby, useSettings.getState().speed)
     })
-    .catch(() => { preloadedId = '' })
+    .catch(() => { if (preloadedId === nextTrack.id) preloadedId = '' })
+}
+
+/**
+ * Overlapping handover to `track` on the standby deck.
+ * Returns false when the incoming stream cannot start, so the caller
+ * can fall back to a normal load. True also when superseded mid-flight.
+ */
+async function transitionTo(track: Track, fadeSec: number): Promise<boolean> {
+  const seq = ++loadSeq
+  transitioning = true
+  const outgoing = engine.audio
+  const incoming = engine.standby
+  try {
+    if (preloadedId !== track.id || !incoming.src) {
+      const { url, offline } = await resolveTrackUrl(
+        track, false, QUALITY_KBPS[useSettings.getState().audioQuality],
+      )
+      if (seq !== loadSeq) {
+        if (offline) URL.revokeObjectURL(url)
+        return true
+      }
+      setDeckSrc(incoming, url, offline)
+    }
+    try { incoming.currentTime = 0 } catch { /* fresh resource */ }
+    engine.setDeckVolume(incoming, 0)
+    incoming.muted = usePlayer.getState().muted
+    engine.setDeckRate(incoming, useSettings.getState().speed)
+    await incoming.play()
+  } catch {
+    transitioning = false
+    return false
+  }
+  if (seq !== loadSeq) {
+    incoming.pause()
+    transitioning = false
+    return true
+  }
+  engine.swap()
+  loadInFlight = false
+  failureStreak = 0
+  preloadedId = ''
+  plannedForId = ''
+  usePlayer.setState({
+    current: track, playing: true, buffering: false,
+    progress: 0, resumeAt: 0, duration: track.duration || 0,
+  })
+  prefetchLyrics(track)
+  const { queue, index } = usePlayer.getState()
+  if (queue[index]?.id === track.id) prefetchLyrics(queue[index + 1])
+  useLibrary.getState().pushRecent(track)
+  useStats.getState().recordPlay(track)
+  recordGlobalPlay(track)
+  updateMediaSession(track)
+  const targetVolume = usePlayer.getState().volume
+  if (fadeSec > 0) {
+    crossfadeRamps(outgoing, incoming, targetVolume, fadeSec * 1000, () => {
+      outgoing.pause()
+      transitioning = false
+      preloadNext()
+    })
+  } else {
+    outgoing.pause()
+    engine.setVolume(targetVolume)
+    transitioning = false
+    preloadNext()
+  }
+  return true
 }
 
 function waitForMetadata(): Promise<void> {
@@ -146,21 +280,26 @@ function waitForMetadata(): Promise<void> {
   })
 }
 
-let failureStreak = 0
 async function loadAndPlay(track: Track, retried: boolean | number = false, startAt = 0): Promise<void> {
   if (!track?.id) return
   const attempt = retried === true ? 1 : retried === false ? 0 : retried
-  const seq = ++loadSeq
-  const crossfade = useSettings.getState().crossfadeSec
-  // Fade the outgoing track down before switching (not on resume/retry).
-  if (crossfade > 0 && attempt === 0 && startAt === 0 && engine.audio.src && !engine.audio.paused) {
-    await rampVolume(0, crossfade * 450)
-    if (seq !== loadSeq) return
-  } else {
-    cancelFade()
+  const { crossfadeSec: crossfade, gapless } = useSettings.getState()
+  const state = usePlayer.getState()
+  // Blend into the next song while this one still plays (not on
+  // resume/retry, and never into the same track).
+  if (
+    attempt === 0 && startAt === 0 && state.playing && state.current &&
+    state.current.id !== track.id && engine.audio.src && !engine.audio.paused &&
+    (crossfade > 0 || (gapless && preloadedId === track.id && engine.standby.src))
+  ) {
+    if (await transitionTo(track, crossfade)) return
+    // Incoming stream failed to start — normal load below takes over.
   }
+  const seq = ++loadSeq
+  cancelFade()
+  transitioning = false
   loadInFlight = true
-  engine.pause() // stop the old track painting progress onto the new one
+  engine.pauseAll() // stop the old track painting progress onto the new one
   usePlayer.setState({
     current: track,
     buffering: true,
@@ -178,11 +317,14 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     // Chosen quality for the first tries; last retry falls back to the
     // original (320 kbps) URL in case a quality variant is missing.
     const kbps = attempt < 2 ? QUALITY_KBPS[useSettings.getState().audioQuality] : undefined
-    const url = await getStreamUrl(track.id, attempt > 0, kbps)
-    if (seq !== loadSeq) return
-    engine.load(url)
+    const { url, offline } = await resolveTrackUrl(track, attempt > 0, kbps)
+    if (seq !== loadSeq) {
+      if (offline) URL.revokeObjectURL(url)
+      return
+    }
+    setDeckSrc(engine.audio, url, offline)
     engine.setRate(useSettings.getState().speed)
-    engine.setVolume(crossfade > 0 && attempt === 0 ? 0 : usePlayer.getState().volume)
+    engine.setVolume(usePlayer.getState().volume)
     engine.setMuted(usePlayer.getState().muted)
     if (startAt > 0) {
       await waitForMetadata()
@@ -194,9 +336,6 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     loadInFlight = false
     failureStreak = 0
     usePlayer.setState({ playing: true, buffering: false, progress: engine.audio.currentTime })
-    if (crossfade > 0 && attempt === 0) {
-      void rampVolume(usePlayer.getState().volume, crossfade * 450)
-    }
     useLibrary.getState().pushRecent(track)
     useStats.getState().recordPlay(track)
     recordGlobalPlay(track)
@@ -318,7 +457,10 @@ export const usePlayer = create<PlayerState>()(
         const { current, playing, resumeAt, progress } = get()
         if (!current) return
         if (playing) {
-          engine.pause()
+          cancelFade()
+          transitioning = false
+          engine.pauseAll()
+          engine.setVolume(get().volume)
           set({ playing: false, resumeAt: engine.audio.currentTime, progress: engine.audio.currentTime })
         } else {
           try {
@@ -367,13 +509,9 @@ export const usePlayer = create<PlayerState>()(
         }
         let nextIndex: number
         if (shuffle && queue.length > 1) {
-          // Avoid replaying recently heard tracks until the pool thins.
-          const recentIds = new Set(history.slice(-Math.min(10, queue.length - 1)).map((t) => t.id))
-          const pool = queue
-            .map((_, i) => i)
-            .filter((i) => i !== index && !recentIds.has(queue[i].id))
-          const choices = pool.length ? pool : queue.map((_, i) => i).filter((i) => i !== index)
-          nextIndex = choices[Math.floor(Math.random() * choices.length)]
+          // The pick was planned early so it could preload gaplessly.
+          nextIndex = plannedNextIndex()
+          plannedForId = ''
         } else {
           nextIndex = index + 1
         }
@@ -447,6 +585,11 @@ export const usePlayer = create<PlayerState>()(
         if (!Number.isFinite(v)) return
         v = Math.min(1, Math.max(0, v))
         cancelFade()
+        if (transitioning) {
+          engine.standby.pause()
+          transitioning = false
+          preloadNext()
+        }
         engine.setVolume(v)
         set({ volume: v, muted: v === 0 ? get().muted : false })
         if (v > 0) engine.setMuted(false)
@@ -458,13 +601,17 @@ export const usePlayer = create<PlayerState>()(
       },
       toggleShuffle: () => {
         const shuffle = !get().shuffle
+        plannedForId = ''
+        preloadedId = ''
         set({ shuffle })
+        preloadNext()
         useUi.getState().toast(shuffle ? 'Shuffle on' : 'Shuffle off')
       },
       cycleRepeat: () => {
         const order: RepeatMode[] = ['off', 'all', 'one']
         const repeat = order[(order.indexOf(get().repeat) + 1) % 3]
         set({ repeat })
+        preloadNext()
         useUi.getState().toast(
           repeat === 'off' ? 'Repeat off' : repeat === 'all' ? 'Repeat all' : 'Repeat one',
         )
@@ -603,7 +750,10 @@ export const usePlayer = create<PlayerState>()(
         sleepTimer = setInterval(() => {
           if (Date.now() >= ends) {
             if (sleepTimer) clearInterval(sleepTimer)
-            engine.pause()
+            cancelFade()
+            transitioning = false
+            engine.pauseAll()
+            engine.setVolume(usePlayer.getState().volume)
             usePlayer.setState({ playing: false, sleepEndsAt: null })
             useUi.getState().toast('Sleep timer ended')
           }
@@ -664,7 +814,17 @@ export const usePlayer = create<PlayerState>()(
   ),
 )
 
-// Wire audio element events into the store (once).
+// Wire audio element events into the store (once, both decks).
+// Only the active deck drives state — the standby deck may be
+// preloading or fading out the previous song underneath.
+function onActiveDeck(type: string, handler: () => void) {
+  for (const deck of [engine.audio, engine.standby]) {
+    deck.addEventListener(type, () => {
+      if (deck === engine.audio) handler()
+    })
+  }
+}
+
 let lastResumeSave = 0
 // Listening-time accumulation: delta between ticks, flushed in chunks.
 let lastTickAt = 0
@@ -676,7 +836,7 @@ function flushStats() {
   }
   pendingSeconds = 0
 }
-engine.audio.addEventListener('timeupdate', () => {
+onActiveDeck('timeupdate', () => {
   if (loadInFlight) return // previous track's clock, not this one's
   const t = engine.audio.currentTime
   const now = performance.now()
@@ -710,6 +870,30 @@ engine.audio.addEventListener('timeupdate', () => {
   // Warm next track in the last 30s too (covers queue edits mid-song).
   const dur = engine.audio.duration
   if (playing && Number.isFinite(dur) && dur - t < 30) preloadNext()
+  // Crossfade starts before the song ends so the two overlap;
+  // gapless swaps in the final moments. Sleep-at-track-end and ad
+  // breaks keep the plain 'ended' path.
+  if (playing && current && !transitioning && !loadInFlight && Number.isFinite(dur) && dur > 0) {
+    const { crossfadeSec, gapless } = useSettings.getState()
+    const lead = crossfadeSec > 0 ? crossfadeSec : gapless ? 0.18 : 0
+    const remaining = dur - t
+    const st = usePlayer.getState()
+    if (
+      lead > 0 && remaining <= lead && remaining > 0.02 &&
+      !st.sleepAtTrackEnd && st.repeat !== 'one' && !adBreakPending()
+    ) {
+      const ni = plannedNextIndex()
+      const nt = ni >= 0 ? st.queue[ni] : undefined
+      if (nt && nt.id !== current.id && preloadedId === nt.id && engine.standby.readyState >= 2) {
+        plannedForId = ''
+        usePlayer.setState({
+          index: ni,
+          history: [...st.history.slice(-30), current],
+        })
+        void loadAndPlay(nt)
+      }
+    }
+  }
 })
 // Smooth progress via rAF (timeupdate alone ticks too coarsely).
 // The loop only runs while playing — no perpetual rAF when paused.
@@ -734,6 +918,7 @@ engine.setRate(useSettings.getState().speed)
 useSettings.subscribe((s, prev) => {
   if (s.speed !== prev.speed) engine.setRate(s.speed)
   if (s.audioQuality !== prev.audioQuality) void reloadAtQuality()
+  if ((s.gapless && !prev.gapless) || (s.crossfadeSec > 0 && prev.crossfadeSec === 0)) preloadNext()
 })
 
 /**
@@ -747,12 +932,16 @@ async function reloadAtQuality(): Promise<void> {
   const seq = ++loadSeq
   const pos = engine.audio.currentTime
   const wasPlaying = playing && !engine.audio.paused
+  cancelFade()
+  transitioning = false
+  engine.standby.pause()
+  preloadedId = ''
   loadInFlight = true
   usePlayer.setState({ buffering: true })
   try {
     const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality])
     if (seq !== loadSeq) return
-    engine.load(url)
+    setDeckSrc(engine.audio, url, false)
     engine.setRate(useSettings.getState().speed)
     engine.setVolume(usePlayer.getState().volume)
     engine.setMuted(usePlayer.getState().muted)
@@ -770,7 +959,7 @@ async function reloadAtQuality(): Promise<void> {
     void loadAndPlay(current, 2, pos)
   }
 }
-engine.audio.addEventListener('loadedmetadata', () => {
+onActiveDeck('loadedmetadata', () => {
   const d = engine.audio.duration
   if (!Number.isFinite(d) || d <= 0) return
   // Real stream duration wins over catalog metadata, and is written
@@ -786,15 +975,15 @@ engine.audio.addEventListener('loadedmetadata', () => {
         : queue,
   })
 })
-engine.audio.addEventListener('waiting', () => { if (!engine.audio.paused) usePlayer.setState({ buffering: true }) })
-engine.audio.addEventListener('stalled', () => {
+onActiveDeck('waiting', () => { if (!engine.audio.paused) usePlayer.setState({ buffering: true }) })
+onActiveDeck('stalled', () => {
   if (usePlayer.getState().playing) usePlayer.setState({ buffering: true })
 })
-engine.audio.addEventListener('canplay', () => usePlayer.setState({ buffering: false }))
-engine.audio.addEventListener('playing', () =>
+onActiveDeck('canplay', () => usePlayer.setState({ buffering: false }))
+onActiveDeck('playing', () =>
   usePlayer.setState({ buffering: false, playing: true }),
 )
-engine.audio.addEventListener('pause', () => {
+onActiveDeck('pause', () => {
   if (loadInFlight || engine.audio.ended) {
     usePlayer.setState({ playing: false })
     return
@@ -813,7 +1002,7 @@ const savePosition = () => {
 }
 window.addEventListener('pagehide', savePosition)
 window.addEventListener('beforeunload', savePosition)
-engine.audio.addEventListener('ended', () => {
+onActiveDeck('ended', () => {
   const s = usePlayer.getState()
   if (s.sleepAtTrackEnd) {
     usePlayer.setState({ playing: false, sleepAtTrackEnd: false, progress: 0, resumeAt: 0 })
@@ -822,7 +1011,7 @@ engine.audio.addEventListener('ended', () => {
   }
   void s.next(true)
 })
-engine.audio.addEventListener('error', () => {
+onActiveDeck('error', () => {
   const { current, playing, progress } = usePlayer.getState()
   // Ignore errors from an empty/reset src; loadAndPlay caps retries.
   if (current && playing && !loadInFlight && engine.audio.src) {
