@@ -7,7 +7,7 @@ import { TrackCard } from '../components/cards/TrackCard'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
 import { InviteCard } from '../components/common/Growth'
-import { CardSkeletons, EmptyState, EqBars, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { CardSkeletons, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS, englishHits } from '../services/api/saavn'
@@ -16,7 +16,7 @@ import { useAuth } from '../store/auth'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import type { Track } from '../types'
-import { cleanTitle, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong } from '../utils/format'
+import { cleanTitle, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, withoutSongs } from '../utils/format'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
 function Reveal({ children }: { children: ReactNode }) {
@@ -33,19 +33,20 @@ function Reveal({ children }: { children: ReactNode }) {
 }
 
 function TrackSection({
-  eyebrow, title, subtitle, query, slug, exclude = [],
+  eyebrow, title, subtitle, slug, tracks, loading, error, retry,
 }: {
   eyebrow: string
   title: string
   subtitle?: string
-  query: string
   slug: string
-  /** Songs already shown higher on Home — never repeat them here. */
-  exclude?: Track[]
+  /** Already cross-row deduped by Home — this row shows nothing that
+   *  appeared in any row above it. */
+  tracks: Track[]
+  loading: boolean
+  error: string | null
+  retry: () => void
 }) {
-  const { tracks: raw, loading, error, retry } = useTracks(query)
-  const fresh = dedupe(preferFullLength(raw)).filter((t) => !exclude.some((x) => sameSong(x, t)))
-  const tracks = fresh.length >= 6 ? fresh : dedupe(preferFullLength(raw))
+  if (!loading && !error && !tracks.length) return null
   return (
     <Reveal>
       <Section eyebrow={eyebrow} title={title} subtitle={subtitle} to={`/collection/${slug}`}>
@@ -53,55 +54,6 @@ function TrackSection({
           <CardSkeletons />
         ) : error ? (
           <ErrorState message={error} onRetry={retry} />
-        ) : !tracks.length ? (
-          <EmptyState title={`No ${title.toLowerCase()} right now`} hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={retry} />
-        ) : (
-          <RowScroller>
-            {tracks.slice(0, 14).map((t) => (
-              <TrackCard key={t.id} track={t} queue={tracks} />
-            ))}
-          </RowScroller>
-        )}
-      </Section>
-    </Reveal>
-  )
-}
-
-function EnglishSection({ exclude = [] }: { exclude?: Track[] }) {
-  const [nonce, setNonce] = useState(0)
-  const [state, setState] = useState<{ nonce: number; tracks: Track[]; error: boolean }>({
-    nonce: -1,
-    tracks: [],
-    error: false,
-  })
-  const loading = state.nonce !== nonce
-  const freshEn = dedupe(state.tracks).filter((t) => !exclude.some((x) => sameSong(x, t)))
-  const tracks = loading ? [] : freshEn.length >= 6 ? freshEn : dedupe(state.tracks)
-  const error = !loading && state.error
-  useEffect(() => {
-    let alive = true
-    englishHits()
-      .then((t) => {
-        if (alive) setState({ nonce, tracks: preferFullLength(t, 8), error: false })
-      })
-      .catch(() => {
-        if (alive) setState({ nonce, tracks: [], error: true })
-      })
-    return () => {
-      alive = false
-    }
-  }, [nonce])
-  if (!loading && !error && !tracks.length) return null
-  return (
-    <Reveal>
-      <Section eyebrow="Global" title="English Hits" subtitle="Global chart energy" to="/collection/english">
-        {loading ? (
-          <CardSkeletons />
-        ) : error ? (
-          <ErrorState
-            message="Could not load English hits. Check your connection and try again."
-            onRetry={() => setNonce((n) => n + 1)}
-          />
         ) : (
           <RowScroller>
             {tracks.map((t) => (
@@ -147,7 +99,9 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
       </span>
       <span className="hidden flex-none pr-3 sm:block">
         {playing ? (
-          <EqBars />
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-cobalt text-cream shadow-lg shadow-black/50">
+            <Pause size={15} className="fill-current" />
+          </span>
         ) : (
           <span className="grid h-9 w-9 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-lg shadow-black/50 transition duration-300 group-hover:opacity-100">
             <Play size={15} className="ml-0.5 fill-current" />
@@ -194,7 +148,7 @@ function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
           <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-fog">
             {playing ? (
               <>
-                <EqBars /> Playing now
+                <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-cobalt-bright" /> Playing now
               </>
             ) : isCurrent && progress > 1 ? (
               <>
@@ -290,10 +244,9 @@ function RecoSection({
 }
 
 /** Spotify-style Made For You playlist card: collage cover, mix name, artists, play. */
-function MixCard({ mix }: { mix: RecoMix }) {
+function MixCard({ mix, covers }: { mix: RecoMix; covers: string[] }) {
   const playQueue = usePlayer((s) => s.playQueue)
   const tracks = mix.tracks.map((r) => r.track)
-  const covers = [...new Set(tracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4)
   return (
     <button
       onClick={() => void playQueue(tracks)}
@@ -326,6 +279,36 @@ function MixCard({ mix }: { mix: RecoMix }) {
 
 export default function Home() {
   const trending = useTracks(COLLECTIONS.trending.query, 18)
+  const newReleases = useTracks(COLLECTIONS['new-releases'].query)
+  const punjabi = useTracks(COLLECTIONS.punjabi.query)
+  const romantic = useTracks(COLLECTIONS.romantic.query)
+  const [englishNonce, setEnglishNonce] = useState(0)
+  const [englishState, setEnglishState] = useState<{ nonce: number; tracks: Track[]; error: boolean }>({
+    nonce: -1,
+    tracks: [],
+    error: false,
+  })
+  useEffect(() => {
+    let alive = true
+    englishHits()
+      .then((t) => {
+        if (alive) setEnglishState({ nonce: englishNonce, tracks: preferFullLength(t, 8), error: false })
+      })
+      .catch(() => {
+        if (alive) setEnglishState({ nonce: englishNonce, tracks: [], error: true })
+      })
+    return () => {
+      alive = false
+    }
+  }, [englishNonce])
+  const english = {
+    tracks: englishState.nonce === englishNonce ? englishState.tracks : [],
+    loading: englishState.nonce !== englishNonce,
+    error: englishState.nonce === englishNonce && englishState.error
+      ? 'Could not load English hits. Check your connection and try again.'
+      : null,
+    retry: () => setEnglishNonce((n) => n + 1),
+  }
   const recent = useLibrary((s) => s.recent)
   const liked = useLibrary((s) => s.liked)
   const savedAlbums = useLibrary((s) => s.savedAlbums)
@@ -342,7 +325,6 @@ export default function Home() {
     () => [...new Set(trendingTracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4),
     [trendingTracks],
   )
-  const albums = useMemo(() => deriveAlbums(trendingTracks).slice(0, 12), [trendingTracks])
   const artists = useMemo(
     () => deriveArtists([...trendingTracks, ...daily]).slice(0, 12),
     [trendingTracks, daily],
@@ -404,23 +386,81 @@ export default function Home() {
     return picks
   }, [recent, liked, trendingTracks])
 
-  // Everything already visible above the genre rows: those rows must
-  // not repeat the same songs further down the screen.
-  const screenSeen = useMemo(
-    () => dedupe([
-      ...quickPicks.map((x) => x.track),
-      ...madeForYou.map((r) => r.track),
-      ...(reco?.becauseRows || []).flatMap((r) => r.tracks.map((x) => x.track)),
-      ...(reco?.moreLikeFavourites || []).map((r) => r.track),
-      ...trendingTracks.slice(0, 14),
-      ...recent.slice(0, 12),
-    ]),
-    [quickPicks, madeForYou, reco, trendingTracks, recent],
-  )
-  const moodArtwork = useMemo(
-    () => [...new Set([...trendingTracks, ...daily, ...recent].map((t) => t.artwork).filter(Boolean))],
-    [trendingTracks, daily, recent],
-  )
+  // Cross-row dedupe: every track row on Home claims its songs in
+  // visual order, and each later row filters out everything already
+  // claimed above it (same-song test, so remix/cover copies count).
+  // A song therefore appears in exactly one row on the whole screen —
+  // no repeats between Quick Picks, Picked, Because, Continue,
+  // Trending, genre rows or Liked, and genre rows no longer repeat
+  // each other either.
+  const rows = useMemo(() => {
+    const claimed: Track[] = hero ? [hero] : []
+    const take = (tracks: Track[], limit = 14) => {
+      const row = withoutSongs(tracks, claimed).slice(0, limit)
+      claimed.push(...row)
+      return row
+    }
+    const takeReco = (items: RecoTrack[], limit = 14) => {
+      const row: RecoTrack[] = []
+      for (const r of items) {
+        if (row.length >= limit) break
+        if (claimed.some((x) => sameSong(x, r.track))) continue
+        if (row.some((x) => sameSong(x.track, r.track))) continue
+        row.push(r)
+      }
+      claimed.push(...row.map((r) => r.track))
+      return row
+    }
+    const quick = quickPicks.filter(
+      (pick) => !claimed.some((x) => sameSong(x, pick.track)),
+    )
+    claimed.push(...quick.map((pick) => pick.track))
+    const picked = takeReco(madeForYou)
+    const because = (reco?.becauseRows || [])
+      .map((row) => ({ ...row, tracks: takeReco(row.tracks) }))
+      .filter((row) => row.tracks.length > 0)
+    const moreLike = takeReco(reco?.moreLikeFavourites || [])
+    const continueRow = take(recent, 12)
+    const trendingRow = take(trendingTracks)
+    const newRow = take(preferFullLength(newReleases.tracks))
+    const albums = deriveAlbums([...newReleases.tracks, ...trendingTracks])
+      .filter((a) => !claimed.some((t) => sameSong(t, { title: a.title, artist: a.artist })))
+      .slice(0, 12)
+    const punjabiRow = take(preferFullLength(punjabi.tracks))
+    const romanticRow = take(preferFullLength(romantic.tracks))
+    const englishRow = take(english.tracks)
+    const likedRow = take(liked)
+    // Mix covers: no artwork repeated across mix cards.
+    const usedCovers = new Set<string>()
+    const mixCards = [reco?.discoverWeekly, reco?.releaseRadar, ...(reco?.dailyMixes || []), reco?.onRepeat]
+      .filter((m): m is RecoMix => !!m)
+      .map((mix) => {
+        const covers: string[] = []
+        for (const r of mix.tracks) {
+          const art = r.track.artwork
+          if (!art || usedCovers.has(art)) continue
+          usedCovers.add(art)
+          covers.push(art)
+          if (covers.length >= 4) break
+        }
+        return { mix, covers }
+      })
+    // Mood tile backgrounds: artwork not already used by a song row.
+    const claimedArt = new Set(claimed.map((t) => t.artwork).filter(Boolean))
+    const moodArt = [...new Set(
+      [...punjabi.tracks, ...romantic.tracks, ...newReleases.tracks, ...daily]
+        .map((t) => t.artwork)
+        .filter((art) => art && !claimedArt.has(art)),
+    )]
+    return {
+      quick, picked, because, moreLike, continueRow, trendingRow,
+      newRow, albums, punjabiRow, romanticRow, englishRow, likedRow,
+      mixCards, moodArt,
+    }
+    // english.tracks identity changes only when its fetch settles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hero, quickPicks, madeForYou, reco, recent, trendingTracks,
+      newReleases.tracks, punjabi.tracks, romantic.tracks, english.tracks, liked, daily])
 
   const [hour] = useState(() => new Date().getHours())
   const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -561,20 +601,20 @@ export default function Home() {
       </div>
 
       {/* Quick Picks */}
-      {(quickPicks.length > 0 || trending.loading) && (
+      {(rows.quick.length > 0 || trending.loading) && (
         <Reveal>
           <Section
             eyebrow="Jump right in"
             title="Quick Picks"
             subtitle={recent.length || liked.length ? 'Your recent, liked and trending — one tap away' : 'Trending right now, one tap away'}
           >
-            {quickPicks.length ? (
+            {rows.quick.length ? (
               <div className="stagger grid grid-cols-2 gap-2.5 px-5 sm:gap-3 md:px-8 lg:grid-cols-4">
-                {quickPicks.map(({ track, tag }) => (
+                {rows.quick.map(({ track, tag }) => (
                   <QuickPickTile
                     key={`${tag}-${track.id}`}
                     track={track}
-                    queue={quickPicks.map((p) => p.track)}
+                    queue={rows.quick.map((p) => p.track)}
                     tag={tag}
                   />
                 ))}
@@ -598,9 +638,9 @@ export default function Home() {
               <CardSkeletons />
             ) : (
               <RowScroller>
-                {[reco?.discoverWeekly, reco?.releaseRadar, ...(reco?.dailyMixes || []), reco?.onRepeat]
-                  .filter((m): m is RecoMix => !!m)
-                  .map((mix) => <MixCard key={mix.id} mix={mix} />)}
+                {rows.mixCards.map(({ mix, covers }) => (
+                  <MixCard key={mix.id} mix={mix} covers={covers} />
+                ))}
               </RowScroller>
             )}
           </Section>
@@ -617,11 +657,11 @@ export default function Home() {
               : 'Tuned to your taste'
             : 'A smart mix from the charts — like songs to personalize it'
         }
-        items={madeForYou}
+        items={rows.picked}
         loading={recoLoading}
       />
 
-      {(reco?.becauseRows || []).map((row) => (
+      {rows.because.map((row) => (
         <RecoSection
           key={row.seed.id}
           eyebrow="Because you listened to"
@@ -637,7 +677,7 @@ export default function Home() {
         eyebrow="Discover"
         title="More Like Your Favourites"
         subtitle="Similar voices and fresh finds, picked for you"
-        items={reco?.moreLikeFavourites || []}
+        items={rows.moreLike}
         loading={false}
       />
 
@@ -647,12 +687,12 @@ export default function Home() {
       </div>
 
       {/* Continue Listening */}
-      {recent.length > 0 && (
+      {rows.continueRow.length > 0 && (
         <Reveal>
           <Section eyebrow="Pick up where you left off" title="Continue Listening" subtitle="Your recently played tracks" to="/library">
             <RowScroller>
-              {recent.slice(0, 12).map((t) => (
-                <ContinueCard key={t.id} track={t} queue={recent} />
+              {rows.continueRow.map((t) => (
+                <ContinueCard key={t.id} track={t} queue={rows.continueRow} />
               ))}
             </RowScroller>
           </Section>
@@ -707,12 +747,12 @@ export default function Home() {
             <CardSkeletons />
           ) : trending.error ? (
             <ErrorState message={trending.error} onRetry={trending.retry} />
-          ) : !trendingTracks.length ? (
+          ) : !rows.trendingRow.length ? (
             <EmptyState title="No trending songs right now" hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={trending.retry} />
           ) : (
             <RowScroller>
-              {trendingTracks.slice(0, 14).map((t) => (
-                <TrackCard key={t.id} track={t} queue={trendingTracks} />
+              {rows.trendingRow.map((t) => (
+                <TrackCard key={t.id} track={t} queue={rows.trendingRow} />
               ))}
             </RowScroller>
           )}
@@ -723,7 +763,7 @@ export default function Home() {
         <Section eyebrow="Discover your vibe" title="Featured Moods" subtitle="Pick a feeling, we will handle the rest" to="/vibe">
           <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-4 md:px-8">
             {MOODS.map((m, i) => (
-              <MoodTile key={m.slug} slug={m.slug} tone={m.tone} artwork={moodArtwork[i % Math.max(1, moodArtwork.length)]} />
+              <MoodTile key={m.slug} slug={m.slug} tone={m.tone} artwork={rows.moodArt.length ? rows.moodArt[i % rows.moodArt.length] : undefined} />
             ))}
           </div>
         </Section>
@@ -733,17 +773,19 @@ export default function Home() {
         eyebrow="Fresh"
         title="New Releases"
         subtitle="Fresh from the studio"
-        query={COLLECTIONS['new-releases'].query}
         slug="new-releases"
-        exclude={screenSeen}
+        tracks={rows.newRow}
+        loading={newReleases.loading}
+        error={newReleases.error}
+        retry={newReleases.retry}
       />
 
-      {(albums.length > 0 || trending.loading) && (
+      {(rows.albums.length > 0 || trending.loading) && (
         <Reveal>
           <Section eyebrow="Collections" title="Popular Albums" subtitle="Albums everyone has on repeat">
-            {albums.length ? (
+            {rows.albums.length ? (
               <RowScroller>
-                {albums.map((a) => (
+                {rows.albums.map((a) => (
                   <AlbumCard key={a.key} album={a} />
                 ))}
               </RowScroller>
@@ -790,17 +832,17 @@ export default function Home() {
         </Section>
       </Reveal>
 
-      <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" query={COLLECTIONS.punjabi.query} slug="punjabi" exclude={screenSeen} />
-      <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" query={COLLECTIONS.romantic.query} slug="romantic" exclude={screenSeen} />
-      <EnglishSection exclude={screenSeen} />
+      <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" slug="punjabi" tracks={rows.punjabiRow} loading={punjabi.loading} error={punjabi.error} retry={punjabi.retry} />
+      <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" slug="romantic" tracks={rows.romanticRow} loading={romantic.loading} error={romantic.error} retry={romantic.retry} />
+      <TrackSection eyebrow="Global" title="English Hits" subtitle="Global chart energy" slug="english" tracks={rows.englishRow} loading={english.loading} error={english.error} retry={english.retry} />
 
 
-      {liked.length > 0 && (
+      {rows.likedRow.length > 0 && (
         <Reveal>
           <Section eyebrow="Your collection" title="Liked Songs" subtitle="Every song you have hearted" to="/library">
             <RowScroller>
-              {liked.slice(0, 14).map((t) => (
-                <TrackCard key={t.id} track={t} queue={liked} />
+              {rows.likedRow.map((t) => (
+                <TrackCard key={t.id} track={t} queue={rows.likedRow} />
               ))}
             </RowScroller>
           </Section>
