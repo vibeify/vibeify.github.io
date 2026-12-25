@@ -207,16 +207,16 @@ export function applyQuality(url: string, kbps?: number): string {
   return url.replace(/_(\d+)(\.(?:mp4|m4a))(\?.*)?$/i, `_${kbps}$2$3`)
 }
 
-export async function getStreamUrl(id: string, force = false, kbps?: number): Promise<string> {
+export async function getStreamUrl(id: string, force = false, kbps?: number, maxAttempts = 3, timeoutMs = 10000): Promise<string> {
   if (!id) throw new Error('Stream unavailable for this track')
   if (!force) {
     const hit = streamCache.get(id)
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
   }
   let lastErr: unknown
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < Math.max(1, maxAttempts); attempt++) {
     try {
-      const data = (await fetchJSON(`${BASE}/api/stream?id=${encodeURIComponent(id)}`)) as {
+      const data = (await fetchJSON(`${BASE}/api/stream?id=${encodeURIComponent(id)}`, undefined, timeoutMs)) as {
         url?: string
         quality?: string
       }
@@ -228,7 +228,7 @@ export async function getStreamUrl(id: string, force = false, kbps?: number): Pr
       return applyQuality(data.url, kbps)
     } catch (e) {
       lastErr = e
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+      if (attempt + 1 < Math.max(1, maxAttempts)) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
     }
   }
   throw new Error(friendlyApiError(lastErr, 'Stream unavailable for this track'))
