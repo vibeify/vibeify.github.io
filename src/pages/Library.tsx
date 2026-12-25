@@ -5,7 +5,8 @@ import { AlbumCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { Artwork } from '../components/common/Artwork'
-import { EmptyState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { EmptyState, InfiniteSentinel, PageShell, RowScroller, Section } from '../components/common/ui'
+import { useInfiniteReveal } from '../hooks/useInfiniteScroll'
 import { ConfirmModal } from '../components/modals/Modals'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
@@ -41,7 +42,7 @@ function StatsSection() {
     <Section eyebrow="Your Sound" title="Listening Stats">
       <div className="grid gap-4 px-5 md:px-8 lg:grid-cols-3">
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-1">
-          <div className="rounded-3xl border border-line bg-[linear-gradient(150deg,#26355c,#20211f_70%)] p-4 sm:p-5">
+          <div className="rounded-3xl border player-dark border-line bg-[linear-gradient(150deg,#26355c,#20211f_70%)] p-4 sm:p-5">
             <BarChart3 size={20} className="text-cobalt-bright" />
             <p className="mt-3 font-display text-[30px] font-semibold leading-none sm:text-[36px] text-cream">
               {stats.totalPlays}
@@ -153,7 +154,7 @@ function StatsSection() {
 
 function DownloadedSection() {
   const items = useOffline((st) => st.items)
-  const player = usePlayer()
+  const playQueue = usePlayer((s) => s.playQueue)
   const isAdmin = useAuth((st) => isAdminUser(st.user))
   const downloadForAll = useSiteConfig((st) => st.downloadForAll)
   const [artUrls, setArtUrls] = useState<Record<string, string>>({})
@@ -187,13 +188,13 @@ function DownloadedSection() {
           <div className="mb-3 flex flex-wrap items-center gap-2.5 px-5 sm:gap-3 md:px-8">
             <button
               className="btn-primary flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold sm:flex-none sm:px-6"
-              onClick={() => void player.playQueue(tracks)}
+              onClick={() => void playQueue(tracks)}
             >
               <Play size={17} className="fill-current" /> Play downloaded
             </button>
             <button
               className="btn-glass flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold text-cream transition hover:border-cobalt-bright sm:flex-none sm:px-6"
-              onClick={() => void player.playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
+              onClick={() => void playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
             >
               <Shuffle size={16} /> Shuffle
             </button>
@@ -212,22 +213,22 @@ function DownloadedSection() {
             {list.map((item, i) => (
               <div key={item.track.id} className="group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition hover:bg-white/[0.04] sm:gap-3 sm:px-3">
                 <button
-                  onClick={() => void player.playQueue(tracks, i)}
+                  onClick={() => void playQueue(tracks, i)}
                   className="relative h-12 w-12 flex-none overflow-hidden rounded-lg bg-panel"
                   aria-label={`Play ${cleanTitle(item.track.title)} offline`}
                 >
                   {artUrls[item.track.id] || item.track.artwork ? (
-                    <img src={artUrls[item.track.id] || item.track.artwork} alt="" className="h-full w-full object-cover" />
+                    <img src={artUrls[item.track.id] || item.track.artwork} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                   ) : (
                     <span aria-hidden="true" className="grid h-full place-items-center font-display text-lg text-fog">V</span>
                   )}
                   <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-black/45 opacity-0 transition group-hover:opacity-100">
-                    <Play size={17} className="fill-current text-cream" />
+                    <Play size={17} className="fill-current text-[#f2f0e9]" />
                   </span>
                 </button>
                 <div className="min-w-0 flex-1">
                   <button
-                    onClick={() => void player.playQueue(tracks, i)}
+                    onClick={() => void playQueue(tracks, i)}
                     className="block w-full truncate py-0.5 text-left text-[14px] font-semibold text-cream"
                   >
                     {cleanTitle(item.track.title)}
@@ -263,13 +264,19 @@ function DownloadedSection() {
 
 export default function Library() {
   const library = useLibrary()
-  const player = usePlayer()
+  const playQueue = usePlayer((s) => s.playQueue)
   const setCreateOpen = useUi((s) => s.setCreatePlaylistOpen)
   const toast = useUi((s) => s.toast)
   const importRef = useRef<HTMLInputElement>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const [wrappedOpen, setWrappedOpen] = useState(false)
   const totalPlays = useStats((st) => st.totalPlays)
+  // Liked can hold up to 1000 songs: render in pages, not all at once.
+  const likedReveal = useInfiniteReveal({
+    total: library.liked.length,
+    pageSize: 30,
+    resetKey: `liked:${library.liked.length}:${library.liked[0]?.id ?? ''}`,
+  })
   const onImport = async (file: File | undefined) => {
     if (!file) return
     if (file.size > 5 * 1024 * 1024) {
@@ -294,7 +301,7 @@ export default function Library() {
           ? 'Already imported — nothing new added'
           : fresh.length === 1
             ? `Imported “${fresh[0].name}”`
-            : `Imported ${fresh.length} playlists`,
+            : `Imported ${fresh.length} ${fresh.length === 1 ? 'playlist' : 'playlists'}`,
       )
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Import failed')
@@ -314,12 +321,12 @@ export default function Library() {
           <input ref={importRef} type="file" accept="application/json,.json" className="hidden" aria-label="Import playlists JSON"
             onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = '' }} />
           <button className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-4 text-sm font-bold text-cream sm:px-5" onClick={() => importRef.current?.click()}>
-            <Upload size={16} /> Import
+            <Upload size={16} /> Import playlist
           </button>
           <button className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-4 text-sm font-bold text-cream disabled:opacity-50 sm:px-5"
             disabled={!library.playlists.length}
             onClick={() => { exportAllPlaylists(library.playlists); toast('Playlists exported') }}>
-            <Download size={16} /> Export
+            <Download size={16} /> Export playlists
           </button>
           <button
             className="btn-cobalt col-span-2 flex min-h-[50px] items-center justify-center gap-2.5 rounded-full px-6 text-sm font-bold sm:col-span-1"
@@ -336,7 +343,7 @@ export default function Library() {
         <div className="px-5 md:px-8">
           <button
             onClick={() => setWrappedOpen(true)}
-            className="group relative flex min-h-[76px] w-full items-center gap-4 overflow-hidden rounded-3xl border border-cobalt/40 bg-[linear-gradient(120deg,#26355c,#20211f_72%)] px-5 py-4 text-left transition hover:border-cobalt-bright active:scale-[0.99]"
+            className="group relative flex min-h-[76px] w-full items-center gap-4 overflow-hidden rounded-3xl border player-dark border-cobalt/40 bg-[linear-gradient(120deg,#26355c,#20211f_72%)] px-5 py-4 text-left transition hover:border-cobalt-bright active:scale-[0.99]"
           >
             <span aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-cobalt-bright/30 blur-[70px]" />
             <span className="relative grid h-12 w-12 flex-none place-items-center rounded-2xl bg-cobalt text-cream shadow-lg shadow-cobalt/40">
@@ -378,14 +385,14 @@ export default function Library() {
             <div className="mb-3 flex gap-2.5 px-5 sm:flex-wrap sm:gap-3 md:px-8">
               <button
                 className="btn-primary flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold sm:flex-none sm:px-6"
-                onClick={() => void player.playQueue(library.liked)}
+                onClick={() => void playQueue(library.liked)}
               >
                 <Play size={17} className="fill-current" /> Play liked
               </button>
               <button
                 className="btn-glass flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold text-cream transition hover:border-cobalt-bright sm:flex-none sm:px-6"
                 onClick={() =>
-                  void player.playQueue(
+                  void playQueue(
                     library.liked,
                     Math.floor(Math.random() * library.liked.length),
                     true,
@@ -396,9 +403,14 @@ export default function Library() {
               </button>
             </div>
             <div className="px-2 md:px-5">
-              {library.liked.map((t, i) => (
+              {library.liked.slice(0, likedReveal.visibleCount).map((t, i) => (
                 <TrackRow key={t.id} track={t} queue={library.liked} index={i} />
               ))}
+              <InfiniteSentinel
+                sentinelRef={likedReveal.sentinelRef}
+                exhausted={likedReveal.exhausted}
+                total={library.liked.length}
+              />
             </div>
           </>
         ) : (
@@ -433,7 +445,7 @@ export default function Library() {
         </Section>
       )}
 
-      <Section eyebrow="History" title="Recently Played">
+      <Section eyebrow="History" title="Listening History">
         {library.recent.length ? (
           <>
             <div className="mb-3 px-5 md:px-8">
@@ -446,7 +458,14 @@ export default function Library() {
             </div>
             <div className="px-2 md:px-5">
               {library.recent.map((t, i) => (
-                <TrackRow key={`${t.id}-${i}`} track={t} queue={library.recent} index={i} />
+                <TrackRow
+                  key={`${t.id}-${i}`}
+                  track={t}
+                  queue={library.recent}
+                  index={i}
+                  onRemove={() => { library.removeRecent(t.id); toast('Removed from listening history') }}
+                  removeLabel="Remove from history"
+                />
               ))}
             </div>
           </>
