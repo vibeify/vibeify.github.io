@@ -35,6 +35,21 @@ const asText = (v: unknown): string => (typeof v === 'string' ? v : '')
 export const cleanTitle = (t: string) =>
   asText(t).replace(/\s*\(From\s+"[^"]+"\)\s*/gi, '').replace(/\s*\(From\s+[^)]+\)\s*/gi, '').trim()
 
+
+export function withoutSongs<T extends { id: string }>(items: T[], excluded: Iterable<string> | T[]): T[] {
+  const excludedIds = new Set<string>()
+  for (const item of excluded as Iterable<unknown>) {
+    if (typeof item === 'string') excludedIds.add(item)
+    else if (item && typeof item === 'object' && 'id' in item) excludedIds.add(String((item as { id: unknown }).id))
+  }
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    if (excludedIds.has(item.id) || seen.has(item.id)) return false
+    seen.add(item.id)
+    return true
+  })
+}
+
 /** decodeURIComponent that never throws on malformed % escapes in a URL. */
 export const safeDecode = (v: string): string => {
   try { return decodeURIComponent(v) } catch { return v }
