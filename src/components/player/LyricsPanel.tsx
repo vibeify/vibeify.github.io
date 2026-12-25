@@ -28,6 +28,16 @@ const reducedMotion = () =>
   typeof window !== 'undefined' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+
+function graphemeList(word: string): string[] {
+  try {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    return [...seg.segment(word)].map((s) => s.segment)
+  } catch {
+    return Array.from(word)
+  }
+}
+
 interface WordTiming {
   word: string
   start: number
@@ -174,7 +184,7 @@ const LyricRow = memo(function LyricRow(props: {
               const state = k === activeWord ? 'now' : k < activeWord ? 'sung' : 'next'
               return (
                 <FlashWord
-                  key={`${k}-${style}-${state === 'now' ? 'now' : 'idle'}`}
+                  key={`${k}-${style}`}
                   ref={state === 'now' ? props.setNowWord : undefined}
                   word={timing.word}
                   state={state}
@@ -185,7 +195,11 @@ const LyricRow = memo(function LyricRow(props: {
                 />
               )
             })
-          : line.text || '♪'}
+          : line.text
+            ? line.text.split(/\s+/).filter(Boolean).map((w, k, arr) => (
+                <span key={k} className={`lyr-word relative inline-block ${k < arr.length - 1 ? 'mr-[0.24em]' : ''}`}>{style === 'letter' ? graphemeList(w).map((ch, j) => <span key={j} className="lyr-letter-box inline-block">{ch}</span>) : w}</span>
+              ))
+            : '♪'}
       </button>
       {props.gapAfter && (
         <div className="lyr-gap-space" aria-hidden />

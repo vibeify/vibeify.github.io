@@ -24,8 +24,11 @@ interface FlashWordProps {
   onClick?: (e: React.MouseEvent) => void
 }
 
+// Stable word box: weight/spacing NEVER change with state (a bold switch
+// reflows the whole line and every following word khisak jata hai).
+// Emphasis is paint-only (colour / glow / fill) — zero geometry change.
 const BASE =
-  'relative inline-block origin-bottom rounded-lg transition-[opacity,transform,color] duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+  'lyr-word relative inline-block rounded-lg transition-[opacity,color] duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 /** Grapheme clusters, so Devanagari conjuncts/matras never split apart. */
 function graphemes(word: string): string[] {
@@ -41,7 +44,7 @@ function letters(word: string, cls: string, delayFor: (i: number) => number, dur
   return graphemes(word).map((ch, i) => (
     <span
       key={i}
-      className={`inline-block ${cls}`}
+      className={`lyr-letter-box inline-block ${cls}`}
       style={{
         animationDelay: `${delayFor(i)}ms`,
         ...(dur ? { animationDuration: `${dur}ms` } : {}),
@@ -72,7 +75,13 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
             : 'text-white/[0.38]'
         }`}
       >
-        {word}
+        {/* Letter style keeps the same letter boxes in every state, so
+            entering/leaving 'now' never changes the word's width. */}
+        {style === 'letter'
+          ? graphemes(word).map((ch, i) => (
+              <span key={i} className="lyr-letter-box inline-block">{ch}</span>
+            ))
+          : word}
       </span>
     )
   }
@@ -87,9 +96,8 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         <span
           ref={ref}
           onClick={onClick}
-          className={`${BASE} ${className} lyr-sweep font-bold ${preview ? 'lyr-fill-loop' : ''}`}
+          className={`${BASE} ${className} lyr-sweep ${preview ? 'lyr-fill-loop' : ''}`}
           style={{
-            transform: 'scale(1.015)',
             // Silky thin light: a narrow bright core with feathered edges,
             // sung part settles to soft cream-blue, upcoming stays dim.
             backgroundImage:
@@ -108,9 +116,8 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         <span
           ref={ref}
           onClick={onClick}
-          className={`${BASE} ${className} font-bold ${preview ? 'lyr-fill-loop' : ''}`}
+          className={`${BASE} ${className} ${preview ? 'lyr-fill-loop' : ''}`}
           style={{
-            transform: 'scale(1.02)',
             backgroundImage:
               'linear-gradient(90deg,var(--color-cobalt-bright) 0%,var(--color-cobalt-bright) calc(var(--fill-pct,0%) - 2%),#ffffff var(--fill-pct,0%),rgba(242,240,233,0.32) calc(var(--fill-pct,0%) + 2%))',
             WebkitBackgroundClip: 'text',
@@ -124,23 +131,22 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
 
     case 'aurora':
       return (
-        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-aurora font-bold ${preview ? 'lyr-fill-loop' : ''}`} style={{transform:'scale(1.02)'}}>{word}</span>
+        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-aurora ${preview ? 'lyr-fill-loop' : ''}`}>{word}</span>
       )
     case 'spotlight':
       return (
-        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-spotlight font-bold text-white`} style={{transform:'scale(1.025)'}}>{word}</span>
+        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-spotlight text-white`}>{word}</span>
       )
     case 'rise':
       return (
-        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-rise font-bold text-white`}>{word}</span>
+        <span ref={ref} onClick={onClick} className={`${BASE} ${className} lyr-rise text-white`}>{word}</span>
       )
     case 'letter':
       return (
         <span
           ref={ref}
           onClick={onClick}
-          className={`${BASE} ${className} font-bold`}
-          style={{ transform: 'scale(1.02)' }}
+          className={`${BASE} ${className}`}
         >
           {letters(
             word,
@@ -156,8 +162,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         <span
           ref={ref}
           onClick={onClick}
-          className={`${BASE} ${className} font-bold text-white`}
-          style={{ transform: 'scale(1.02)' }}
+          className={`${BASE} ${className} text-white`}
         >
           {word}
         </span>
