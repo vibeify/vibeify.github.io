@@ -430,37 +430,32 @@ img, canvas, video { max-width: 100%; }
 }
 .lyr-fill-loop { animation: lyr-fill-loop 2.3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 
-@keyframes lyr-neon {
-  0%, 100% {
-    color: #fff; text-shadow: 0 0 6px #fff, 0 0 18px var(--color-cobalt-bright), 0 0 38px var(--color-cobalt);
-  }
-  50% {
-    color: var(--color-cobalt-bright); text-shadow: 0 0 8px #fff, 0 0 28px var(--color-cobalt-bright), 0 0 60px var(--color-cobalt);
-  }
+@keyframes lyr-aurora {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
 }
-.lyr-neon { animation: lyr-neon 2.2s ease-in-out infinite; }
-
-@keyframes lyr-bounce {
-  0% { transform: scale(0.97) translateY(2px); }
-  55% { transform: scale(1.14) translateY(-0.14em); color: var(--color-cobalt-bright); }
-  100% { transform: scale(1.02) translateY(0); }
+.lyr-aurora {
+  background-image: linear-gradient(100deg,#fff 0%,#b3c6ee 28%,#8fb0e8 48%,#fff 72%,#dbe6ff 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: lyr-aurora 1.6s linear infinite;
+  filter: drop-shadow(0 0 14px rgba(74,111,196,0.35));
 }
-.lyr-bounce { animation: lyr-bounce 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
-
-@keyframes lyr-wave-letter {
-  0% { transform: translateY(0); color: rgba(242,240,233,0.5); }
-  45% { transform: translateY(-0.22em) scale(1.12); color: var(--color-cobalt-bright); text-shadow: 0 0 16px var(--color-cobalt-bright); }
-  100% { transform: translateY(-0.03em); color: #ffffff; }
+@keyframes lyr-spotlight {
+  0% { text-shadow: 0 0 0 rgba(255,255,255,0), 0 0 0 rgba(143,176,236,0); }
+  45% { text-shadow: 0 0 18px rgba(255,255,255,0.75), 0 0 44px rgba(143,176,236,0.65); }
+  100% { text-shadow: 0 0 8px rgba(255,255,255,0.35), 0 0 24px rgba(143,176,236,0.35); }
 }
-.lyr-wave-letter { animation: lyr-wave-letter 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }
-
+.lyr-spotlight { animation: lyr-spotlight 0.9s cubic-bezier(0.22,1,0.36,1) both; }
+@keyframes lyr-rise {
+  0% { transform: translateY(0.22em) scale(0.97); filter: blur(6px); opacity: 0.35; }
+  100% { transform: translateY(0) scale(1.025); filter: blur(0); opacity: 1; }
+}
+.lyr-rise { animation: lyr-rise 0.55s cubic-bezier(0.22,1,0.36,1) both; }
 @keyframes lyr-letter {
   0% { color: rgba(242,240,233,0.4); transform: scale(1); }
-  45% {
-    color: var(--color-cobalt-bright); transform: scale(1.18) translateY(-0.06em);
-    text-shadow: 0 0 18px var(--color-cobalt-bright);
-  }
-  100% { color: #ffffff; transform: scale(1.04); text-shadow: 0 0 8px var(--color-cobalt-bright); }
+  45% { color: #fff; transform: scale(1.14) translateY(-0.05em); text-shadow: 0 0 18px rgba(143,176,236,0.8); }
+  100% { color: #ffffff; transform: scale(1.03); }
 }
 .lyr-letter { animation: lyr-letter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
@@ -581,14 +576,14 @@ img, canvas, video { max-width: 100%; }
   border-radius: 14px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.72s cubic-bezier(0.22,1,0.36,1), transform 0.72s cubic-bezier(0.22,1,0.36,1);
+  transition: opacity 0.72s cubic-bezier(0.22,1,0.36,1), transform 0.72s cubic-bezier(0.22,1,0.36,1), filter 0.72s cubic-bezier(0.22,1,0.36,1);
   transform-origin: left center;
   contain: layout style;
 }
 @media (min-width: 768px) { .lyr-line { font-size: clamp(36px, 3.4vw, 46px); } }
 .lyr-line:focus-visible { outline: 2px solid rgba(143,176,236,0.75); outline-offset: 4px; }
 @media (hover: hover) {
-  .lyr-line:not(.lyr-line-active):hover { filter: brightness(1.55) !important; }
+  .lyr-line:not(.lyr-line-active):hover { filter: blur(0) brightness(1.7) !important; }
 }
 .lyr-line-active { position: relative; text-shadow: 0 2px 24px rgba(0,0,0,0.35); }
 /* Floating artwork: deep shadow, colour glow, floor reflection. */
@@ -725,23 +720,25 @@ button, a, [role="tab"], [role="switch"], [role="radio"] {
 /* Lyrics style explicitly chosen in Settings: always animate (the picker
    is the user's opt-in), even when OS/settings reduce-motion is on. */
 @media (prefers-reduced-motion: reduce) {
-  .lyr-neon { animation: lyr-neon 2.2s ease-in-out infinite !important; }
-  .lyr-bounce { animation: lyr-bounce 0.55s cubic-bezier(0.22,1,0.36,1) both !important; }
-  .lyr-wave-letter { animation: lyr-wave-letter 0.65s cubic-bezier(0.22,1,0.36,1) both !important; }
+  .lyr-aurora { animation: lyr-aurora 1.6s linear infinite !important; }
+  .lyr-spotlight { animation: lyr-spotlight 0.9s cubic-bezier(0.22,1,0.36,1) both !important; }
+  .lyr-rise { animation: lyr-rise 0.55s cubic-bezier(0.22,1,0.36,1) both !important; }
   .lyr-letter { animation: lyr-letter 0.5s cubic-bezier(0.22,1,0.36,1) both !important; }
   .lyr-fill-loop { animation: lyr-fill-loop 2.3s cubic-bezier(0.22,1,0.36,1) infinite !important; }
 }
-html[data-reduce-motion="true"] .lyr-neon { animation: lyr-neon 2.2s ease-in-out infinite !important; }
-html[data-reduce-motion="true"] .lyr-bounce { animation: lyr-bounce 0.55s cubic-bezier(0.22,1,0.36,1) both !important; }
-html[data-reduce-motion="true"] .lyr-wave-letter { animation: lyr-wave-letter 0.65s cubic-bezier(0.22,1,0.36,1) both !important; }
+html[data-reduce-motion="true"] .lyr-aurora { animation: lyr-aurora 1.6s linear infinite !important; }
+  .lyr-spotlight { animation: lyr-spotlight 0.9s cubic-bezier(0.22,1,0.36,1) both !important; }
+  .lyr-rise { animation: lyr-rise 0.55s cubic-bezier(0.22,1,0.36,1) both !important; }
+html[data-reduce-motion="true"]
+html[data-reduce-motion="true"]
 html[data-reduce-motion="true"] .lyr-letter { animation: lyr-letter 0.5s cubic-bezier(0.22,1,0.36,1) both !important; }
 html[data-reduce-motion="true"] .lyr-fill-loop { animation: lyr-fill-loop 2.3s cubic-bezier(0.22,1,0.36,1) infinite !important; }
 /* Explicitly-opened lyrics keep their gentle transform/opacity glide even
    under reduce-motion (user opted in by opening lyrics + picking a style) */
 @media (prefers-reduced-motion: reduce) {
-  .lyr-line { transition: opacity 0.52s cubic-bezier(0.22,1,0.36,1), transform 0.52s cubic-bezier(0.22,1,0.36,1) !important; }
+  .lyr-line { transition: opacity 0.52s cubic-bezier(0.22,1,0.36,1), transform 0.52s cubic-bezier(0.22,1,0.36,1), filter 0.52s cubic-bezier(0.22,1,0.36,1) !important; }
 }
-html[data-reduce-motion="true"] .lyr-line { transition: opacity 0.52s cubic-bezier(0.22,1,0.36,1), transform 0.52s cubic-bezier(0.22,1,0.36,1) !important; }
+html[data-reduce-motion="true"] .lyr-line { transition: opacity 0.52s cubic-bezier(0.22,1,0.36,1), transform 0.52s cubic-bezier(0.22,1,0.36,1), filter 0.52s cubic-bezier(0.22,1,0.36,1) !important; }
 
 /* --- Mobile phone layer (<=767px): tap targets, type, sheets --- */
 @media (max-width: 767px) {
