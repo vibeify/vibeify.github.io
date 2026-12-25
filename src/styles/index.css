@@ -448,14 +448,14 @@ img, canvas, video { max-width: 100%; }
 }
 .lyr-spotlight { animation: lyr-spotlight 0.9s cubic-bezier(0.22,1,0.36,1) both; }
 @keyframes lyr-rise {
-  0% { transform: translateY(0.22em) scale(0.97); filter: blur(6px); opacity: 0.35; }
-  100% { transform: translateY(0) scale(1.025); filter: blur(0); opacity: 1; }
+  0% { filter: blur(6px); opacity: 0.35; }
+  100% { filter: blur(0); opacity: 1; }
 }
 .lyr-rise { animation: lyr-rise 0.55s cubic-bezier(0.22,1,0.36,1) both; }
 @keyframes lyr-letter {
-  0% { color: rgba(242,240,233,0.4); transform: scale(1); }
-  45% { color: #fff; transform: scale(1.14) translateY(-0.05em); text-shadow: 0 0 18px rgba(143,176,236,0.8); }
-  100% { color: #ffffff; transform: scale(1.03); }
+  0% { color: rgba(242,240,233,0.4); }
+  45% { color: #fff; text-shadow: 0 0 18px rgba(143,176,236,0.8); }
+  100% { color: #ffffff; }
 }
 .lyr-letter { animation: lyr-letter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
@@ -586,6 +586,10 @@ img, canvas, video { max-width: 100%; }
   .lyr-line:not(.lyr-line-active):hover { filter: blur(0) brightness(1.7) !important; }
 }
 .lyr-line-active { position: relative; text-shadow: 0 2px 24px rgba(0,0,0,0.35); }
+/* Word boxes are geometry-stable in every state: same weight, spacing and
+   box, flash is paint-only -> no layout shift / jitter as it passes. */
+.lyr-word { font-weight: inherit; letter-spacing: inherit; white-space: nowrap; transform: none; }
+.lyr-letter-box { font-weight: inherit; letter-spacing: inherit; }
 /* Floating artwork: deep shadow, colour glow, floor reflection. */
 .lyr-artwork {
   box-shadow: 0 44px 90px -28px rgba(0,0,0,0.92), 0 18px 44px -18px rgba(52,84,161,0.55),
