@@ -1,0 +1,26 @@
+name: Deploy staged website files
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch staged files
+        run: |
+          set -e
+          B=https://raw.githubusercontent.com/vibeify/vibeify-app/main
+          curl -fsSL $B/Home.tsx -o src/pages/Home.tsx
+          curl -fsSL $B/Layout.tsx -o src/components/layout/Layout.tsx
+          curl -fsSL $B/recommend.ts -o src/services/recommend.ts
+          wc -c src/pages/Home.tsx src/components/layout/Layout.tsx src/services/recommend.ts
+          
+      - name: Commit
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git diff --cached --quiet && echo no-changes || git commit -m "Deploy Home Layout recommend"
+          git push
