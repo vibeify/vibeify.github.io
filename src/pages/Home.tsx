@@ -7,7 +7,7 @@ import { TrackCard } from '../components/cards/TrackCard'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
 import { InviteCard } from '../components/common/Growth'
-import { CardSkeletons, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { CardSkeletons, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS, englishHits } from '../services/api/saavn'
@@ -432,24 +432,32 @@ export default function Home() {
   const hasJumpBack = jumpAlbums.length > 0 || jumpArtists.length > 0
 
   // Quick Picks: interleave recent, liked and trending so the grid feels
-  // personal first, fresh second — deduped, capped at 8 tiles.
+  // personal first, fresh second. The candidate pool is deliberately
+  // much wider than the 8 tiles (daily mix + genre rows as backfill):
+  // cross-row song/artwork dedupe below can reject several candidates,
+  // and the grid must still fill all 8 cells instead of leaving an
+  // empty slot in the last row.
   const quickPicks = useMemo(() => {
     const sources: { tracks: Track[]; tag: string }[] = [
       { tracks: recent, tag: 'Recent' },
       { tracks: liked, tag: 'Liked' },
       { tracks: trendingTracks, tag: 'Trending' },
+      { tracks: daily, tag: 'For you' },
+      { tracks: preferFullLength(newReleases.tracks), tag: 'New' },
+      { tracks: preferFullLength(romantic.tracks), tag: 'Romantic' },
+      { tracks: preferFullLength(punjabi.tracks), tag: 'Punjabi' },
     ]
     const picks: { track: Track; tag: string }[] = []
-    for (let i = 0; picks.length < 16 && i < 32; i++) {
+    for (let i = 0; picks.length < 28 && i < 40; i++) {
       for (const { tracks, tag } of sources) {
         const t = tracks[i]
-        if (!t || picks.length >= 16) continue
+        if (!t || picks.length >= 28) continue
         if (picks.some((x) => sameSong(x.track, t))) continue
         picks.push({ track: t, tag })
       }
     }
     return picks
-  }, [recent, liked, trendingTracks])
+  }, [recent, liked, trendingTracks, daily, newReleases.tracks, romantic.tracks, punjabi.tracks])
 
   // Cross-row dedupe: every track row on Home claims its songs in
   // visual order, and each later row filters out everything already
@@ -501,13 +509,17 @@ export default function Home() {
       claimed.push(...row.map((r) => r.track))
       return row
     }
-    const quick: typeof quickPicks = []
+    const quickAll: typeof quickPicks = []
     for (const pick of quickPicks) {
-      if (quick.length >= 8) break
+      if (quickAll.length >= 8) break
       if (claimed.some((x) => sameSong(x, pick.track))) continue
       const resolved = resolveArtwork(pick.track)
-      if (resolved) quick.push(resolved === pick.track ? pick : { ...pick, track: resolved })
+      if (resolved) quickAll.push(resolved === pick.track ? pick : { ...pick, track: resolved })
     }
+    // Complete rows only: the grid is 2-up on phones and 4-up on
+    // desktop, so 5-7 tiles would leave an empty cell — trim to 4
+    // (the trimmed songs stay unclaimed and can appear in rows below).
+    const quick = quickAll.length > 4 && quickAll.length < 8 ? quickAll.slice(0, 4) : quickAll
     claimed.push(...quick.map((pick) => pick.track))
     const picked = takeReco(madeForYou)
     const heavy = takeReco(reco?.heavyRotation || [])
@@ -541,13 +553,18 @@ export default function Home() {
         }
         return { mix, covers }
       })
-    // Mood tile backgrounds: artwork not already used by a song row.
+    // Mood tile backgrounds: one unique artwork per tile, never reused
+    // across tiles and never a poster already shown in a song row.
+    // Pool is wide (every fetched row + history) so all 8 tiles can
+    // get their own image; a tile with no unique artwork left falls
+    // back to its distinct gradient tone instead of repeating one.
     const claimedArt = new Set(claimed.map((t) => t.artwork).filter(Boolean))
     const moodArt = [...new Set(
-      [...punjabi.tracks, ...romantic.tracks, ...newReleases.tracks, ...daily]
+      [...punjabi.tracks, ...romantic.tracks, ...newReleases.tracks, ...daily,
+       ...trendingTracks, ...english.tracks, ...recent, ...liked]
         .map((t) => t.artwork)
         .filter((art) => art && !claimedArt.has(art)),
-    )]
+    )].slice(0, MOODS.length)
     return {
       quick, picked, heavy, because, moreLike, gems, continueRow, trendingRow,
       newRow, albums, punjabiRow, romanticRow, englishRow, likedRow,
@@ -861,29 +878,31 @@ export default function Home() {
         </Reveal>
       )}
 
-      <Reveal>
-        <Section eyebrow="Charts" title="Trending Music" subtitle="What India is playing right now" to="/collection/trending">
-          {trending.loading ? (
-            <CardSkeletons />
-          ) : trending.error ? (
-            <ErrorState message={trending.error} onRetry={trending.retry} />
-          ) : !rows.trendingRow.length ? (
-            <EmptyState title="No trending songs right now" hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={trending.retry} />
-          ) : (
-            <RowScroller>
-              {rows.trendingRow.map((t) => (
-                <TrackCard key={t.id} track={t} queue={rows.trendingRow} />
-              ))}
-            </RowScroller>
-          )}
-        </Section>
-      </Reveal>
+      {/* Trending hides entirely when its fetch fails or dedupe leaves
+          it empty — a big "No trending songs" error block under a
+          major heading (next to a working See all) makes the service
+          look broken. The hero above already carries the retry. */}
+      {(trending.loading || rows.trendingRow.length > 0) && (
+        <Reveal>
+          <Section eyebrow="Charts" title="Trending Music" subtitle="What India is playing right now" to="/collection/trending">
+            {trending.loading && !rows.trendingRow.length ? (
+              <CardSkeletons />
+            ) : (
+              <RowScroller>
+                {rows.trendingRow.map((t) => (
+                  <TrackCard key={t.id} track={t} queue={rows.trendingRow} />
+                ))}
+              </RowScroller>
+            )}
+          </Section>
+        </Reveal>
+      )}
 
       <Reveal>
         <Section eyebrow="Discover your vibe" title="Featured Moods" subtitle="Pick a feeling, we will handle the rest" to="/vibe">
           <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-4 md:px-8">
             {MOODS.map((m, i) => (
-              <MoodTile key={m.slug} slug={m.slug} tone={m.tone} artwork={rows.moodArt.length ? rows.moodArt[i % rows.moodArt.length] : undefined} />
+              <MoodTile key={m.slug} slug={m.slug} tone={m.tone} artwork={rows.moodArt[i]} />
             ))}
           </div>
         </Section>
