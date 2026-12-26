@@ -412,17 +412,19 @@ export function VolumeControl({ full = false }: { full?: boolean }) {
   const muted = usePlayer((s) => s.muted)
   const setVolume = usePlayer((s) => s.setVolume)
   const toggleMute = usePlayer((s) => s.toggleMute)
+  // Volume dragged to 0 is muted too: icon, label and pressed state agree.
+  const isMuted = muted || volume === 0
   return (
     <div className={full ? 'flex items-center gap-1' : 'hidden items-center gap-1 lg:flex'}>
       <button
         className={full ? 'toggle-btn lg' : 'icon-btn h-10 w-10'}
-        data-active={muted || volume === 0}
+        data-active={isMuted}
         onClick={toggleMute}
-        aria-label={muted ? 'Unmute' : 'Mute'}
-        aria-pressed={muted}
-        title={muted ? 'Unmute' : 'Mute'}
+        aria-label={isMuted ? 'Unmute' : 'Mute'}
+        aria-pressed={isMuted}
+        title={isMuted ? 'Unmute' : 'Mute'}
       >
-        {muted || volume === 0 ? <VolumeX size={full ? 21 : 19} strokeWidth={2.1} /> : <Volume2 size={full ? 21 : 19} strokeWidth={2.1} />}
+        {isMuted ? <VolumeX size={full ? 21 : 19} strokeWidth={2.1} /> : <Volume2 size={full ? 21 : 19} strokeWidth={2.1} />}
       </button>
       <input
         type="range"

@@ -519,19 +519,19 @@ export function QueueDrawer() {
               <div className="flex gap-2 px-4 pb-3 sm:px-5">
                 <button
                   onClick={saveQueueAsPlaylist}
-                  className="btn-cobalt flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-bold sm:px-4 sm:text-[13px]"
+                  className="btn-cobalt flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[12px] font-bold sm:px-4 sm:text-[13px]"
                 >
                   <ListPlus size={16} /> Save as playlist
                 </button>
                 <button
                   onClick={() => { setOpen(false); navigate('/party') }}
-                  className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/10 px-2 text-[12px] font-bold text-amber-200 transition active:scale-[0.97] sm:px-4 sm:text-[13px]"
+                  className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-amber-300/40 bg-amber-400/10 px-2 text-[12px] font-bold text-amber-200 transition active:scale-[0.97] sm:px-4 sm:text-[13px]"
                 >
                   <PartyPopper size={16} /> Listen Together
                 </button>
                 <button
                   onClick={clearQueue}
-                  className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-line bg-ink px-2 text-[12px] font-bold text-cream transition hover:border-[#b3402f] active:scale-[0.97] sm:px-4 sm:text-[13px]"
+                  className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-ink px-2 text-[12px] font-bold text-cream transition hover:border-[#b3402f] active:scale-[0.97] sm:px-4 sm:text-[13px]"
                 >
                   <Trash2 size={16} /> Clear queue
                 </button>
