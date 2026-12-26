@@ -1,4 +1,3 @@
-import { MotionConfig } from 'framer-motion'
 import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from '../components/layout/Layout'
@@ -40,6 +39,10 @@ function Loading() {
 }
 
 export default function App() {
+  // No framer-motion MotionConfig here: it pulled the whole motion
+  // library into the entry chunk. Lazy surfaces that use framer
+  // (full player, modals) honour the in-app Reduce motion setting
+  // themselves, and CSS animations honour prefers-reduced-motion.
   // Warm every route chunk shortly after first paint so page changes are
   // instant instead of lingering on the previous page while a chunk loads.
   useEffect(() => {
@@ -68,7 +71,6 @@ export default function App() {
     return () => clearTimeout(t)
   }, [])
   return (
-    <MotionConfig reducedMotion="user">
     <HashRouter>
       <Suspense fallback={<Loading />}>
         <Routes>
@@ -92,6 +94,5 @@ export default function App() {
         </Routes>
       </Suspense>
     </HashRouter>
-    </MotionConfig>
   )
 }
