@@ -231,15 +231,22 @@ function MobileProgress() {
   return <div ref={ref} className="absolute left-0 top-0 h-[3px] w-full origin-left bg-cobalt-bright md:hidden" style={{ transform: 'scaleX(0)' }} />
 }
 
-function VolumeControl() {
+function VolumeControl({ full = false }: { full?: boolean }) {
   const volume = usePlayer((s) => s.volume)
   const muted = usePlayer((s) => s.muted)
   const setVolume = usePlayer((s) => s.setVolume)
   const toggleMute = usePlayer((s) => s.toggleMute)
   return (
-    <div className="hidden items-center gap-1 lg:flex">
-      <button className="icon-btn h-10 w-10" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>
-        {muted || volume === 0 ? <VolumeX size={19} /> : <Volume2 size={19} />}
+    <div className={full ? 'flex items-center gap-1' : 'hidden items-center gap-1 lg:flex'}>
+      <button
+        className={full ? 'toggle-btn lg' : 'icon-btn h-10 w-10'}
+        data-active={muted || volume === 0}
+        onClick={toggleMute}
+        aria-label={muted ? 'Unmute' : 'Mute'}
+        aria-pressed={muted}
+        title={muted ? 'Unmute' : 'Mute'}
+      >
+        {muted || volume === 0 ? <VolumeX size={full ? 21 : 19} strokeWidth={2.1} /> : <Volume2 size={full ? 21 : 19} strokeWidth={2.1} />}
       </button>
       <input
         type="range"
@@ -249,7 +256,8 @@ function VolumeControl() {
         value={muted ? 0 : volume}
         style={useFill(muted ? 0 : volume, 1)}
         aria-label="Volume"
-        className="w-24"
+        title="Volume"
+        className={full ? 'w-20 min-w-0 sm:w-24' : 'w-24'}
         onChange={(e) => setVolume(Number(e.target.value))}
       />
     </div>
@@ -734,9 +742,10 @@ export function FullPlayer() {
                 <ListMusic size={23} />
               </button>
             </div>
-            {/* Action row: lyrics / speed / radio */}
+            {/* Action row: lyrics / volume / speed / radio */}
             <div className={`player-actions relative ${lyricsOpen ? 'mt-3' : 'mt-4 sm:mt-5'}`}>
               <LyricsButton onToggle={() => setLyricsOpen(!lyricsOpen)} />
+              <VolumeControl full />
               <button className="toggle-btn lg" aria-label="Share song" title="Share song"
                 onClick={() => current && void shareTrack(current, useUi.getState().toast)}>
                 <Share2 size={20} strokeWidth={2.1} />
