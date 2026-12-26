@@ -1,0 +1,24 @@
+name: Unpack deploy zip
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack and sync website
+        run: |
+          set -e
+          rm -rf /tmp/web && mkdir /tmp/web
+          unzip -q vibeify-website-deploy.zip -d /tmp/web
+          rsync -a --delete /tmp/web/vibeify-music/src/ src/
+          cp /tmp/web/vibeify-music/index.html index.html
+          rsync -a --exclude=version.json --exclude=vibeify.apk /tmp/web/vibeify-music/public/ public/
+          rm vibeify-website-deploy.zip
+          git config user.name vibeify
+          git config user.email vibeify@users.noreply.github.com
+          git add -A -- ':!.github'
+          git status --short
+          git commit -m "Restore all original simple buttons, deploy website fixes"
+          git push
