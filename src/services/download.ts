@@ -30,22 +30,34 @@ export async function downloadTrack(track: Track) {
   downloading = true
   try {
     toast('Downloading…')
-    // Explicit 320kbps: admin download always gets the best file,
-    // whatever the streaming quality setting is.
-    const url = await getStreamUrl(track.id, false, 320)
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 90_000)
-    let blob: Blob
-    try {
-      const res = await fetch(url, { referrerPolicy: 'no-referrer', signal: ctrl.signal })
-      if (!res.ok) throw new Error('download failed')
-      // An HTML error page must never be saved as .m4a.
-      const type = res.headers.get('content-type') || ''
-      if (/text\/html/i.test(type)) throw new Error('not audio')
-      blob = await res.blob()
-    } finally {
-      clearTimeout(timer)
+    // The stream URL is never put in the DOM, never opened in a tab
+    // and never shown to the listener: the file is fetched as a blob
+    // and saved from a temporary object URL on this site only, so the
+    // direct link cannot be copied or misused. One retry with a fresh
+    // stream URL covers an expired CDN link.
+    let blob: Blob | null = null
+    for (let attempt = 0; attempt < 2 && !blob; attempt++) {
+      try {
+        // Explicit 320kbps: admin download always gets the best file,
+        // whatever the streaming quality setting is.
+        const url = await getStreamUrl(track.id, attempt > 0, 320)
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 90_000)
+        try {
+          const res = await fetch(url, { referrerPolicy: 'no-referrer', signal: ctrl.signal })
+          if (!res.ok) throw new Error('download failed')
+          // An HTML error page must never be saved as .m4a.
+          const type = res.headers.get('content-type') || ''
+          if (/text\/html/i.test(type)) throw new Error('not audio')
+          blob = await res.blob()
+        } finally {
+          clearTimeout(timer)
+        }
+      } catch {
+        blob = null
+      }
     }
+    if (!blob) throw new Error('download failed')
     if (!blob.size) throw new Error('empty download')
     const name =
       `${cleanTitle(track.title)} - ${creditLine(track)}`
@@ -60,21 +72,16 @@ export async function downloadTrack(track: Track) {
     const a = document.createElement('a')
     a.href = objectUrl
     a.download = `${name}.m4a`
+    a.rel = 'noopener'
     document.body.appendChild(a)
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(objectUrl), 4000)
     toast('Download complete')
   } catch {
-    downloading = false
-    // CORS/network fallback: open the stream so admin can save manually.
-    try {
-      const url = await getStreamUrl(track.id)
-      window.open(url, '_blank', 'noopener')
-      toast('Opened stream — save it from there')
-    } catch {
-      toast('Download failed — try again')
-    }
+    // No fallback that exposes the stream link: if the blob fetch
+    // fails, say so and let the listener retry from this site.
+    toast('Download failed — try again')
   } finally {
     downloading = false
   }
