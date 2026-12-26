@@ -78,7 +78,30 @@ export function initPwa() {
   // Registered after load/idle so it never competes with first paint.
   if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
     const register = () =>
-      navigator.serviceWorker.register('/sw.js').catch(() => {})
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          // A new worker installing while an old one controls the
+          // page means a deploy landed: surface the same Refresh
+          // affordance Settings already shows (no forced reload
+          // mid-song). skipWaiting in sw.js activates it at once;
+          // the reload is what picks up the new shell/assets.
+          reg.addEventListener('updatefound', () => {
+            const worker = reg.installing
+            if (!worker) return
+            worker.addEventListener('statechange', () => {
+              if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                usePwa.setState({ updateAvailable: true })
+              }
+            })
+          })
+          // Long-lived tabs (installed PWA) re-check for a new
+          // worker when they come back to the foreground.
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') void reg.update().catch(() => {})
+          })
+        })
+        .catch(() => {})
     if (document.readyState === 'complete') {
       if (window.requestIdleCallback) window.requestIdleCallback(register, { timeout: 4000 })
       else setTimeout(register, 1500)
