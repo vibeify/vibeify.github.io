@@ -21,7 +21,7 @@ import {
 import { useAuth } from '../store/auth'
 import { isAdminUser } from '../services/admin'
 import { useSiteConfig } from '../store/siteConfig'
-import { cleanTitle, creditLine, displayArtist } from '../utils/format'
+import { cleanTitle, creditLine, dedupe, displayArtist, sameSong } from '../utils/format'
 import type { Track } from '../types'
 
 const StatsSection = memo(function StatsSection() {
@@ -32,10 +32,18 @@ const StatsSection = memo(function StatsSection() {
   const byTrack = useStats((s) => s.byTrack)
   const byArtist = useStats((s) => s.byArtist)
   const byDay = useStats((s) => s.byDay)
-  const tracks = useMemo(
-    () => Object.values(byTrack).sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5),
-    [byTrack],
-  )
+  const tracks = useMemo(() => {
+    // Stats are keyed by track id, so the same song from two sources
+    // (catalog id vs stream id) listed twice in Top Songs. Merge
+    // same-song entries, summing plays/seconds.
+    const merged: typeof byTrack[string][] = []
+    for (const t of Object.values(byTrack)) {
+      const hit = merged.find((m) => sameSong(m, t))
+      if (hit) { hit.plays += t.plays; hit.seconds += t.seconds; if (!hit.artwork) hit.artwork = t.artwork }
+      else merged.push({ ...t })
+    }
+    return merged.sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5)
+  }, [byTrack])
   const artists = useMemo(
     () => Object.values(byArtist).sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5),
     [byArtist],
@@ -300,10 +308,13 @@ export default function Library() {
   // page (playlists grid, liked rows, history) on ANY library change,
   // including the recent-push on every song play.
   const playlists = useLibrary((s) => s.playlists)
-  const liked = useLibrary((s) => s.liked)
+  const likedRaw = useLibrary((s) => s.liked)
+  // Old storage can hold the same song liked via two catalog copies.
+  const liked = useMemo(() => dedupe(likedRaw), [likedRaw])
   const savedAlbums = useLibrary((s) => s.savedAlbums)
   const followedArtists = useLibrary((s) => s.followedArtists)
-  const recent = useLibrary((s) => s.recent)
+  const recentRaw = useLibrary((s) => s.recent)
+  const recent = useMemo(() => dedupe(recentRaw), [recentRaw])
   const createPlaylistWithTracks = useLibrary((s) => s.createPlaylistWithTracks)
   const removeRecent = useLibrary((s) => s.removeRecent)
   const clearRecent = useLibrary((s) => s.clearRecent)

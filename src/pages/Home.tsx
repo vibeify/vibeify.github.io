@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import { Clock3, Flame, Heart, History, Pause, Play, RotateCcw, Shuffle, Sparkles } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -8,7 +7,7 @@ import { sameTrackList } from '../components/cards/renderHelpers'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
 import { InviteCard } from '../components/common/Growth'
-import { CardSkeletons, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { CardSkeletons, Deferred, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useRecommendations } from '../hooks/useRecommendations'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS, englishHits } from '../services/api/saavn'
@@ -21,20 +20,10 @@ import type { Track } from '../types'
 import { cleanTitle, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, withoutSongs } from '../utils/format'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
-const IS_MOBILE = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px)').matches
 function Reveal({ children }: { children: ReactNode }) {
-  // Phones: no framer whileInView observers on ~18 sections (scroll jank).
-  if (IS_MOBILE) return <div>{children}</div>
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 18 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-    >
-      {children}
-    </motion.div>
-  )
+  // No framer whileInView observers on ~18 sections (scroll jank on
+  // phones and desktop alike); card stagger CSS carries the motion.
+  return <div>{children}</div>
 }
 
 const TrackSection = memo(function TrackSection({
@@ -358,14 +347,6 @@ const TastePicker = memo(function TastePicker() {
   )
 })
 
-const heroAnim = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.09, delayChildren: 0.05 } },
-}
-const heroItem = {
-  hidden: { opacity: 0, y: 16 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] as const } },
-}
 
 export default function Home() {
   const trending = useTracks(COLLECTIONS.trending.query, 18)
@@ -682,7 +663,7 @@ export default function Home() {
         {hero?.artwork && (
           <Artwork
             src={hero.artwork}
-            eager
+            sizes="240px"
             className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl"
           />
         )}
@@ -692,38 +673,30 @@ export default function Home() {
         {collage.length > 1 && (
           <div aria-hidden="true" className="pointer-events-none absolute -right-10 top-1/2 hidden w-[340px] -translate-y-1/2 rotate-6 grid-cols-2 gap-3 opacity-90 xl:grid xl:right-6">
             {collage.map((src, i) => (
-              <motion.div
+              <div
                 key={src}
-                initial={{ opacity: 0, y: 24, rotate: i % 2 ? 2 : -2 }}
-                animate={{ opacity: 1, y: i % 2 ? 14 : 0, rotate: i % 2 ? 2 : -2 }}
-                transition={{ duration: 0.7, delay: 0.15 + i * 0.1, ease: [0.22, 1, 0.36, 1] }}
+                style={{ transform: `translateY(${i % 2 ? 14 : 0}px) rotate(${i % 2 ? 2 : -2}deg)` }}
                 className="aspect-square overflow-hidden rounded-2xl shadow-2xl shadow-black/70 ring-1 ring-cream/15"
               >
-                <Artwork src={src} eager={i === 0} className="h-full w-full object-cover" />
-              </motion.div>
+                <Artwork src={src} sizes="170px" className="h-full w-full object-cover" />
+              </div>
             ))}
           </div>
         )}
-        <motion.div
-          variants={heroAnim}
-          initial="hidden"
-          animate="show"
-          className="relative max-w-2xl px-5 py-7 sm:px-6 sm:py-10 md:px-12 md:py-16 xl:max-w-xl"
-        >
-          <motion.p variants={heroItem} className="eyebrow">
+        <div className="hero-in relative max-w-2xl px-5 py-7 sm:px-6 sm:py-10 md:px-12 md:py-16 xl:max-w-xl">
+          <p className="eyebrow">
             {greeting}
             {firstName ? `, ${firstName}` : ''} · VIBEIFY
-          </motion.p>
-          <motion.h1
-            variants={heroItem}
+          </p>
+          <h1
             className="mt-3 font-display text-[36px] font-semibold leading-[1.02] text-cream sm:mt-4 sm:text-[44px] md:text-[72px]"
           >
             Feel the <em className="text-cobalt-bright">music.</em>
-          </motion.h1>
-          <motion.p variants={heroItem} className="mt-4 max-w-lg text-[15px] leading-relaxed text-silver">
+          </h1>
+          <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-silver">
             Music has a new feeling. {heroLine}
-          </motion.p>
-          <motion.div variants={heroItem} className="mt-6 grid grid-cols-2 gap-2.5 sm:mt-7 sm:flex sm:flex-wrap sm:gap-3">
+          </p>
+          <div className="mt-6 grid grid-cols-2 gap-2.5 sm:mt-7 sm:flex sm:flex-wrap sm:gap-3">
             <button
               className="btn-primary flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold disabled:opacity-50 sm:min-h-[52px] sm:px-7 sm:text-sm"
               disabled={!trendingTracks.length}
@@ -747,16 +720,15 @@ export default function Home() {
             >
               <Sparkles size={17} /> Discover your vibe
             </Link>
-          </motion.div>
+          </div>
           {hero ? (
-            <motion.button
-              variants={heroItem}
+            <button
               onClick={() => void playTrack(hero, trendingTracks)}
               className="group mt-7 flex max-w-full items-center gap-3 rounded-full border border-cream/15 bg-ink/45 py-1.5 pl-1.5 pr-5 text-left transition hover:border-cobalt/60 hover:bg-ink/70"
               aria-label={`Play trending track ${cleanTitle(hero.title)}`}
             >
               <span className="relative h-10 w-10 flex-none overflow-hidden rounded-full">
-                <Artwork src={hero.artwork} eager className="h-full w-full object-cover" />
+                <Artwork src={hero.artwork} eager sizes="40px" className="h-full w-full object-cover" />
                 <span className="absolute inset-0 grid place-items-center bg-black/40 text-[#f2f0e9] opacity-0 transition group-hover:opacity-100">
                   <Play size={14} className="ml-0.5 fill-current" />
                 </span>
@@ -769,9 +741,9 @@ export default function Home() {
                   {cleanTitle(hero.title)} · {creditLine(hero)}
                 </span>
               </span>
-            </motion.button>
+            </button>
           ) : trending.error ? (
-            <motion.div variants={heroItem} className="mt-7 flex flex-wrap items-center gap-3">
+            <div className="mt-7 flex flex-wrap items-center gap-3">
               <p role="alert" className="text-[13px] font-medium text-silver">
                 Could not load trending songs.
               </p>
@@ -781,15 +753,15 @@ export default function Home() {
               >
                 <RotateCcw size={15} /> Try again
               </button>
-            </motion.div>
+            </div>
           ) : trending.loading ? (
             <div className="skeleton mt-7 h-[52px] w-72 max-w-full rounded-full" aria-hidden="true" />
           ) : (
-            <motion.p variants={heroItem} className="mt-7 text-[13px] font-medium text-silver">
+            <p className="mt-7 text-[13px] font-medium text-silver">
               No trending songs right now — explore a mood instead.
-            </motion.p>
+            </p>
           )}
-        </motion.div>
+        </div>
       </div>
 
       {/* Quick Picks */}
@@ -908,6 +880,7 @@ export default function Home() {
         <AdSlot placement="home" className="mt-8" />
       </div>
 
+      <Deferred>
       {/* Continue Listening */}
       {rows.continueRow.length > 0 && (
         <Reveal>
@@ -921,6 +894,8 @@ export default function Home() {
         </Reveal>
       )}
 
+      </Deferred>
+      <Deferred>
       {hasJumpBack && (
         <Reveal>
           <Section
@@ -963,6 +938,8 @@ export default function Home() {
         </Reveal>
       )}
 
+      </Deferred>
+      <Deferred>
       {/* Trending hides entirely when its fetch fails or dedupe leaves
           it empty — a big "No trending songs" error block under a
           major heading (next to a working See all) makes the service
@@ -983,6 +960,8 @@ export default function Home() {
         </Reveal>
       )}
 
+      </Deferred>
+      <Deferred>
       <Reveal>
         <Section eyebrow="Discover your vibe" title="Featured Moods" subtitle="Pick a feeling, we will handle the rest" to="/vibe">
           <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-4 md:px-8">
@@ -993,6 +972,8 @@ export default function Home() {
         </Section>
       </Reveal>
 
+      </Deferred>
+      <Deferred>
       <TrackSection
         eyebrow="Fresh"
         title="New Releases"
@@ -1004,6 +985,8 @@ export default function Home() {
         retry={newReleases.retry}
       />
 
+      </Deferred>
+      <Deferred>
       {(rows.albums.length > 0 || trending.loading) && (
         <Reveal>
           <Section eyebrow="Collections" title="Popular Albums" subtitle="Albums everyone has on repeat" to="/explore">
@@ -1020,6 +1003,8 @@ export default function Home() {
         </Reveal>
       )}
 
+      </Deferred>
+      <Deferred>
       {(rows.popularArtists.length > 0 || trending.loading) && (
         <Reveal>
           <Section eyebrow="Voices" title="Popular Artists" subtitle="The voices behind the hits" to="/explore">
@@ -1036,6 +1021,8 @@ export default function Home() {
         </Reveal>
       )}
 
+      </Deferred>
+      <Deferred>
       <Reveal>
         <Section eyebrow="Collections" title="Popular Playlists" subtitle="Curated collections everyone keeps on repeat" to="/explore">
           <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-4 md:px-8">
@@ -1046,6 +1033,8 @@ export default function Home() {
         </Section>
       </Reveal>
 
+      </Deferred>
+      <Deferred>
       <Reveal>
         <Section eyebrow="Browse" title="Language & Genre" subtitle="Bollywood to Bhojpuri, indie to instrumental" to="/explore">
           <div className="stagger grid grid-cols-2 gap-3 px-5 md:grid-cols-3 md:px-8">
@@ -1056,11 +1045,15 @@ export default function Home() {
         </Section>
       </Reveal>
 
+      </Deferred>
+      <Deferred>
       <TrackSection eyebrow="Genres" title="Punjabi Hits" subtitle="Punjabi to the world" slug="punjabi" tracks={rows.punjabiRow} loading={punjabi.loading} error={punjabi.error} retry={punjabi.retry} />
       <TrackSection eyebrow="Genres" title="Romantic Vibes" subtitle="For the heart" slug="romantic" tracks={rows.romanticRow} loading={romantic.loading} error={romantic.error} retry={romantic.retry} />
       <TrackSection eyebrow="Global" title="English Hits" subtitle="Global chart energy" slug="english" tracks={rows.englishRow} loading={english.loading} error={english.error} retry={english.retry} />
 
 
+      </Deferred>
+      <Deferred>
       {rows.likedRow.length > 0 && (
         <Reveal>
           <Section eyebrow="Your collection" title="Liked Songs" subtitle="Every song you have hearted" to="/library">
@@ -1073,10 +1066,13 @@ export default function Home() {
         </Reveal>
       )}
 
+      </Deferred>
+      <Deferred>
       <Reveal>
         <InviteCard />
       </Reveal>
 
+      </Deferred>
       <p className="mt-12 flex items-center justify-center gap-2 px-5 text-center text-[12px] uppercase tracking-[0.24em] text-fog">
         <Heart size={13} className="fill-current text-cobalt-bright" /> VIBEIFY · Feel the music
       </p>

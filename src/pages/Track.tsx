@@ -10,7 +10,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import type { Track } from '../types'
-import { cleanTitle, displayArtist, fmtTime } from '../utils/format'
+import { cleanTitle, dedupe, displayArtist, fmtTime, hiResArtwork, sameSong } from '../utils/format'
 import { shareTrack } from '../utils/share'
 
 /** Shared-song landing page (#/track/<id>?t=&a=&art=). Tries to start
@@ -60,7 +60,7 @@ export default function TrackPage() {
         : 'trending hindi songs'
   const more = useTracks(moreQuery, 12)
   const moreTracks = useMemo(
-    () => more.tracks.filter((t) => t.id !== track?.id).slice(0, 8),
+    () => dedupe(more.tracks).filter((t) => !track || (t.id !== track.id && !sameSong(t, track))).slice(0, 8),
     [more.tracks, track],
   )
 
@@ -115,7 +115,7 @@ export default function TrackPage() {
       <div className="relative overflow-hidden px-5 pb-10 pt-6 md:px-8">
         {track.artwork && (
           <img
-            src={track.artwork}
+            src={hiResArtwork(track.artwork, 250)}
             alt=""
             aria-hidden
             decoding="async" fetchPriority="low" className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-3xl"

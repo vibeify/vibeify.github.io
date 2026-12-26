@@ -1,5 +1,5 @@
 import { Check, Loader2, Play, Plus, Radio, Shuffle } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { AlbumCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
@@ -12,7 +12,7 @@ import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import { friendlyApiError, isAbortError, searchArtist } from '../services/api/saavn'
 import type { Track } from '../types'
-import { dedupe, deriveAlbums } from '../utils/format'
+import { dedupe, deriveAlbums, hiResArtwork } from '../utils/format'
 
 export default function ArtistPage() {
   const { name = '' } = useParams()
@@ -43,20 +43,31 @@ export default function ArtistPage() {
       .finally(() => { if (!ctrl.signal.aborted) setLoading(false) })
     return () => ctrl.abort()
   }, [decoded, nonce])
+  const artistRef = useRef(decoded)
+  const rawRef = useRef<Track[]>([])
+  useEffect(() => {
+    artistRef.current = decoded
+    rawRef.current = rawTracks
+  }, [decoded, rawTracks])
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || !hasMore || !decoded) return
+    const forArtist = decoded
     setLoadingMore(true)
     try {
       const next = page + 1
-      const more = await searchArtist(decoded, next)
+      const more = await searchArtist(forArtist, next)
+      // Navigated to another artist mid-fetch: never graft this
+      // artist's songs onto the new page.
+      if (artistRef.current !== forArtist) return
+      const merged = dedupe([...rawRef.current, ...more])
       setPage(next)
-      setRawTracks((prev) => {
-        const merged = dedupe([...prev, ...more])
-        if (merged.length === prev.length) setHasMore(false)
-        return merged
-      })
-      if (more.length < 10 || next >= 8) setHasMore(false)
-    } catch { setHasMore(false) } finally { setLoadingMore(false) }
+      setRawTracks(merged)
+      if (merged.length === rawRef.current.length || more.length < 10 || next >= 8) setHasMore(false)
+    } catch {
+      if (artistRef.current === forArtist) setHasMore(false)
+    } finally {
+      if (artistRef.current === forArtist) setLoadingMore(false)
+    }
   }, [decoded, hasMore, loading, loadingMore, page])
   // Stamp the page artist as primary so credit lines (rows + player)
   // show them first instead of truncating them behind composers etc.
@@ -103,7 +114,7 @@ export default function ArtistPage() {
       <div className="relative mx-5 mt-4 overflow-hidden rounded-[28px] border player-dark border-line bg-[linear-gradient(150deg,#26355c,#20211f_65%)] md:mx-8">
         {artistImage.status === 'ready' && (
           <img
-            src={artistImage.src}
+            src={hiResArtwork(artistImage.src, 250)}
             alt=""
             aria-hidden="true"
             decoding="async" fetchPriority="low" className="absolute inset-0 h-full w-full scale-110 object-cover object-top opacity-35 blur-md"
