@@ -202,6 +202,10 @@ export function sanitizeTrack(v: unknown): Track | null {
     source: t.source === 'itunes' || t.source === 'deezer' || t.source === 'audius' || t.source === 'musicbrainz' ? t.source : undefined,
     previewUrl: art(t.previewUrl) || undefined,
     explicit: typeof t.explicit === 'boolean' ? t.explicit : undefined,
+    releaseYear:
+      Number.isInteger(t.releaseYear) && (t.releaseYear as number) >= 1900 && (t.releaseYear as number) <= 2100
+        ? (t.releaseYear as number)
+        : undefined,
   }
 }
 
@@ -215,7 +219,42 @@ export const albumTitleOf = (t: Track) => {
   return m ? cleanTitle(m[1].trim()) : cleanTitle(t.title)
 }
 
-export const primaryArtist = (artist: string) => asText(artist).split(',')[0]?.trim() || asText(artist) || 'Unknown artist'
+/** "1 song" / "12 songs" — every rendered count goes through here. */
+export const countLabel = (n: number, singular: string, plural = `${singular}s`): string =>
+  `${n.toLocaleString('en-IN')} ${n === 1 ? singular : plural}`
+
+/** Duo/group names whose "&" is part of ONE artist, never a composite credit. */
+const SINGLE_ARTIST_AMPERSAND = new Set([
+  'simon & garfunkel', 'earth, wind & fire', 'macklemore & ryan lewis',
+  'florence & the machine', 'hall & oates', 'chase & status',
+])
+
+/**
+ * Split a catalog credit into individual artists: commas, "&",
+ * "feat./ft./featuring" and " and " all separate credits, so
+ * "Pritam & Arijit Singh" yields the two solo artists instead of one
+ * composite pseudo-artist with a monogram placeholder. Track credit
+ * lines stay intact — this is for artist rows/links/suggestions.
+ */
+export function splitArtists(artist: string): string[] {
+  const raw = asText(artist).trim()
+  if (!raw) return []
+  if (SINGLE_ARTIST_AMPERSAND.has(raw.toLowerCase())) return [raw]
+  const parts = raw
+    .split(/\s*(?:,|&|\bfeat\.?(?=\s|$)|\bft\.?(?=\s|$)|\bfeaturing\b|\band\b)\s*/i)
+    .map((p) => p.trim().replace(/\s+/g, ' '))
+    .filter((p) => p.length >= 2)
+  const seen = new Set<string>()
+  return parts.filter((p) => {
+    const key = p.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+export const primaryArtist = (artist: string) =>
+  splitArtists(artist)[0] || asText(artist).trim() || 'Unknown artist'
 
 export const displayArtist = (artist: string, query = '') => {
   const parts = asText(artist).split(',').map((p) => p.trim()).filter(Boolean)
@@ -236,8 +275,11 @@ export const displayArtist = (artist: string, query = '') => {
 /** Credit line honouring the artist the track was surfaced for. */
 export const creditLine = (t: Track) => displayArtist(t.artist, t.primaryArtist || '')
 
-/** The artist a track link should open: surfaced-for artist, else first credit. */
-export const leadArtist = (t: Track) => t.primaryArtist || primaryArtist(t.artist)
+/** The artist a track link should open: surfaced-for artist, else first credit.
+ *  A stored composite primaryArtist ("Pritam & Arijit Singh") resolves to
+ *  its first solo artist so links/photos never target the composite. */
+export const leadArtist = (t: Track) =>
+  (t.primaryArtist ? splitArtists(t.primaryArtist)[0] : undefined) || primaryArtist(t.artist)
 
 /**
  * Prefer full-length tracks in browse rows: short clips (<100s, e.g. 1:10
@@ -684,7 +726,7 @@ const NON_ARTIST_CREDIT =
 export function deriveArtists(tracks: Track[]): Artist[] {
   const map = new Map<string, Artist>()
   for (const t of tracks) {
-    for (const name of asText(t.artist).split(',').map((p) => p.trim()).filter((p) => p && !NON_ARTIST_CREDIT.test(p)).slice(0, 3)) {
+    for (const name of splitArtists(t.artist).filter((p) => !NON_ARTIST_CREDIT.test(p)).slice(0, 3)) {
       const existing = map.get(name.toLowerCase())
       if (existing) {
         if (!existing.tracks.some((x) => x.id === t.id || sameSong(x, t))) existing.tracks.push(t)
@@ -750,4 +792,94 @@ export function matchConfidence(
     else if (diff > 45) score -= 40
   }
   return Math.max(0, Math.min(100, score))
+}
+
+/**
+ * Identity of a cover image ignoring the CDN size variant: the same
+ * album poster served at 150px and 500px (or via mzstatic/dzcdn size
+ * ladders) is ONE artwork, so exact-URL comparison let identical
+ * covers repeat side by side in a row.
+ */
+export const artworkKey = (url?: string): string => {
+  if (!url) return ''
+  return url
+    .toLowerCase()
+    .split(/[?#]/)[0]
+    .replace(/\d+x\d+/g, 'wxh')
+    .replace(/front-\d+/g, 'front')
+    .replace(/=s\d+.*$/, '')
+    .replace(/=w\d+-h\d+.*$/, '')
+}
+
+/**
+ * One cover per card in a row: a track whose artwork already appeared
+ * swaps to its own distinct album cover, else renders the neutral
+ * placeholder (artwork '') instead of repeating the neighbour's poster.
+ * Pass a shared `claimed` set to dedupe across rows on one screen.
+ */
+export function uniqueArtworkTracks(tracks: Track[], claimed = new Set<string>()): Track[] {
+  return tracks.map((t) => {
+    const key = artworkKey(t.artwork)
+    if (!key) return t
+    if (!claimed.has(key)) {
+      claimed.add(key)
+      return t
+    }
+    const albumKey = artworkKey(t.albumArtwork)
+    if (t.albumArtwork && albumKey && albumKey !== key && !claimed.has(albumKey)) {
+      claimed.add(albumKey)
+      return { ...t, artwork: t.albumArtwork }
+    }
+    return { ...t, artwork: '' }
+  })
+}
+
+/**
+ * Fill missing artwork from tracks already on the device (liked,
+ * playlists, history itself, stats) — no network, no request storm.
+ * Matches by id first, then same-song within the same normalised
+ * title bucket. Entries with no local match keep the placeholder.
+ */
+export function backfillArtwork(tracks: Track[], pools: Track[][]): Track[] {
+  const byId = new Map<string, string>()
+  const byTitle = new Map<string, Track[]>()
+  for (const pool of pools) {
+    for (const t of pool) {
+      const art = t.artwork || t.albumArtwork
+      if (!art) continue
+      if (t.id && !byId.has(t.id)) byId.set(t.id, art)
+      const key = songKey(t)
+      const list = byTitle.get(key) || []
+      list.push(t)
+      byTitle.set(key, list)
+    }
+  }
+  if (!byId.size && !byTitle.size) return tracks
+  return tracks.map((t) => {
+    if (t.artwork) return t
+    const direct = byId.get(t.id)
+    if (direct) return { ...t, artwork: direct }
+    const hit = (byTitle.get(songKey(t)) || []).find((c) => sameSong(c, t))
+    const art = hit?.artwork || hit?.albumArtwork
+    return art ? { ...t, artwork: art } : t
+  })
+}
+
+/**
+ * Freshness order for New Music rows: known recent releases first
+ * (newest year first), unknown-year tracks next (the catalog query
+ * already asked for new songs), known-old tracks last. Stable within
+ * each band so catalog relevance order is preserved.
+ */
+export function sortByFreshness(tracks: Track[], nowYear = new Date().getFullYear()): Track[] {
+  const band = (t: Track) =>
+    t.releaseYear == null ? 1 : t.releaseYear >= nowYear - 1 ? 0 : 2
+  return tracks
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) =>
+      band(a.t) - band(b.t) ||
+      (b.t.releaseYear ?? 0) - (a.t.releaseYear ?? 0) ||
+      a.i - b.i,
+    )
+    .map(({ t }) => t)
 }
