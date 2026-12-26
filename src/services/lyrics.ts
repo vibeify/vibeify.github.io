@@ -1,6 +1,6 @@
 import type { Track } from '../types'
-import { albumTitleOf, cleanTitle, leadArtist, normTitle } from '../utils/format'
-import { httpJson } from './api/http'
+import { albumTitleOf, cleanTitle, leadArtist, normTitle } from '../utils/format.ts'
+import { httpJson } from './api/http.ts'
 
 /**
  * Lyrics via LRCLIB (verified 2026-12-23, CORS `access-control-allow-origin: *`):
@@ -105,7 +105,27 @@ export function parseSynced(raw: string): LyricLine[] {
       lines.push({ time: Number(m[1]) * 60 + Number(m[2]) + frac, text })
     }
   }
-  return lines.sort((a, b) => a.time - b.time)
+  return dedupeLyricLines(lines.sort((a, b) => a.time - b.time))
+}
+
+/**
+ * Drop consecutive repeats of the same line at the same timestamp —
+ * LRCLIB records sometimes carry the first line twice (a plain copy
+ * plus the synced copy), which rendered as a duplicated opening line.
+ * A genuine repeat later in the song (different timestamp) is kept.
+ */
+export function dedupeLyricLines(lines: LyricLine[]): LyricLine[] {
+  const out: LyricLine[] = []
+  for (const line of lines) {
+    const prev = out[out.length - 1]
+    if (
+      prev &&
+      Math.abs(prev.time - line.time) < 0.01 &&
+      prev.text.trim().toLowerCase() === line.text.trim().toLowerCase()
+    ) continue
+    out.push(line)
+  }
+  return out
 }
 
 const toLyrics = (r: LrclibRecord | null | undefined): Lyrics | null => {
