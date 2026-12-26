@@ -102,6 +102,7 @@ interface ItunesResult {
   artworkUrl100?: string
   previewUrl?: string
   kind?: string
+  trackExplicitness?: string
 }
 
 async function itunesSearch(query: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
@@ -128,6 +129,9 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
         artwork: (r.artworkUrl100 || '').replace('100x100', '600x600'),
         source: 'itunes' as const,
         previewUrl: r.previewUrl,
+        explicit: r.trackExplicitness === 'explicit' ? true
+          : r.trackExplicitness === 'cleaned' || r.trackExplicitness === 'notExplicit' ? false
+          : undefined,
       }
     })
 }
@@ -136,6 +140,7 @@ interface DeezerTrack {
   title?: string
   duration?: number
   preview?: string
+  explicit_lyrics?: boolean
   artist?: { name?: string }
   album?: { cover_big?: string; cover_medium?: string }
 }
@@ -175,6 +180,7 @@ const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
         artwork: r.album?.cover_big || r.album?.cover_medium || '',
         source: 'deezer' as const,
         previewUrl: r.preview,
+        explicit: typeof r.explicit_lyrics === 'boolean' ? r.explicit_lyrics : undefined,
       }
     })
 
