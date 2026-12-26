@@ -5,7 +5,7 @@ import type { Track } from '../../types'
 import { shareApp, shareAppToChannel, shareTrackCard, shareTrackToChannel } from '../../utils/share'
 
 const chip =
-  'flex min-h-[44px] items-center gap-2 rounded-full border border-line bg-panel px-4 text-[13px] font-semibold text-cream transition hover:border-cobalt/60 hover:text-white active:scale-95'
+  'flex min-h-[44px] items-center gap-2 rounded-full border border-line bg-panel px-4 text-[13px] font-semibold text-cream transition hover:border-cobalt/60 hover:text-white'
 
 /** Social share row for a song — WhatsApp / Telegram / X + share-card image. */
 export function TrackShareRow({ track }: { track: Track }) {

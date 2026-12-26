@@ -331,7 +331,7 @@ export function AuthModal() {
                   onClick={google}
                   disabled={googleBusy || busy}
                   aria-label="Continue with Google" title="Continue with Google"
-                  className="btn-google flex min-h-[54px] w-full items-center justify-center gap-3 rounded-full bg-cream text-[15px] font-bold text-[#1f1f1f] shadow-[0_10px_30px_rgba(52,84,161,0.35)] transition hover:brightness-105 hover:shadow-[0_12px_36px_rgba(52,84,161,0.5)] active:scale-[0.985] disabled:opacity-60"
+                  className="btn-google flex min-h-[54px] w-full items-center justify-center gap-3 rounded-full bg-cream text-[15px] font-bold text-[#1f1f1f] transition hover:brightness-105 disabled:opacity-60"
                 >
                   {googleBusy ? (
                     <Loader2 size={20} className="animate-spin text-cobalt" />

@@ -338,7 +338,7 @@ export default function SearchPage() {
           {voiceSupported && (
             <button
               type="button"
-              className={`icon-btn h-11 w-11 flex-none ${listening ? 'animate-pulse text-cobalt-bright' : ''}`}
+              className={`icon-btn h-11 w-11 flex-none ${listening ? 'text-cobalt-bright' : ''}`}
               aria-label={listening ? 'Listening… tap to stop' : 'Voice search'}
               title={listening ? 'Listening…' : 'Voice search'}
               onClick={() => (listening ? recognitionRef.current?.stop() : startVoice())}
