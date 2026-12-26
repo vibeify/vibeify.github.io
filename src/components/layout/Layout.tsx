@@ -10,8 +10,8 @@ import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
 import { Logo } from '../common/Logo'
 import { AdBreakOverlay, DailyAdModal } from '../common/AdSlot'
-import { FullPlayer, PlayerBar, QueueDrawer } from '../player/Player'
-import { AboutModal, CreatePlaylistModal, PlaylistPicker, ShortcutsModal, Toasts } from '../modals/Modals'
+import { PlayerBar } from '../player/Player'
+import { Toasts } from '../modals/Toasts'
 import { preloadRoute } from '../../app/routes'
 import { isAdOverlayOpen } from '../../services/adGate'
 import { usePwa } from '../../services/pwa'
@@ -31,6 +31,27 @@ const AuthModal = lazy(() =>
 )
 const SettingsModal = lazy(() =>
   import('../modals/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+)
+// Full player + queue (framer-motion, lyrics) and the general modals
+// are split out of the entry chunk and mounted on first open, then
+// kept mounted so exit animations and player state survive.
+const FullPlayer = lazy(() =>
+  import('../player/FullPlayer').then((m) => ({ default: m.FullPlayer })),
+)
+const QueueDrawer = lazy(() =>
+  import('../player/FullPlayer').then((m) => ({ default: m.QueueDrawer })),
+)
+const PlaylistPicker = lazy(() =>
+  import('../modals/Modals').then((m) => ({ default: m.PlaylistPicker })),
+)
+const CreatePlaylistModal = lazy(() =>
+  import('../modals/Modals').then((m) => ({ default: m.CreatePlaylistModal })),
+)
+const ShortcutsModal = lazy(() =>
+  import('../modals/Modals').then((m) => ({ default: m.ShortcutsModal })),
+)
+const AboutModal = lazy(() =>
+  import('../modals/Modals').then((m) => ({ default: m.AboutModal })),
 )
 
 const NAV = [
@@ -215,10 +236,23 @@ export function Layout() {
   const settingsOpen = useUi((s) => s.settingsOpen)
   const [authEverOpened, setAuthEverOpened] = useState(false)
   const [settingsEverOpened, setSettingsEverOpened] = useState(false)
+  const playerExpanded = usePlayer((s) => s.expanded)
+  const queueOpen = usePlayer((s) => s.queueOpen)
+  const playlistPickerOpen = useUi((s) => !!s.playlistPickerTrack)
+  const createPlaylistOpen = useUi((s) => s.createPlaylistOpen)
+  const shortcutsOpen = useUi((s) => s.shortcutsOpen)
+  const aboutOpen = useUi((s) => s.aboutOpen)
+  const [playerEverOpened, setPlayerEverOpened] = useState(false)
+  const [modalsEverOpened, setModalsEverOpened] = useState(false)
   // Latch during render (React's adjust-state pattern): first open mounts
   // the lazy chunk; it stays mounted after for exit animations.
   if (authOpen && !authEverOpened) setAuthEverOpened(true)
   if (settingsOpen && !settingsEverOpened) setSettingsEverOpened(true)
+  if ((playerExpanded || queueOpen) && !playerEverOpened) setPlayerEverOpened(true)
+  if (
+    (playlistPickerOpen || createPlaylistOpen || shortcutsOpen || aboutOpen) &&
+    !modalsEverOpened
+  ) setModalsEverOpened(true)
   const installEvent = usePwa((s) => s.installEvent)
   const promptInstall = usePwa((s) => s.promptInstall)
   const installDismissed = usePwa((s) => s.installDismissed)
@@ -519,7 +553,7 @@ export function Layout() {
                   {displayUser?.photoURL ? (
                     <img
                       src={displayUser.photoURL}
-                      alt=""
+                      alt="" width={36} height={36} loading="lazy"
                       referrerPolicy="no-referrer" decoding="async"
                       className="h-9 w-9 flex-none rounded-full object-cover ring-2 ring-cobalt/60"
                     />
@@ -636,7 +670,7 @@ export function Layout() {
               {displayUser?.photoURL ? (
                 <img
                   src={displayUser.photoURL}
-                  alt=""
+                  alt="" width={32} height={32} loading="lazy"
                   referrerPolicy="no-referrer" decoding="async"
                   className="h-8 w-8 rounded-full object-cover ring-2 ring-cobalt/60"
                 />
@@ -776,18 +810,34 @@ export function Layout() {
         </div>
       )}
       <PlayerBar />
-      <FullPlayer />
-      <QueueDrawer />
-      <PlaylistPicker />
-      <CreatePlaylistModal />
+      <Suspense fallback={null}>
+        {playerEverOpened && (
+          <>
+            <FullPlayer />
+            <QueueDrawer />
+          </>
+        )}
+        {modalsEverOpened && (
+          <>
+            <PlaylistPicker />
+            <CreatePlaylistModal />
+          </>
+        )}
+      </Suspense>
       <DailyAdModal />
       <AdBreakOverlay />
       <Suspense fallback={null}>
         {authEverOpened && <AuthModal />}
         {settingsEverOpened && <SettingsModal />}
       </Suspense>
-      <ShortcutsModal />
-      <AboutModal />
+      <Suspense fallback={null}>
+        {modalsEverOpened && (
+          <>
+            <ShortcutsModal />
+            <AboutModal />
+          </>
+        )}
+      </Suspense>
       <Toasts />
     </div>
   )
