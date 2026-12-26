@@ -17,7 +17,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useRecommendation } from '../store/recommendation'
 import type { Track } from '../types'
-import { cleanTitle, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, withoutSongs } from '../utils/format'
+import { artworkKey, cleanTitle, countLabel, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, sortByFreshness, splitArtists, withoutSongs } from '../utils/format'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
 function Reveal({ children }: { children: ReactNode }) {
@@ -273,7 +273,7 @@ const MixCard = memo(function MixCard({ mix, covers }: { mix: RecoMix; covers: s
       </span>
       <span className="block p-3.5">
         <span className="line-clamp-2 block min-h-[34px] text-[12.5px] leading-snug text-fog">{mix.subtitle}</span>
-        <span className="mt-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cobalt-bright">{tracks.length} songs · Updated for you</span>
+        <span className="mt-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cobalt-bright">{countLabel(tracks.length, 'song')} · Updated for you</span>
       </span>
     </button>
   )
@@ -428,7 +428,7 @@ export default function Home() {
     const fromHistory = deriveArtists([...recent, ...liked])
     const seen = new Set<string>()
     const out = []
-    for (const name of followedArtists) {
+    for (const name of followedArtists.flatMap((n) => splitArtists(n))) {
       const key = name.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
@@ -496,16 +496,16 @@ export default function Home() {
     const claimedArtwork = new Set<string>()
     // Hero poster + tilted collage are on screen above every row, so
     // their artwork is claimed first — no card below repeats it.
-    if (hero?.artwork) claimedArtwork.add(hero.artwork)
-    for (const art of collage) claimedArtwork.add(art)
+    if (hero?.artwork) claimedArtwork.add(artworkKey(hero.artwork))
+    for (const art of collage) claimedArtwork.add(artworkKey(art))
     const resolveArtwork = (track: Track): Track | null => {
-      if (!track.artwork || !claimedArtwork.has(track.artwork)) {
-        if (track.artwork) claimedArtwork.add(track.artwork)
+      if (!track.artwork || !claimedArtwork.has(artworkKey(track.artwork))) {
+        if (track.artwork) claimedArtwork.add(artworkKey(track.artwork))
         return track
       }
       const album = track.albumArtwork
-      if (album && album !== track.artwork && !claimedArtwork.has(album)) {
-        claimedArtwork.add(album)
+      if (album && artworkKey(album) !== artworkKey(track.artwork) && !claimedArtwork.has(artworkKey(album))) {
+        claimedArtwork.add(artworkKey(album))
         return { ...track, artwork: album }
       }
       return null
@@ -546,7 +546,7 @@ export default function Home() {
     // Trimmed tiles are not shown: release their artwork claims so the
     // songs can still appear (with their poster) in a row below.
     for (const pick of quickAll.slice(quick.length)) {
-      if (pick.track.artwork) claimedArtwork.delete(pick.track.artwork)
+      if (pick.track.artwork) claimedArtwork.delete(artworkKey(pick.track.artwork))
     }
     claimed.push(...quick.map((pick) => pick.track))
     // Your Mixes sits above Picked for You: its collage covers claim
@@ -558,8 +558,8 @@ export default function Home() {
         const covers: string[] = []
         for (const r of mix.tracks) {
           const art = r.track.artwork
-          if (!art || claimedArtwork.has(art)) continue
-          claimedArtwork.add(art)
+          if (!art || claimedArtwork.has(artworkKey(art))) continue
+          claimedArtwork.add(artworkKey(art))
           covers.push(art)
           if (covers.length >= 4) break
         }
@@ -587,15 +587,15 @@ export default function Home() {
       const covers = [...new Set(
         [a.artwork, ...a.tracks.flatMap((t) => [t.albumArtwork, t.artwork])].filter(Boolean) as string[],
       )]
-      const cover = covers.find((c) => !claimedArtwork.has(c))
+      const cover = covers.find((c) => !claimedArtwork.has(artworkKey(c)))
       if (covers.length && !cover) return []
-      if (cover) claimedArtwork.add(cover)
+      if (cover) claimedArtwork.add(artworkKey(cover))
       claimed.push({ id: `jump-album:${a.key}`, title: a.title, artist: a.artist, duration: 0, artwork: cover || '' })
       return [{ ...a, artwork: cover || '' }]
     })
     const jumpArtistsRow = jumpArtists
     const trendingRow = take(trendingTracks)
-    const newRow = take(preferFullLength(newReleases.tracks))
+    const newRow = take(sortByFreshness(preferFullLength(newReleases.tracks)))
     // Album covers join the same artwork claim as song cards: an album
     // whose poster already appears above (e.g. a generic compilation
     // cover shared with a New Releases card) swaps to another of its
@@ -607,9 +607,9 @@ export default function Home() {
         const covers = [...new Set(
           a.tracks.flatMap((t) => [t.albumArtwork, t.artwork]).filter(Boolean) as string[],
         )]
-        const cover = covers.find((c) => !claimedArtwork.has(c))
+        const cover = covers.find((c) => !claimedArtwork.has(artworkKey(c)))
         if (!cover) return []
-        claimedArtwork.add(cover)
+        claimedArtwork.add(artworkKey(cover))
         return [{ ...a, artwork: cover }]
       })
       .slice(0, 12)
@@ -630,12 +630,17 @@ export default function Home() {
     // Pool is wide (every fetched row + history) so all 8 tiles can
     // get their own image; a tile with no unique artwork left falls
     // back to its distinct gradient tone instead of repeating one.
-    const moodArt = [...new Set(
-      [...punjabi.tracks, ...romantic.tracks, ...newReleases.tracks, ...daily,
+    const moodKeys = new Set<string>()
+    const moodArt = [...punjabi.tracks, ...romantic.tracks, ...newReleases.tracks, ...daily,
        ...trendingTracks, ...english.tracks, ...recent, ...liked]
         .map((t) => t.artwork)
-        .filter((art) => art && !claimedArtwork.has(art)),
-    )].slice(0, MOODS.length)
+        .filter((art) => {
+          const key = artworkKey(art)
+          if (!art || !key || claimedArtwork.has(key) || moodKeys.has(key)) return false
+          moodKeys.add(key)
+          return true
+        })
+        .slice(0, MOODS.length)
     return {
       quick, picked, heavy, because, moreLike, gems, continueRow, trendingRow,
       newRow, albums, punjabiRow, romanticRow, englishRow, likedRow,

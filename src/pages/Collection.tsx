@@ -8,6 +8,7 @@ import { relatedQueries, useInfiniteReveal, useMoreTracks } from '../hooks/useIn
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS } from '../services/api/saavn'
 import { usePlayer } from '../store/player'
+import { sortByFreshness, uniqueArtworkTracks } from '../utils/format'
 
 export default function Collection() {
   const { slug = 'trending' } = useParams()
@@ -26,7 +27,13 @@ export default function Collection() {
     resetKey: slug,
     enabled: !loading && !error && baseTracks.length > 0,
   })
-  const tracks = more.tracks
+  const tracks = useMemo(
+    () =>
+      slug === 'new-releases'
+        ? uniqueArtworkTracks(sortByFreshness(more.tracks))
+        : more.tracks,
+    [more.tracks, slug],
+  )
   const reveal = useInfiniteReveal({
     total: tracks.length,
     pageSize: 18,

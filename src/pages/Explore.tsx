@@ -6,7 +6,7 @@ import { CardSkeletons, EmptyState, ErrorState, InfiniteSentinel, PageShell, Row
 import { useInfiniteReveal, useMoreTracks } from '../hooks/useInfiniteScroll'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS } from '../services/api/saavn'
-import { dedupe, deriveAlbums, deriveArtists, preferFullLength, withoutSongs } from '../utils/format'
+import { artworkKey, dedupe, deriveAlbums, deriveArtists, preferFullLength, sortByFreshness, uniqueArtworkTracks, withoutSongs } from '../utils/format'
 
 const GENRES = [
   'romantic', 'sad', 'party', 'workout', 'chill', 'indie',
@@ -26,14 +26,22 @@ export default function Explore() {
   // and previously reran (with fresh array identities defeating every
   // card memo) on each render, including every feed reveal.
   const trendingTracks = useMemo(
-    () => dedupe(preferFullLength(trendingRaw.tracks)).slice(0, 14),
+    () => uniqueArtworkTracks(dedupe(preferFullLength(trendingRaw.tracks))).slice(0, 14),
     [trendingRaw.tracks],
   )
   const trending = { ...trendingRaw, tracks: trendingTracks }
   // Cross-row dedupe: New Music never repeats a Trending song, and
   // Keep Exploring never repeats either row above it.
   const freshTracks = useMemo(
-    () => withoutSongs(preferFullLength(freshRaw.tracks), trendingTracks).slice(0, 14),
+    () => {
+      // Freshness first (known recent releases lead, known-old trail),
+      // then one cover per card across Trending + New Music.
+      const claimed = new Set(trendingTracks.map((t) => artworkKey(t.artwork)).filter(Boolean))
+      return uniqueArtworkTracks(
+        sortByFreshness(withoutSongs(preferFullLength(freshRaw.tracks), trendingTracks)),
+        claimed,
+      ).slice(0, 14)
+    },
     [freshRaw.tracks, trendingTracks],
   )
   const fresh = { ...freshRaw, tracks: freshTracks }
@@ -46,16 +54,16 @@ export default function Explore() {
   // above (swap to another of the album's covers, else skip the album).
   const albums = useMemo(() => {
     const shownArtwork = new Set(
-      [...trendingTracks, ...freshTracks].map((t) => t.artwork).filter(Boolean),
+      [...trendingTracks, ...freshTracks].map((t) => artworkKey(t.artwork)).filter(Boolean),
     )
     return deriveAlbums([...freshTracks, ...trendingTracks])
       .flatMap((a) => {
         const covers = [...new Set(
           [a.artwork, ...a.tracks.flatMap((t) => [t.albumArtwork, t.artwork])].filter(Boolean) as string[],
         )]
-        const cover = covers.find((c) => !shownArtwork.has(c))
+        const cover = covers.find((c) => !shownArtwork.has(artworkKey(c)))
         if (covers.length && !cover) return []
-        if (cover) shownArtwork.add(cover)
+        if (cover) shownArtwork.add(artworkKey(cover))
         return [{ ...a, artwork: cover || '' }]
       })
       .slice(0, 12)
@@ -176,7 +184,7 @@ export default function Explore() {
       {feed.tracks.length > 0 && (
         <Section eyebrow="More for you" title="Keep Exploring">
           <div className="grid grid-cols-2 gap-4 px-5 sm:flex sm:flex-wrap md:px-8 [&>*]:w-full sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
-            {feed.tracks.slice(0, feedReveal.visibleCount).map((t) => (
+            {uniqueArtworkTracks(feed.tracks.slice(0, feedReveal.visibleCount)).map((t) => (
               <TrackCard key={t.id} track={t} queue={feed.tracks} />
             ))}
           </div>

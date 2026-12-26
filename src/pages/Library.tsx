@@ -20,7 +20,7 @@ import {
 import { useAuth } from '../store/auth'
 import { isAdminUser } from '../services/admin'
 import { useSiteConfig } from '../store/siteConfig'
-import { cleanTitle, creditLine, dedupe, displayArtist, sameSong } from '../utils/format'
+import { backfillArtwork, cleanTitle, countLabel, creditLine, dedupe, displayArtist, sameSong, splitArtists } from '../utils/format'
 import type { Track } from '../types'
 
 // Wrapped (framer-motion) loads only when first opened.
@@ -36,6 +36,9 @@ const StatsSection = memo(function StatsSection() {
   const byTrack = useStats((s) => s.byTrack)
   const byArtist = useStats((s) => s.byArtist)
   const byDay = useStats((s) => s.byDay)
+  const recentCount = useLibrary((s) => s.recent.length)
+  const recentPool = useLibrary((s) => s.recent)
+  const likedPool = useLibrary((s) => s.liked)
   const tracks = useMemo(() => {
     // Stats are keyed by track id, so the same song from two sources
     // (catalog id vs stream id) listed twice in Top Songs. Merge
@@ -46,8 +49,13 @@ const StatsSection = memo(function StatsSection() {
       if (hit) { hit.plays += t.plays; hit.seconds += t.seconds; if (!hit.artwork) hit.artwork = t.artwork }
       else merged.push({ ...t })
     }
-    return merged.sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5)
-  }, [byTrack])
+    const top = merged.sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5)
+    // Backfill missing covers from on-device history/liked (no network).
+    return backfillArtwork(
+      top.map((t) => ({ ...t, duration: 0 })),
+      [recentPool, likedPool],
+    ).map((t, i) => ({ ...top[i], artwork: t.artwork }))
+  }, [byTrack, recentPool, likedPool])
   const artists = useMemo(
     () => Object.values(byArtist).sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5),
     [byArtist],
@@ -56,7 +64,15 @@ const StatsSection = memo(function StatsSection() {
     () => weeklyPlays({ byDay } as Parameters<typeof weeklyPlays>[0]),
     [byDay],
   )
-  if (!totalPlays) {
+  // Totals are all-time on this device. History can predate stats
+  // tracking (or survive a stats reset), so plays never read lower
+  // than the per-track sum or the history entries actually shown.
+  const trackPlays = useMemo(
+    () => Object.values(byTrack).reduce((sum, t) => sum + t.plays, 0),
+    [byTrack],
+  )
+  const effectivePlays = Math.max(totalPlays, trackPlays, recentCount)
+  if (!effectivePlays) {
     return (
       <Section eyebrow="Your Sound" title="Listening Stats">
         <EmptyState title="No stats yet" hint="Play some songs — your top artists and tracks will appear here." />
@@ -67,13 +83,13 @@ const StatsSection = memo(function StatsSection() {
   const maxTrackPlays = Math.max(1, ...tracks.map((t) => t.plays))
   const maxWeek = Math.max(1, ...week.map((d) => d.plays))
   return (
-    <Section eyebrow="Your Sound" title="Listening Stats">
+    <Section eyebrow="Your Sound" title="Listening Stats" subtitle="All time on this device · chart shows this week">
       <div className="grid gap-4 px-5 md:px-8 lg:grid-cols-3">
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-1">
           <div className="rounded-3xl border player-dark border-line bg-[linear-gradient(150deg,#26355c,#20211f_70%)] p-4 sm:p-5">
             <BarChart3 size={20} className="text-cobalt-bright" />
             <p className="mt-3 font-display text-[30px] font-semibold leading-none sm:text-[36px] text-cream">
-              {totalPlays}
+              {effectivePlays}
             </p>
             <p className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-fog">
               Songs played
@@ -82,7 +98,7 @@ const StatsSection = memo(function StatsSection() {
           <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
             <Clock3 size={20} className="text-cobalt-bright" />
             <p className="mt-3 font-display text-[30px] font-semibold leading-none sm:text-[36px] text-cream">
-              {fmtListening(totalSeconds)}
+              {totalSeconds > 0 ? fmtListening(totalSeconds) : '—'}
             </p>
             <p className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-fog">
               Listening time
@@ -316,9 +332,23 @@ export default function Library() {
   // Old storage can hold the same song liked via two catalog copies.
   const liked = useMemo(() => dedupe(likedRaw), [likedRaw])
   const savedAlbums = useLibrary((s) => s.savedAlbums)
-  const followedArtists = useLibrary((s) => s.followedArtists)
+  const followedRaw = useLibrary((s) => s.followedArtists)
+  // Older follows may store a composite credit; show solo artists.
+  const followedArtists = useMemo(
+    () => [...new Map(followedRaw.flatMap((n) => splitArtists(n)).map((n) => [n.toLowerCase(), n])).values()],
+    [followedRaw],
+  )
   const recentRaw = useLibrary((s) => s.recent)
-  const recent = useMemo(() => dedupe(recentRaw), [recentRaw])
+  const recent = useMemo(
+    () =>
+      backfillArtwork(dedupe(recentRaw), [
+        likedRaw,
+        recentRaw,
+        playlists.flatMap((pl) => pl.tracks),
+        savedAlbums.flatMap((a) => a.tracks),
+      ]),
+    [recentRaw, likedRaw, playlists, savedAlbums],
+  )
   const createPlaylistWithTracks = useLibrary((s) => s.createPlaylistWithTracks)
   const removeRecent = useLibrary((s) => s.removeRecent)
   const clearRecent = useLibrary((s) => s.clearRecent)
@@ -445,7 +475,7 @@ export default function Library() {
           {playlists.length > 24 && !playlistsExpanded && (
             <div className="px-5 pt-4 md:px-8">
               <button className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream" onClick={() => setPlaylistsExpanded(true)}>
-                Show all {playlists.length} playlists
+                Show all {countLabel(playlists.length, 'playlist')}
               </button>
             </div>
           )}
@@ -504,7 +534,7 @@ export default function Library() {
           {savedAlbums.length > 24 && !albumsExpanded && (
             <div className="px-5 pt-3 md:px-8">
               <button className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream" onClick={() => setAlbumsExpanded(true)}>
-                Show all {savedAlbums.length} albums
+                Show all {countLabel(savedAlbums.length, 'album')}
               </button>
             </div>
           )}
@@ -526,7 +556,7 @@ export default function Library() {
             ))}
             {followedArtists.length > 24 && !artistsExpanded && (
               <button className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream" onClick={() => setArtistsExpanded(true)}>
-                Show all {followedArtists.length} artists
+                Show all {countLabel(followedArtists.length, 'artist')}
               </button>
             )}
           </div>

@@ -1,5 +1,5 @@
 import {
-  ArrowRight, BarChart3, Compass, Download, Gauge, Keyboard, ListMusic, Mic, Mic2, Palette, Settings2, Sparkles, Waves,
+  ArrowRight, AudioLines, BarChart3, Compass, Download, Gauge, Keyboard, ListMusic, Mic, Palette, Settings2, Sparkles, Waves,
 } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -19,12 +19,35 @@ export default function Features() {
   useEffect(() => {
     const section = params.get('section')
     if (!section) return
-    const t = setTimeout(() => {
-      document
-        .getElementById(`feature-${section}`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }, 120)
-    return () => clearTimeout(t)
+    // Scroll the app's own scroll container (not the window) and
+    // highlight the card. Retried because page-enter animation /
+    // scroll restoration on navigation can undo a single early
+    // scrollIntoView, which left ?section=party at the page top.
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const go = () => {
+      const el = document.getElementById(`feature-${section}`)
+      const main = document.getElementById('main-scroll')
+      if (!el) return
+      el.classList.add('feature-highlight')
+      if (main) {
+        const top =
+          main.scrollTop +
+          (el.getBoundingClientRect().top - main.getBoundingClientRect().top) -
+          Math.max(16, (main.clientHeight - el.clientHeight) / 2)
+        main.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+      } else {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+    }
+    timers.push(setTimeout(go, 120), setTimeout(go, 550))
+    timers.push(
+      setTimeout(() => {
+        document
+          .getElementById(`feature-${section}`)
+          ?.classList.remove('feature-highlight')
+      }, 2800),
+    )
+    return () => timers.forEach(clearTimeout)
   }, [params])
 
   const more = [
@@ -57,7 +80,7 @@ export default function Features() {
       to: '/vibe',
     },
     {
-      icon: Mic2,
+      icon: AudioLines,
       title: 'Synced Lyrics',
       text: 'Apple Music style synced lyrics with smooth word-by-word Light Sweep animation.',
       action: 'Find a song',

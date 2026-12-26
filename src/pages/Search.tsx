@@ -12,7 +12,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import type { Track } from '../types'
-import { cleanTitle, dedupe, deriveAlbums, deriveArtists, editDist1, rankTracks, searchFallbackQueries } from '../utils/format'
+import { cleanTitle, countLabel, dedupe, deriveAlbums, deriveArtists, editDist1, rankTracks, searchFallbackQueries, splitArtists } from '../utils/format'
 
 type Tab = 'songs' | 'albums' | 'artists' | 'playlists'
 type SortMode = 'relevance' | 'title' | 'shortest' | 'longest'
@@ -195,7 +195,7 @@ export default function SearchPage() {
     if (!query || settledQuery !== `${query}:${nonce}`) return []
     const counts = new Map<string, number>()
     for (const t of tracks) {
-      for (const part of t.artist.split(',').map((p) => p.trim()).filter(Boolean)) {
+      for (const part of splitArtists(t.artist)) {
         if (part.toLowerCase() === query.toLowerCase()) continue
         counts.set(part, (counts.get(part) || 0) + 1)
       }
@@ -674,7 +674,7 @@ export default function SearchPage() {
                         {topArtist.name}
                       </Link>
                       <p className="mt-2 truncate text-[13px] text-silver">
-                        Artist · {topArtist.tracks.length} songs
+                        Artist · {countLabel(topArtist.tracks.length, 'song')} in these results
                         {topArtist.tracks[0] && ` · ${cleanTitle(topArtist.tracks[0].title)}`}
                       </p>
                       <div className="mt-4 flex flex-wrap gap-2.5">

@@ -22,19 +22,19 @@ export default function NotFound() {
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Link
               to="/"
-              className="btn-cobalt flex min-h-[52px] items-center justify-center gap-2 rounded-full px-7 text-sm font-bold"
+              className="btn-cobalt flex min-h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded-full px-7 text-sm font-bold"
             >
               <Home size={17} /> Back home
             </Link>
             <Link
               to="/explore"
-              className="btn-glass flex min-h-[52px] items-center justify-center gap-2 rounded-full px-7 text-sm font-bold text-cream"
+              className="btn-glass flex min-h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded-full px-7 text-sm font-bold text-cream"
             >
               <Compass size={17} /> Explore music
             </Link>
             <Link
               to="/search"
-              className="btn-glass flex min-h-[52px] items-center justify-center gap-2 rounded-full px-7 text-sm font-bold text-cream"
+              className="btn-glass flex min-h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded-full px-7 text-sm font-bold text-cream"
             >
               <Search size={17} /> Search songs
             </Link>

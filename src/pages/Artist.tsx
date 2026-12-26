@@ -12,7 +12,7 @@ import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import { friendlyApiError, isAbortError, searchArtist } from '../services/api/saavn'
 import type { Track } from '../types'
-import { dedupe, deriveAlbums, hiResArtwork } from '../utils/format'
+import { countLabel, dedupe, deriveAlbums, hiResArtwork } from '../utils/format'
 
 export default function ArtistPage() {
   const { name = '' } = useParams()
@@ -135,7 +135,7 @@ export default function ArtistPage() {
               </h1>
               {!loading && !error && tracks.length > 0 && (
                 <p className="mt-2 text-[13px] font-medium text-silver">
-                  {tracks.length} popular {tracks.length === 1 ? 'track' : 'tracks'}
+                  {countLabel(tracks.length, 'popular track')} in the catalog
                   {albums.length > 0 && ` · ${albums.length} ${albums.length === 1 ? 'album' : 'albums'}`}
                 </p>
               )}
@@ -206,7 +206,7 @@ export default function ArtistPage() {
                   {loadingMore ? 'Loading more songs…' : 'Load more songs'}
                 </button>
               ) : (
-                <p className="text-[13px] text-silver">{tracks.length} songs</p>
+                <p className="text-[13px] text-silver">{countLabel(tracks.length, 'song')} in the catalog</p>
               )}
             </div>
           )}
@@ -226,7 +226,7 @@ export default function ArtistPage() {
                 className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream"
                 onClick={() => setAlbumsExpanded(true)}
               >
-                Show all {albums.length} albums
+                Show all {countLabel(albums.length, 'album')}
               </button>
             </div>
           )}
