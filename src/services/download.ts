@@ -29,32 +29,57 @@ export async function downloadTrack(track: Track) {
   }
   downloading = true
   try {
-    toast('Downloading…')
-    // The stream URL is never put in the DOM, never opened in a tab
-    // and never shown to the listener: the file is fetched as a blob
-    // and saved from a temporary object URL on this site only, so the
-    // direct link cannot be copied or misused. One retry with a fresh
-    // stream URL covers an expired CDN link.
+    toast('Downloading… 0%', { duration: 60000 })
+    // Stream URL never in DOM/tab/shown: blob fetch -> object URL save.
+    // Strengthened: fresh stream each attempt, quality fallback
+    // 320 -> 160 -> 96, chunked read with progress, Range resume of
+    // partial bytes when CDN allows (206), restart on 200.
     let blob: Blob | null = null
-    for (let attempt = 0; attempt < 2 && !blob; attempt++) {
-      try {
-        // Explicit 320kbps: admin download always gets the best file,
-        // whatever the streaming quality setting is.
-        const url = await getStreamUrl(track.id, attempt > 0, 320)
-        const ctrl = new AbortController()
-        const timer = setTimeout(() => ctrl.abort(), 90_000)
+    let lastPct = -1
+    const progress = (done: number, total: number) => {
+      if (!total) return
+      const pct = Math.min(99, Math.floor((done / total) * 100))
+      if (pct >= lastPct + 10 || pct === 99) {
+        lastPct = pct
+        toast(`Downloading… ${pct}%`, { duration: 60000 })
+      }
+    }
+    outer: for (const kbps of [320, 160, 96]) {
+      let parts: Uint8Array[] = []
+      let received = 0
+      for (let attempt = 0; attempt < 3 && !blob; attempt++) {
         try {
-          const res = await fetch(url, { referrerPolicy: 'no-referrer', signal: ctrl.signal })
-          if (!res.ok) throw new Error('download failed')
-          // An HTML error page must never be saved as .m4a.
-          const type = res.headers.get('content-type') || ''
-          if (/text\/html/i.test(type)) throw new Error('not audio')
-          blob = await res.blob()
-        } finally {
-          clearTimeout(timer)
+          const url = await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps)
+          const ctrl = new AbortController()
+          const timer = setTimeout(() => ctrl.abort(), 120_000)
+          try {
+            const headers: Record<string, string> = {}
+            if (received > 0) headers.Range = `bytes=${received}-`
+            const res = await fetch(url, { referrerPolicy: 'no-referrer', signal: ctrl.signal, headers })
+            if (!res.ok && res.status !== 206) throw new Error('download failed')
+            const type = res.headers.get('content-type') || ''
+            if (/text\/html/i.test(type)) throw new Error('not audio')
+            if (received > 0 && res.status !== 206) { parts = []; received = 0 }
+            const total = received + Number(res.headers.get('content-length') || 0)
+            if (res.body) {
+              const reader = res.body.getReader()
+              for (;;) {
+                const { done, value } = await reader.read()
+                if (done) break
+                if (value) { parts.push(value); received += value.length; progress(received, total) }
+              }
+            } else {
+              const buf = new Uint8Array(await res.arrayBuffer())
+              parts = [buf]; received = buf.length
+            }
+            if (!received) throw new Error('empty')
+            if (total && received < total) throw new Error('incomplete')
+            blob = new Blob(parts as BlobPart[], { type: type || 'audio/mp4' })
+            break outer
+          } finally { clearTimeout(timer) }
+        } catch {
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 600 * (attempt + 1)))
         }
-      } catch {
-        blob = null
       }
     }
     if (!blob) throw new Error('download failed')
