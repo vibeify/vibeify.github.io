@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { AlertCircle, ChevronRight, Music2, RotateCcw } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 export function Section({
@@ -203,3 +203,39 @@ export function PageShell({ children }: { children: ReactNode }) {
   )
 }
 
+
+/**
+ * Mount children only when the placeholder nears the viewport.
+ * Home has ~18 sections / 200+ cards; mounting all of them on first
+ * load (React tree + artwork <img> + store subscriptions for rows
+ * thousands of px below the fold) was the main scroll/button lag on
+ * phones, even with content-visibility skipping paint. Placeholder
+ * keeps the section's approximate height so scroll position and the
+ * scrollbar stay stable; once mounted it never unmounts.
+ */
+export function Deferred({
+  children, minHeight = 340,
+}: {
+  children: ReactNode
+  minHeight?: number
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [show, setShow] = useState(
+    () => typeof IntersectionObserver === 'undefined',
+  )
+  useEffect(() => {
+    if (show || !ref.current) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect() }
+      },
+      // Start mounting ~1.5 screens ahead so fast scrolling never
+      // catches an empty placeholder, without mounting the whole page.
+      { rootMargin: '900px 0px' },
+    )
+    io.observe(ref.current)
+    return () => io.disconnect()
+  }, [show])
+  if (show) return <>{children}</>
+  return <div ref={ref} aria-hidden="true" style={{ minHeight }} />
+}

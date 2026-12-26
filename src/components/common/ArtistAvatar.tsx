@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useArtistImage } from '../../hooks/useArtistImage'
 import { useSettings } from '../../store/settings'
 import { artworkSrcSet, hiResArtwork } from '../../utils/format'
@@ -41,7 +41,18 @@ export const ArtistAvatar = memo(function ArtistAvatar({
   eager = false,
   sizes,
 }: ArtistAvatarProps) {
-  const image = useArtistImage(name)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(eager || typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (near || !rootRef.current) return
+    const io = new IntersectionObserver(
+      (entries) => { if (entries.some((e) => e.isIntersecting)) { setNear(true); io.disconnect() } },
+      { rootMargin: '400px' },
+    )
+    io.observe(rootRef.current)
+    return () => io.disconnect()
+  }, [near])
+  const image = useArtistImage(name, near)
   const dataSaver = useSettings((s) => s.dataSaver)
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
@@ -90,6 +101,7 @@ export const ArtistAvatar = memo(function ArtistAvatar({
 
   return (
     <div
+      ref={rootRef}
       aria-hidden="true"
       className={`relative flex-none overflow-hidden rounded-full bg-[linear-gradient(145deg,#3454a1,#20211f_72%)] [container-type:inline-size] ${className}`}
     >
