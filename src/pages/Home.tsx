@@ -21,7 +21,10 @@ import type { Track } from '../types'
 import { cleanTitle, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, withoutSongs } from '../utils/format'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
+const IS_MOBILE = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px)').matches
 function Reveal({ children }: { children: ReactNode }) {
+  // Phones: no framer whileInView observers on ~18 sections (scroll jank).
+  if (IS_MOBILE) return <div>{children}</div>
   return (
     <motion.div
       initial={{ opacity: 0, y: 18 }}
@@ -366,9 +369,9 @@ const heroItem = {
 
 export default function Home() {
   const trending = useTracks(COLLECTIONS.trending.query, 18)
-  const newReleases = useTracks(COLLECTIONS['new-releases'].query)
-  const punjabi = useTracks(COLLECTIONS.punjabi.query)
-  const romantic = useTracks(COLLECTIONS.romantic.query)
+  const newReleases = useTracks(COLLECTIONS['new-releases'].query, 14, 900)
+  const punjabi = useTracks(COLLECTIONS.punjabi.query, 14, 1800)
+  const romantic = useTracks(COLLECTIONS.romantic.query, 14, 2600)
   const [englishNonce, setEnglishNonce] = useState(0)
   const [englishState, setEnglishState] = useState<{ nonce: number; tracks: Track[]; error: boolean }>({
     nonce: -1,
@@ -377,15 +380,16 @@ export default function Home() {
   })
   useEffect(() => {
     let alive = true
-    englishHits()
+    const timer = setTimeout(() => { if (alive) englishHits()
       .then((t) => {
         if (alive) setEnglishState({ nonce: englishNonce, tracks: preferFullLength(t, 8), error: false })
       })
       .catch(() => {
         if (alive) setEnglishState({ nonce: englishNonce, tracks: [], error: true })
-      })
+      }) }, 3400)
     return () => {
       alive = false
+      clearTimeout(timer)
     }
   }, [englishNonce])
   const englishRetry = useCallback(() => setEnglishNonce((n) => n + 1), [])

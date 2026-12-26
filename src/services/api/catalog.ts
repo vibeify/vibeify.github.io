@@ -18,6 +18,20 @@ import { httpJson } from './http'
  * 30s preview URL is kept only as a last-resort fallback.
  */
 
+// Global gate: Home+reco used to fire ~100 catalog requests at once,
+// freezing phones (JSONP script parse + JSON + dedupe on main thread).
+// Max 3 source requests in flight; rest queue. Search results cached
+// + inflight-shared so Home rows and reco pools reuse one fetch.
+let activeReq = 0
+const reqQueue: (() => void)[] = []
+async function gated<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeReq >= 3) await new Promise<void>((r) => reqQueue.push(r))
+  activeReq++
+  try { return await fn() } finally { activeReq--; reqQueue.shift()?.() }
+}
+const catalogCache = new Map<string, { at: number; data: Track[] }>()
+const catalogInflight = new Map<string, Promise<Track[]>>()
+
 const b64url = (s: string): string => {
   const bytes = new TextEncoder().encode(s)
   let bin = ''
@@ -195,19 +209,31 @@ export async function searchCatalog(
 ): Promise<Track[]> {
   const q = query.trim().slice(0, 120)
   if (!q) return []
+  const cacheKey = `${q.toLowerCase()}|${page}`
+  const hit = catalogCache.get(cacheKey)
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
+  const flying = catalogInflight.get(cacheKey)
+  if (flying && !signal) return flying
+  const run = (async (): Promise<Track[]> => {
   const [it, dz, au] = await Promise.allSettled([
-    page === 0 ? itunesSearch(q, 50, signal) : Promise.resolve([] as Track[]),
-    deezerSearch(q, 50, page * 50),
-    page === 0 ? audiusSearch(q) : Promise.resolve([] as Track[]),
+    page === 0 ? gated(() => itunesSearch(q, 30, signal)) : Promise.resolve([] as Track[]),
+    gated(() => deezerSearch(q, 30, page * 30)),
+    page === 0 ? gated(() => audiusSearch(q)) : Promise.resolve([] as Track[]),
   ])
   const main = dedupe([
     ...(it.status === 'fulfilled' ? it.value : []),
     ...(dz.status === 'fulfilled' ? dz.value : []),
     ...(au.status === 'fulfilled' ? au.value : []),
   ])
-  if (main.length >= 12 || page > 0) return main
-  // Thin results: MusicBrainz metadata (+ Cover Art Archive) widens pool.
-  try { return dedupe([...main, ...(await musicBrainzSearch(q))]) } catch { return main }
+  let out = main
+  if (main.length < 12 && page === 0) {
+    try { out = dedupe([...main, ...(await gated(() => musicBrainzSearch(q)))]) } catch { out = main }
+  }
+  if (out.length) { if (catalogCache.size > 120) catalogCache.clear(); catalogCache.set(cacheKey, { at: Date.now(), data: out }) }
+  return out
+  })()
+  if (!signal) { catalogInflight.set(cacheKey, run); run.finally(() => catalogInflight.delete(cacheKey)).catch(() => {}) }
+  return run
 }
 
 const normName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()

@@ -1049,7 +1049,7 @@ async function fetchPools(queries: { q: string; source: string }[]): Promise<Poo
     if (!q.trim() || seen.has(k)) return false
     seen.add(k)
     return true
-  }).slice(0, 14)
+  }).slice(0, 10)
   const results = await Promise.all(
     unique.map(async ({ q, source }) => ({
       source,
@@ -1066,10 +1066,9 @@ function toCandidates(pools: Pool[]): Candidate[] {
     pool.tracks.forEach((track, pos) => {
       const key = songKey(track)
       if (!key) return
-      let existing = map.get(key)
-      if (!existing) {
-        for (const c of map.values()) if (sameSong(c.track, track)) { existing = c; break }
-      }
+      // Key-only merge: sameSong scan over all candidates was O(n^2)
+      // with regex norm per pair — main-thread freeze on phones.
+      const existing = map.get(key)
       if (existing) {
         existing.pools++
         existing.bestPos = Math.min(existing.bestPos, pos)

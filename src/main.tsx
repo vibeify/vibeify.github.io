@@ -20,7 +20,8 @@ installCopyLock()
     deviceMemory?: number
   }
   const weak =
-    (nav.hardwareConcurrency ?? 8) <= 4 ||
+    window.matchMedia('(max-width: 820px)').matches ||
+    (nav.hardwareConcurrency ?? 8) <= 6 ||
     (nav.deviceMemory ?? 8) <= 3 ||
     nav.connection?.saveData ||
     nav.connection?.effectiveType === '2g' ||

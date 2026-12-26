@@ -9,7 +9,7 @@ interface TracksState {
   error: string | null
 }
 
-export function useTracks(query: string, min = 14) {
+export function useTracks(query: string, min = 14, delayMs = 0) {
   const [nonce, setNonce] = useState(0)
   const key = `${query}|${min}|${nonce}`
   const [state, setState] = useState<TracksState>({
@@ -24,13 +24,15 @@ export function useTracks(query: string, min = 14) {
     // "best of " / " songs" filler queries and show random results.
     if (!query.trim()) return
     const ctrl = new AbortController()
-    searchRich(query, min, ctrl.signal)
+    // Stagger: Home rows below fold fetch after first paint/idle so
+    // buttons/scroll stay responsive (was all rows + reco at once).
+    const start = () => searchRich(query, min, ctrl.signal)
       .then((t) => {
         if (!ctrl.signal.aborted) {
           setState({ key, tracks: t, loading: false, error: null })
         }
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         // Aborts (navigation/new query) are not errors — never show them.
         if (!ctrl.signal.aborted && !isAbortError(e)) {
           setState((prev) => ({
@@ -41,8 +43,9 @@ export function useTracks(query: string, min = 14) {
           }))
         }
       })
-    return () => ctrl.abort()
-  }, [query, min, nonce, key])
+    const timer = delayMs > 0 ? setTimeout(() => { if (!ctrl.signal.aborted) start() }, delayMs) : (start(), undefined)
+    return () => { if (timer) clearTimeout(timer); ctrl.abort() }
+  }, [query, min, nonce, key, delayMs])
 
   // Derive loading from key mismatch instead of setState-in-effect:
   // a new query is "loading" until its own request settles.

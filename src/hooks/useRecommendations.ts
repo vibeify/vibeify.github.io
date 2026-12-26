@@ -85,7 +85,9 @@ export function useRecommendations() {
     const cap = setTimeout(() => {
       if (alive) setSettledFingerprint(fingerprint)
     }, 9000)
-    fetchRecommendations(profile)
+    // Defer heavy reco pools past first paint; cached bundle shows instantly.
+    let idleId = 0
+    const kick = () => fetchRecommendations(profile)
       .then((b) => {
         if (alive) setFetched({ fingerprint, bundle: b })
       })
@@ -95,9 +97,14 @@ export function useRecommendations() {
       .finally(() => {
         if (alive) setSettledFingerprint(fingerprint)
       })
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: object) => number }).requestIdleCallback
+    if (ric && !getCachedBundle(profile)) idleId = ric(() => { if (alive) kick() }, { timeout: 2500 })
+    else kick()
     return () => {
       alive = false
       clearTimeout(cap)
+      const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback
+      if (idleId && cic) cic(idleId)
     }
     // Fingerprint is the real dependency: profile object identity changes
     // on every stats tick, the fingerprint only when taste meaningfully does.

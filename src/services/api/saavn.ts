@@ -210,20 +210,13 @@ export async function searchArtist(name: string, page = 0, signal?: AbortSignal)
 
 /** Distinct English titles, one best track each (catalog returns covers). */
 export async function englishHits(): Promise<Track[]> {
-  const titles = [
-    'Shape of You', 'Blinding Lights', 'Levitating', 'Believer', 'Perfect',
-    'Senorita Shawn Mendes', 'Stay', 'Peaches', 'Heat Waves', 'As It Was',
-    'Someone You Loved', 'Montero', 'Dance Monkey', 'Faded',
-  ]
-  const results = await Promise.allSettled(titles.map((t) => searchCatalog(t, 0)))
-  const picked: Track[] = []
-  results.forEach((r, i) => {
-    if (r.status !== 'fulfilled' || !r.value.length) return
-    const want = titles[i].toLowerCase().replace(' shawn mendes', '')
-    const exact = r.value.find((t) => t.title.toLowerCase().includes(want))
-    picked.push(exact || r.value[0])
-  })
-  return dedupeTitles(picked)
+  // Was 14 title searches x3 sources = 42 requests freezing Home.
+  const results = await Promise.allSettled([
+    searchCatalog('english hits songs', 0),
+    searchCatalog('top english songs', 0),
+  ])
+  const pool = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+  return dedupeTitles(pool).slice(0, 14)
 }
 
 /**

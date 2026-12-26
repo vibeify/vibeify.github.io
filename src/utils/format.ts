@@ -259,7 +259,14 @@ const SUFFIXES = [
   'title track',
 ]
 
-export const normTitle = (t: string) => {
+const normCache = new Map<string,string>()
+export const normTitle = (t: string): string => {
+  const hit = normCache.get(t); if (hit !== undefined) return hit
+  const out = normTitleRaw(t)
+  if (normCache.size > 3000) normCache.clear()
+  normCache.set(t, out); return out
+}
+const normTitleRaw = (t: string) => {
   let s = cleanTitle(asText(t)).toLowerCase()
     .replace(/\(.*?\)/g, ' ')
     .replace(/\[.*?\]/g, ' ')
@@ -284,10 +291,18 @@ export const normTitle = (t: string) => {
   return s
 }
 
-const artistTokens = (a: string) =>
-  new Set(asText(a).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2))
-
-const titleTokens = (t: string) => new Set(normTitle(t).split(' ').filter(Boolean))
+const artistTokenCache = new Map<string, Set<string>>()
+const artistTokens = (a: string) => {
+  let v = artistTokenCache.get(a)
+  if (!v) { v = new Set(asText(a).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2)); if (artistTokenCache.size>2000) artistTokenCache.clear(); artistTokenCache.set(a,v) }
+  return v
+}
+const titleTokenCache = new Map<string, Set<string>>()
+const titleTokens = (t: string) => {
+  let v = titleTokenCache.get(t)
+  if (!v) { v = new Set(normTitle(t).split(' ').filter(Boolean)); if (titleTokenCache.size>3000) titleTokenCache.clear(); titleTokenCache.set(t,v) }
+  return v
+}
 
 /**
  * Same-song test used everywhere (screen rows, queue, recommendations):
@@ -331,17 +346,26 @@ const betterCopy = (a: Track, b: Track): Track => {
 export function dedupe(tracks: Track[]): Track[] {
   const out: Track[] = []
   const seenIds = new Set<string>()
+  const buckets = new Map<string, number[]>()
   for (const t of tracks) {
     if (!t?.title) continue
     if (t.id && seenIds.has(t.id)) continue
-    const at = out.findIndex((o) => sameSong(o, t))
+    const first = normTitle(t.title).split(' ')[0] || ''
+    const cand = buckets.get(first) || []
+    let at = -1
+    for (const i of cand) if (sameSong(out[i], t)) { at = i; break }
+    if (at < 0 && first) {
+      // contained-title variants may start differently; only scan when small
+      if (out.length < 60) at = out.findIndex((o) => sameSong(o, t))
+    }
     if (at >= 0) {
       // Keep the better copy (full-length/original) in the first slot.
       out[at] = betterCopy(out[at], t)
       if (t.id) seenIds.add(t.id)
       continue
     }
-    out.push(t)
+    const idx = out.length; out.push(t)
+    if (first) { const b = buckets.get(first) || []; b.push(idx); buckets.set(first, b) }
     if (t.id) seenIds.add(t.id)
   }
   return out
