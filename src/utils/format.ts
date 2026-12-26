@@ -629,7 +629,11 @@ export function deriveArtists(tracks: Track[]): Artist[] {
   return [...map.values()].sort((a, b) => b.tracks.length - a.tracks.length)
 }
 
-export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
+export const uid = () =>
+  // Crypto-random ids: playlist/party-item ids end up in RTDB paths
+  // and shareable state, so they must not be Math.random-predictable.
+  crypto.randomUUID?.().replace(/-/g, '').slice(0, 20) ??
+  Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
 
 export const slugify = (s: string) => asText(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
