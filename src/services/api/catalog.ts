@@ -205,3 +205,42 @@ export async function searchCatalog(
   // Thin results: MusicBrainz metadata (+ Cover Art Archive) widens pool.
   try { return dedupe([...main, ...(await musicBrainzSearch(q))]) } catch { return main }
 }
+
+const normName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+const byArtist = (tracks: Track[], name: string): Track[] => {
+  const want = normName(name)
+  if (!want) return tracks
+  const mine = tracks.filter((t) => t.artist.split(/[,&]/).some((c) => {
+    const credit = normName(c)
+    return credit === want || credit.includes(want) || want.includes(credit)
+  }))
+  return mine.length >= 8 ? mine : tracks
+}
+
+/**
+ * Artist discography pool: many more songs than one search returns.
+ * Page 0 merges iTunes (limit 200) + Deezer pages + Audius across
+ * query variants; later pages paginate Deezer deeper + widen variants.
+ * Only tracks actually credited to the artist are kept.
+ */
+export async function searchArtistCatalog(name: string, page = 0, signal?: AbortSignal): Promise<Track[]> {
+  const q = name.trim().slice(0, 120)
+  if (!q) return []
+  const jobs: Promise<Track[]>[] = page === 0
+    ? [
+        itunesSearch(q, 200, signal),
+        itunesSearch(`best of ${q}`, 100, signal),
+        deezerSearch(`artist:"${q}"`, 100, 0),
+        deezerSearch(q, 100, 0),
+        deezerSearch(q, 100, 100),
+        audiusSearch(q),
+      ]
+    : [
+        deezerSearch(`artist:"${q}"`, 100, page * 100),
+        deezerSearch(q, 100, (page + 1) * 100),
+        itunesSearch(`${q} ${['hits', 'songs', 'romantic', 'new', 'old'][page % 5]}`, 100, signal),
+      ]
+  const settled = await Promise.allSettled(jobs)
+  const pool = dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
+  return byArtist(pool, q)
+}

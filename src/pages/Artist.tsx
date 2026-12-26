@@ -1,21 +1,69 @@
-import { Check, Play, Plus, Radio, Shuffle } from 'lucide-react'
+import { Check, Loader2, Play, Plus, Radio, Shuffle } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { AlbumCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { Breadcrumbs, EmptyState, ErrorState, PageShell, RowScroller, Section, TrackRowSkeletons } from '../components/common/ui'
 import { useArtistImage } from '../hooks/useArtistImage'
-import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
-import { deriveAlbums } from '../utils/format'
+import { friendlyApiError, isAbortError, searchArtist } from '../services/api/saavn'
+import type { Track } from '../types'
+import { dedupe, deriveAlbums } from '../utils/format'
 
 export default function ArtistPage() {
   const { name = '' } = useParams()
   // useParams already URL-decodes; decoding again throws on literal % in names.
   const decoded = name.trim()
-  const { tracks: rawTracks, loading, error, retry } = useTracks(decoded, 18)
+  // Big discography pool + infinite scroll: page 0 merges iTunes(200)
+  // + Deezer + Audius; scrolling loads deeper Deezer pages, deduped.
+  const [rawTracks, setRawTracks] = useState<Track[]>([])
+  const [loading, setLoading] = useState(!!decoded)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [page, setPage] = useState(0)
+  const [hasMore, setHasMore] = useState(true)
+  const [nonce, setNonce] = useState(0)
+  const [shownFor, setShownFor] = useState(decoded)
+  if (shownFor !== decoded) {
+    setShownFor(decoded); setRawTracks([]); setLoading(!!decoded)
+    setError(null); setPage(0); setHasMore(true)
+  }
+  const retry = useCallback(() => { setLoading(true); setError(null); setPage(0); setHasMore(true); setNonce((n) => n + 1) }, [])
+  useEffect(() => {
+    if (!decoded) return
+    const ctrl = new AbortController()
+    searchArtist(decoded, 0, ctrl.signal)
+      .then((t) => { if (!ctrl.signal.aborted) { setRawTracks(t); setHasMore(t.length >= 20) } })
+      .catch((e) => { if (!ctrl.signal.aborted && !isAbortError(e)) setError(friendlyApiError(e)) })
+      .finally(() => { if (!ctrl.signal.aborted) setLoading(false) })
+    return () => ctrl.abort()
+  }, [decoded, nonce])
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || !hasMore || !decoded) return
+    setLoadingMore(true)
+    try {
+      const next = page + 1
+      const more = await searchArtist(decoded, next)
+      setPage(next)
+      setRawTracks((prev) => {
+        const merged = dedupe([...prev, ...more])
+        if (merged.length === prev.length) setHasMore(false)
+        return merged
+      })
+      if (more.length < 10 || next >= 8) setHasMore(false)
+    } catch { setHasMore(false) } finally { setLoadingMore(false) }
+  }, [decoded, hasMore, loading, loadingMore, page])
+  const sentinel = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el || !hasMore) return
+    const io = new IntersectionObserver((e) => { if (e[0]?.isIntersecting) void loadMore() }, { rootMargin: '600px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [hasMore, loadMore])
   // Stamp the page artist as primary so credit lines (rows + player)
   // show them first instead of truncating them behind composers etc.
   const tracks = rawTracks.map((t) => {
@@ -120,9 +168,21 @@ export default function ArtistPage() {
               actionTo="/explore"
             />
           ) : (
-            tracks.slice(0, 12).map((t, i) => (
+            tracks.map((t, i) => (
               <TrackRow key={t.id} track={t} queue={tracks} index={i} />
             ))
+          )}
+          {!loading && !error && tracks.length > 0 && (
+            <div ref={sentinel} className="flex justify-center py-6">
+              {hasMore ? (
+                <button className="btn-glass flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-cream disabled:opacity-60" disabled={loadingMore} onClick={() => void loadMore()}>
+                  {loadingMore && <Loader2 size={16} className="animate-spin" />}
+                  {loadingMore ? 'Loading more songs…' : 'Load more songs'}
+                </button>
+              ) : (
+                <p className="text-[13px] text-silver">{tracks.length} songs</p>
+              )}
+            </div>
           )}
         </div>
       </Section>

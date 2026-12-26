@@ -1,7 +1,7 @@
 import type { Track } from '../../types'
 import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, rankTracks } from '../../utils/format'
 import { httpJson } from './http'
-import { isExtId, parseExtId, previewFor, searchCatalog } from './catalog'
+import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog } from './catalog'
 
 /**
  * VIBEIFY API service.
@@ -201,6 +201,11 @@ export async function searchRich(query: string, min = 14, signal?: AbortSignal):
     searchCatalog(query, 1, signal),
   ])
   return rankTracks(dedupe([...first, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))]), query)
+}
+
+/** Artist page pool (iTunes+Deezer+Audius), paginated for infinite scroll. */
+export async function searchArtist(name: string, page = 0, signal?: AbortSignal): Promise<Track[]> {
+  return rankTracks(dedupe(await searchArtistCatalog(name, page, signal)), name)
 }
 
 /** Distinct English titles, one best track each (catalog returns covers). */
