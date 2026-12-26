@@ -71,15 +71,20 @@ export function initPwa() {
     usePwa.setState({ installEvent: null, installed: true, installDismissed: false }),
   )
 
-  // No service worker anymore: unregister any old registration
-  // (the previous one was a third-party ad worker) so returning
-  // visitors stop running it. Offline songs use Cache Storage
-  // directly and are unaffected.
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker
-      .getRegistrations()
-      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
-      .catch(() => {})
+  // Our own shell service worker (public/sw.js): cache-first hashed
+  // assets + network-first navigation, so repeat visits start
+  // instantly but a new deploy is still seen immediately. It also
+  // replaces the old third-party ad worker at the same scope.
+  // Registered after load/idle so it never competes with first paint.
+  if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+    const register = () =>
+      navigator.serviceWorker.register('/sw.js').catch(() => {})
+    if (document.readyState === 'complete') {
+      if (window.requestIdleCallback) window.requestIdleCallback(register, { timeout: 4000 })
+      else setTimeout(register, 1500)
+    } else {
+      window.addEventListener('load', () => setTimeout(register, 800), { once: true })
+    }
   }
 
   // Update detection without a service worker: remember this build's

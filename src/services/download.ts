@@ -57,18 +57,15 @@ export async function downloadTrack(track: Track) {
     // Root cause of "Download failed": CSP connect-src did not allow
     // the audio CDN (aac.saavncdn.com), so every blob fetch was
     // blocked before CORS. CSP now allows it; CDN sends ACAO:*.
-    // Routes: direct first, then free CORS proxies (download only).
-    const routes = (url: string) => [
-      url,
-      `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
-      `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-      `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
-    ]
+    // Direct only: third-party CORS proxies would receive the stream
+    // URL, which must never leave this site. The CDN sends ACAO:* and
+    // CSP allows it, so the direct blob fetch is the supported route.
+    const routes = (url: string) => [url]
     outer: for (const kbps of [320, 160, 96]) {
       let parts: Uint8Array[] = []
       let received = 0
       for (let attempt = 0; attempt < 3 && !blob; attempt++) {
-       for (const routeUrl of routes(await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps))) {
+       for (const routeUrl of routes(await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps, 3, 10000, false))) {
         try {
           const ctrl = new AbortController()
           const timer = setTimeout(() => ctrl.abort(), 90_000)
