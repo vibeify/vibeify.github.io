@@ -388,7 +388,7 @@ export function PlayerBar() {
         <MobileProgress />
         <div className="mx-auto flex max-w-[1600px] items-center gap-1.5 px-2.5 py-2.5 sm:gap-2 sm:px-3 md:gap-4 md:px-5 md:py-3">
           <button
-            className="flex min-w-0 flex-1 items-center gap-3 text-left md:max-w-[320px]"
+            className="flex min-w-0 flex-1 items-center gap-3 text-left md:max-w-[230px] lg:max-w-[320px]"
             onClick={() => setExpanded(true)}
             aria-label="Expand player"
           >
@@ -404,7 +404,7 @@ export function PlayerBar() {
             {playing && <span className="hidden sm:block"><span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-cobalt-bright" /></span>}
           </button>
 
-          <div className="flex flex-none items-center gap-1 md:flex-1 md:flex-col md:gap-1.5">
+          <div className="flex min-w-0 flex-none items-center gap-1 md:flex-1 md:flex-col md:gap-1.5">
             <div className="flex items-center gap-1 md:gap-2">
               <span className="hidden md:contents"><ShuffleButton /></span>
               <button className="icon-btn grid h-11 w-11" onClick={() => void prev()} aria-label="Previous" title="Previous">
@@ -431,7 +431,7 @@ export function PlayerBar() {
             </div>
           </div>
 
-          <div className="hidden flex-none items-center gap-2 opacity-70 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100 md:flex">
+          <div className="hidden flex-none items-center gap-1 opacity-70 transition-opacity duration-300 group-hover:opacity-100 group-focus-within:opacity-100 lg:flex xl:gap-2">
             <LyricsButton compact />
             <LikeButton />
             <VolumeControl />
@@ -569,12 +569,12 @@ export function FullPlayer() {
               lyricsOpen ? 'h-[100dvh] max-h-[100dvh] max-w-7xl overflow-hidden md:px-10 lg:px-14' : 'min-h-[100dvh] max-w-2xl'
             }`}
           >
-            <div className="flex items-center justify-between">
-              <button className="icon-btn h-11 w-11" onClick={() => setExpanded(false)} aria-label="Close player">
+            <div className="flex items-center justify-between gap-2">
+              <button className="icon-btn h-11 w-11 flex-none" onClick={() => setExpanded(false)} aria-label="Close player">
                 <ChevronDown size={24} />
               </button>
-              <p className="eyebrow max-w-[55vw] truncate">{lyricsOpen ? 'Lyrics' : sessionLabel || 'Now Playing'}</p>
-              <div className="flex items-center gap-1">
+              <p className="eyebrow min-w-0 flex-1 truncate text-center">{lyricsOpen ? 'Lyrics' : sessionLabel || 'Now Playing'}</p>
+              <div className="flex flex-none items-center gap-1">
               {fullscreenSupported && (
                 <button
                   className="icon-btn h-11 w-11"

@@ -583,7 +583,21 @@ p, span, a, button, li, td, th { overflow-wrap: break-word; }
   .player-actions .toggle-btn.lg { width: 40px; height: 40px; }
   .player-transport { gap: 2px; }
 }
-@media (max-width: 360px) {
+/* Player buttons: shrink/wrap instead of overlapping (360px + tablet). */
+.player-transport { justify-content: center; gap: clamp(2px, 1.6vw, 12px); }
+.player-transport > button { flex: 0 1 auto; min-width: 40px; }
+.player-actions { flex-wrap: wrap; row-gap: 4px; }
+.player-actions > * { flex: none; }
+.icon-btn .badge-one { position: absolute; top: 1px; right: 0; height: 15px; border-radius: 99px; background: var(--color-cobalt); color: #f2f0e9; font-size: 9px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px #171817; }
+@media (max-width: 380px) {
+  .player-transport .toggle-btn.lg, .player-transport .icon-btn { width: 40px; height: 40px; min-width: 40px; }
+  .player-transport .play-main { width: 52px; height: 52px; }
+  .player-actions { gap: 2px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lyr-controls .player-transport .toggle-btn.lg,
+  .lyr-controls .player-transport .icon-btn { width: 42px; height: 42px; min-width: 42px; }
+  .lyr-controls .player-transport .play-main { width: 58px; height: 58px; }
 }
 
 /* --- Premium finishing layer (2026-12-25) --- */
