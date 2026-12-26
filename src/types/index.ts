@@ -18,6 +18,9 @@ export interface Track {
   /** Explicit-lyrics flag when the catalog states it (iTunes/Deezer).
    *  Undefined = unknown; matching never guesses it either way. */
   explicit?: boolean
+  /** Release year when the catalog states it (iTunes/Deezer/Audius/
+   *  MusicBrainz). Undefined = unknown; freshness sorting never guesses. */
+  releaseYear?: number
 }
 
 export interface Album {
