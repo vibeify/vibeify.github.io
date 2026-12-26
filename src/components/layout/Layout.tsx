@@ -196,6 +196,49 @@ const SidebarPlaylists = memo(function SidebarPlaylists() {
   )
 })
 
+/**
+ * Routed page, memoised: shell state changes (player appearing,
+ * install banner, modals) must never re-render the page under the
+ * shell. Outlet still updates on route changes via router context.
+ * Without this, first play (hasPlayer flip) re-rendered all of Home.
+ */
+const MemoOutlet = memo(function MemoOutlet() {
+  return <Outlet />
+})
+
+/** Bottom clearance spacer; own subscription so player presence
+ *  never re-renders Layout/Home. Height change is at the very
+ *  bottom of the scroll content, so scroll position is preserved. */
+const PlayerSpacer = memo(function PlayerSpacer() {
+  const hasPlayer = usePlayer((s) => !!s.current)
+  return (
+    <div
+      aria-hidden="true"
+      className={
+        hasPlayer
+          ? 'h-[calc(11.5rem+env(safe-area-inset-bottom))] md:h-16'
+          : 'h-[calc(6.5rem+env(safe-area-inset-bottom))] md:h-16'
+      }
+    />
+  )
+})
+
+/** Lazy full-player/queue mount; own expanded/queueOpen
+ *  subscriptions so expanding the player never re-renders Home. */
+const LazyPlayerMount = memo(function LazyPlayerMount() {
+  const playerExpanded = usePlayer((s) => s.expanded)
+  const queueOpen = usePlayer((s) => s.queueOpen)
+  const [everOpened, setEverOpened] = useState(false)
+  if ((playerExpanded || queueOpen) && !everOpened) setEverOpened(true)
+  if (!everOpened) return null
+  return (
+    <Suspense fallback={null}>
+      <FullPlayer />
+      <QueueDrawer />
+    </Suspense>
+  )
+})
+
 export function Layout() {
   useKeyboardShortcuts()
   const isDesktop = useIsDesktop()
@@ -236,19 +279,15 @@ export function Layout() {
   const settingsOpen = useUi((s) => s.settingsOpen)
   const [authEverOpened, setAuthEverOpened] = useState(false)
   const [settingsEverOpened, setSettingsEverOpened] = useState(false)
-  const playerExpanded = usePlayer((s) => s.expanded)
-  const queueOpen = usePlayer((s) => s.queueOpen)
   const playlistPickerOpen = useUi((s) => !!s.playlistPickerTrack)
   const createPlaylistOpen = useUi((s) => s.createPlaylistOpen)
   const shortcutsOpen = useUi((s) => s.shortcutsOpen)
   const aboutOpen = useUi((s) => s.aboutOpen)
-  const [playerEverOpened, setPlayerEverOpened] = useState(false)
   const [modalsEverOpened, setModalsEverOpened] = useState(false)
   // Latch during render (React's adjust-state pattern): first open mounts
   // the lazy chunk; it stays mounted after for exit animations.
   if (authOpen && !authEverOpened) setAuthEverOpened(true)
   if (settingsOpen && !settingsEverOpened) setSettingsEverOpened(true)
-  if ((playerExpanded || queueOpen) && !playerEverOpened) setPlayerEverOpened(true)
   if (
     (playlistPickerOpen || createPlaylistOpen || shortcutsOpen || aboutOpen) &&
     !modalsEverOpened
@@ -258,17 +297,17 @@ export function Layout() {
   const installDismissed = usePwa((s) => s.installDismissed)
   const dismissInstall = usePwa((s) => s.dismissInstall)
   const pwaInstalled = usePwa((s) => s.installed)
-  const hasPlayer = usePlayer((s) => !!s.current)
-  // Install prompt only after real engagement (a song started, or ~40s in)
-  // so first-time visitors meet the music before the prompt. iOS Safari has
-  // no beforeinstallprompt, so it gets an Add-to-Home-Screen hint instead.
+  // Install prompt after ~40s of engagement only. It used to appear
+  // the moment the first song played, popping a banner over the page
+  // and re-rendering the shell — part of the "page refreshes on play"
+  // complaint. iOS Safari has no beforeinstallprompt, so it gets an
+  // Add-to-Home-Screen hint instead.
   const [timerReady, setTimerReady] = useState(false)
-  const installReady = hasPlayer || timerReady
+  const installReady = timerReady
   useEffect(() => {
-    if (hasPlayer) return
     const t = setTimeout(() => setTimerReady(true), 40000)
     return () => clearTimeout(t)
-  }, [hasPlayer])
+  }, [])
   const isIosSafari =
     typeof navigator !== 'undefined' &&
     /iphone|ipad|ipod/i.test(navigator.userAgent) &&
@@ -694,7 +733,7 @@ export function Layout() {
             {/* Smooth page-enter on every section change (keyed by first
                 path segment so artist->artist doesn't remount/flash). */}
             <div key={location.pathname.split('/')[1] || 'home'} className="page-enter">
-              <Outlet />
+              <MemoOutlet />
             </div>
             <footer className="mx-5 mt-16 border-t border-line pb-6 pt-8 md:mx-8 md:pt-10">
               <div className="grid gap-6 sm:gap-10 sm:grid-cols-[1.4fr_1fr]">
@@ -733,14 +772,7 @@ export function Layout() {
                 nav 68px + mini player 70px (+safe-area) needs 138px,
                 spacer gives 168px. Desktop player is in flow below the
                 content, so only a small breathing gap is needed. */}
-            <div
-              aria-hidden="true"
-              className={
-                hasPlayer
-                  ? 'h-[calc(11.5rem+env(safe-area-inset-bottom))] md:h-16'
-                  : 'h-[calc(6.5rem+env(safe-area-inset-bottom))] md:h-16'
-              }
-            />
+            <PlayerSpacer />
           </main>
         </div>
       </div>
@@ -780,9 +812,7 @@ export function Layout() {
           role="region"
           aria-label="Install VIBEIFY"
           className={`install-banner fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-cobalt/40 bg-panel/95 p-3 shadow-2xl shadow-black/70 md:left-auto md:right-6 md:mx-0 ${
-            hasPlayer
-              ? 'bottom-[calc(9.75rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem]'
-              : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6'
+'bottom-[calc(9.75rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem]'
           }`}
         >
           <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt text-cream">
@@ -810,13 +840,8 @@ export function Layout() {
         </div>
       )}
       <PlayerBar />
+      <LazyPlayerMount />
       <Suspense fallback={null}>
-        {playerEverOpened && (
-          <>
-            <FullPlayer />
-            <QueueDrawer />
-          </>
-        )}
         {modalsEverOpened && (
           <>
             <PlaylistPicker />
