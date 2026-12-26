@@ -12,7 +12,7 @@ export interface Track {
   primaryArtist?: string
   /** Catalog source. External (iTunes/Deezer) tracks resolve playback
    *  through Saavn by title+artist; absent = Saavn-native. */
-  source?: 'saavn' | 'itunes' | 'deezer'
+  source?: 'saavn' | 'itunes' | 'deezer' | 'audius' | 'musicbrainz'
   /** 30s preview, last-resort playback fallback for external tracks. */
   previewUrl?: string
 }

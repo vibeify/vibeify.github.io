@@ -10,6 +10,9 @@ import { httpJson } from './http'
  *   Deezer         https://api.deezer.com/search?q=&limit=50&index=
  *                  (no CORS -> supported JSONP mode, same as artist
  *                  photos in services/artistImage.ts)
+ *   Audius         discoveryprovider.audius.co/v1/tracks/search (CORS, no key)
+ *   MusicBrainz    musicbrainz.org/ws/2/recording + Cover Art Archive
+ *                  artwork, thin-result metadata fallback only.
  * These are catalog/metadata only. Playback still resolves through the
  * Saavn API by title+artist match (see getStreamUrl in ./saavn); the
  * 30s preview URL is kept only as a last-resort fallback.
@@ -150,6 +153,32 @@ export async function deezerChart(limit = 50): Promise<Track[]> {
   }
 }
 
+
+interface AudiusTrack { title?: string; duration?: number; user?: { name?: string }; artwork?: { '480x480'?: string; '150x150'?: string } }
+async function audiusSearch(query: string): Promise<Track[]> {
+  const data = (await httpJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=VIBEIFY`, {
+    timeoutMs: 9000, retries: 0, cacheTtlMs: 30*60*1000, staleTtlMs: 24*60*60*1000,
+    shouldCache: (d: unknown) => Array.isArray((d as {data?: unknown[]})?.data),
+  })) as { data?: AudiusTrack[] }
+  return (data.data||[]).filter(r=>r.title?.trim()&&r.user?.name?.trim()).slice(0,25).map(r=>{
+    const title=r.title!.trim(), artist=r.user!.name!.trim()
+    return { id: extId(title,artist), title, artist, duration: Number(r.duration)||0,
+      artwork: r.artwork?.['480x480']||r.artwork?.['150x150']||'', source:'audius' as const }
+  })
+}
+interface MbRecording { title?: string; length?: number; 'artist-credit'?: {name?:string}[]; releases?: {id?:string}[] }
+async function musicBrainzSearch(query: string): Promise<Track[]> {
+  const data = (await httpJson(`https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=25`, {
+    timeoutMs: 9000, retries: 0, cacheTtlMs: 60*60*1000, staleTtlMs: 24*60*60*1000,
+    shouldCache: (d: unknown) => Array.isArray((d as {recordings?: unknown[]})?.recordings),
+  })) as { recordings?: MbRecording[] }
+  return (data.recordings||[]).filter(r=>r.title?.trim()&&r['artist-credit']?.[0]?.name?.trim()).map(r=>{
+    const title=r.title!.trim(), artist=r['artist-credit']![0].name!.trim(), rel=r.releases?.[0]?.id
+    return { id: extId(title,artist), title, artist, duration: r.length?Math.round(r.length/1000):0,
+      artwork: rel?`https://coverartarchive.org/release/${rel}/front-250`:'', source:'musicbrainz' as const }
+  })
+}
+
 /**
  * Merged external catalog for a query. `page` paginates Deezer by
  * index and widens iTunes; failures of either source are swallowed so
@@ -162,12 +191,17 @@ export async function searchCatalog(
 ): Promise<Track[]> {
   const q = query.trim().slice(0, 120)
   if (!q) return []
-  const [it, dz] = await Promise.allSettled([
+  const [it, dz, au] = await Promise.allSettled([
     page === 0 ? itunesSearch(q, 50, signal) : Promise.resolve([] as Track[]),
     deezerSearch(q, 50, page * 50),
+    page === 0 ? audiusSearch(q) : Promise.resolve([] as Track[]),
   ])
-  return dedupe([
+  const main = dedupe([
     ...(it.status === 'fulfilled' ? it.value : []),
     ...(dz.status === 'fulfilled' ? dz.value : []),
+    ...(au.status === 'fulfilled' ? au.value : []),
   ])
+  if (main.length >= 12 || page > 0) return main
+  // Thin results: MusicBrainz metadata (+ Cover Art Archive) widens pool.
+  try { return dedupe([...main, ...(await musicBrainzSearch(q))]) } catch { return main }
 }

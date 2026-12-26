@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Track } from '../types'
-import { searchTracks } from '../services/api/saavn'
 import { searchCatalog } from '../services/api/catalog'
 import { dedupe, sameSong } from '../utils/format'
 
@@ -140,11 +139,8 @@ export function useMoreTracks({
         try {
           // Each round also paginates the free Deezer catalog
           // (index=round*50) so scrolling keeps finding new songs.
-          const [saavnFound, catalogFound] = await Promise.all([
-            searchTracks(query).catch(() => [] as Track[]),
-            searchCatalog(query, round).catch(() => [] as Track[]),
-          ])
-          const found = [...saavnFound, ...catalogFound]
+          // iTunes+Deezer only (Deezer paginates by round).
+          const found = await searchCatalog(query, round).catch(() => [] as Track[])
           if (seq.current !== mySeq) return
           const seed = dedupe([...excludeRef.current, ...baseRef.current])
           const merged = dedupe([...seed, ...extra, ...found])

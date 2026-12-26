@@ -118,7 +118,20 @@ const normalize = (raw: unknown): Track[] => {
   )
 }
 
+/**
+ * Recommendation/discovery catalog: iTunes + Deezer ONLY (Krishna,
+ * 2026-12-26). Saavn is no longer a recommendation/search source;
+ * it is used solely to resolve a full-song stream for a track the
+ * listener already picked (see resolveExternalStream below).
+ */
 export async function searchTracks(rawQuery: string, signal?: AbortSignal): Promise<Track[]> {
+  const query = typeof rawQuery === 'string' ? rawQuery.slice(0, 120) : ''
+  if (!query.trim()) return []
+  return rankTracks(await searchCatalog(query, 0, signal), query)
+}
+
+/** Private Saavn search — stream resolution only, never discovery. */
+async function searchSaavn(rawQuery: string, signal?: AbortSignal): Promise<Track[]> {
   // Input cap at the service boundary too (UI already caps at 120):
   // no caller can push an unbounded query into the catalog API.
   const query = typeof rawQuery === 'string' ? rawQuery.slice(0, 120) : ''
@@ -169,35 +182,25 @@ export async function searchTracks(rawQuery: string, signal?: AbortSignal): Prom
   return run
 }
 
-/** Search, widening with parallel related queries only if results are thin. */
+/** Search iTunes+Deezer, widening with related queries if thin. */
 export async function searchRich(query: string, min = 14, signal?: AbortSignal): Promise<Track[]> {
-  // Free iTunes + Deezer catalogs run in parallel so every row/search
-  // loads far more songs than the Saavn worker alone returns.
-  const catalogP = searchCatalog(query, 0, signal).catch(() => [] as Track[])
   let first: Track[]
   try {
-    first = await searchTracks(query, signal)
+    first = await searchCatalog(query, 0, signal)
   } catch (e) {
-    // One whole-search auto-retry: a cold/slow first attempt must not
-    // surface as "Search failed" when a manual retry would succeed.
     if (signal?.aborted || isAbortError(e)) throw e
     await new Promise((r) => setTimeout(r, 700))
     if (signal?.aborted) throw e
-    first = await searchTracks(query, signal)
+    first = await searchCatalog(query, 0, signal)
   }
-  const catalog = await catalogP
-  if (first.length + catalog.length >= min) return rankTracks(dedupe([...first, ...catalog]), query)
+  if (first.length >= min) return rankTracks(dedupe(first), query)
   const extra = await Promise.allSettled([
-    searchTracks(`best of ${query}`, signal),
-    searchTracks(`${query} songs`, signal),
-    searchTracks(`${query} hits`, signal),
+    searchCatalog(`best of ${query}`, 0, signal),
+    searchCatalog(`${query} songs`, 0, signal),
+    searchCatalog(`${query} hits`, 0, signal),
+    searchCatalog(query, 1, signal),
   ])
-  const merged = dedupe([
-    ...first,
-    ...catalog,
-    ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),
-  ])
-  return rankTracks(merged, query)
+  return rankTracks(dedupe([...first, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))]), query)
 }
 
 /** Distinct English titles, one best track each (catalog returns covers). */
@@ -207,7 +210,7 @@ export async function englishHits(): Promise<Track[]> {
     'Senorita Shawn Mendes', 'Stay', 'Peaches', 'Heat Waves', 'As It Was',
     'Someone You Loved', 'Montero', 'Dance Monkey', 'Faded',
   ]
-  const results = await Promise.allSettled(titles.map((t) => searchTracks(t)))
+  const results = await Promise.allSettled(titles.map((t) => searchCatalog(t, 0)))
   const picked: Track[] = []
   results.forEach((r, i) => {
     if (r.status !== 'fulfilled' || !r.value.length) return
@@ -282,7 +285,7 @@ async function resolveExternalStream(
     const queries = [`${meta.title} ${meta.artist}`, meta.title]
     for (const q of queries) {
       try {
-        const found = await searchTracks(q)
+        const found = await searchSaavn(q)
         const want = meta.title.toLowerCase()
         const match =
           found.find((t) => t.title.toLowerCase().includes(want)) || found[0]

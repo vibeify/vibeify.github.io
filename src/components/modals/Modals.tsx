@@ -325,7 +325,7 @@ export function AboutModal() {
         </button>
       </div>
       <p className="mt-5 text-[12px] leading-relaxed text-fog/80">
-        Unofficial fan project. Music catalog via a JioSaavn-compatible API;
+        Unofficial fan project. Music catalog via iTunes and Deezer;
         artist photos via Deezer, lyrics via LRCLIB.
       </p>
     </Shell>
