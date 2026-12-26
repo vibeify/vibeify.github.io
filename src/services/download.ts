@@ -44,18 +44,28 @@ export async function downloadTrack(track: Track) {
         toast(`Downloading… ${pct}%`, { duration: 60000 })
       }
     }
+    // Root cause of "Download failed": CSP connect-src did not allow
+    // the audio CDN (aac.saavncdn.com), so every blob fetch was
+    // blocked before CORS. CSP now allows it; CDN sends ACAO:*.
+    // Routes: direct first, then free CORS proxies (download only).
+    const routes = (url: string) => [
+      url,
+      `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
+      `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+      `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
+    ]
     outer: for (const kbps of [320, 160, 96]) {
       let parts: Uint8Array[] = []
       let received = 0
       for (let attempt = 0; attempt < 3 && !blob; attempt++) {
+       for (const routeUrl of routes(await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps))) {
         try {
-          const url = await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps)
           const ctrl = new AbortController()
-          const timer = setTimeout(() => ctrl.abort(), 120_000)
+          const timer = setTimeout(() => ctrl.abort(), 90_000)
           try {
             const headers: Record<string, string> = {}
-            if (received > 0) headers.Range = `bytes=${received}-`
-            const res = await fetch(url, { referrerPolicy: 'no-referrer', signal: ctrl.signal, headers })
+            if (received > 0 && routeUrl.startsWith('https://aac.')) headers.Range = `bytes=${received}-`
+            const res = await fetch(routeUrl, { referrerPolicy: 'no-referrer', signal: ctrl.signal, headers })
             if (!res.ok && res.status !== 206) throw new Error('download failed')
             const type = res.headers.get('content-type') || ''
             if (/text\/html/i.test(type)) throw new Error('not audio')
@@ -77,9 +87,9 @@ export async function downloadTrack(track: Track) {
             blob = new Blob(parts as BlobPart[], { type: type || 'audio/mp4' })
             break outer
           } finally { clearTimeout(timer) }
-        } catch {
-          if (attempt < 2) await new Promise((r) => setTimeout(r, 600 * (attempt + 1)))
-        }
+        } catch { /* next route */ }
+       }
+       if (!blob && attempt < 2) await new Promise((r) => setTimeout(r, 600 * (attempt + 1)))
       }
     }
     if (!blob) throw new Error('download failed')
