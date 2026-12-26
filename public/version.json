@@ -1,7 +1,7 @@
 {
-  "versionCode": 21,
-  "versionName": "5.6",
-  "changelog": "A complete premium redesign, just like the website: cobalt hero, Quick Picks, Trending and sections, rounded cards, player with blurred artwork, Apple-style lyrics, Home Search Discover Library. Lag-free native app with background playback.",
+  "versionCode": 24,
+  "versionName": "5.9",
+  "changelog": "VIBEIFY 5.9: iTunes and Deezer APIs for more songs, original simple buttons, smooth centred lyrics, auth refresh fix, Party fix.",
   "apkUrl": "https://vibeify.github.io/vibeify.apk",
-  "appVersion": "5.6"
+  "appVersion": "5.9"
 }
