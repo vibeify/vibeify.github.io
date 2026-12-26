@@ -35,3 +35,41 @@ test('matchConfidence rejects wrong track and version mismatch', () => {
 test('normTitle folds transliteration variants', () => {
   assert.equal(normTitle('Raataan Lambiyan'), normTitle('Rataan Lambiyan'))
 })
+
+import { withoutSongs, rankTracks, searchFallbackQueries } from '../src/utils/format.ts'
+
+test('cross-row claiming: a claimed song never reappears in a later row', () => {
+  const claimed = [{ id: 's', title: 'Tum Hi Ho', artist: 'Arijit Singh', duration: 262, artwork: 'x' }]
+  const laterRow = [
+    { id: 'a', title: 'Tum Hi Ho (From "Aashiqui 2")', artist: 'Mithoon', duration: 262, artwork: 'y' },
+    { id: 'b', title: 'Ilahi', artist: 'Arijit Singh', duration: 219, artwork: 'z' },
+    { id: 'c', title: 'Ilahi (From "Yeh Jawaani Hai Deewani")', artist: 'Pritam', duration: 219, artwork: 'w' },
+  ]
+  const out = withoutSongs(laterRow, claimed)
+  assert.deepEqual(out.map((t) => t.id), ['b'])
+})
+
+test('matchConfidence separates explicit/clean and far-duration edits', () => {
+  const want = { title: 'Kesariya', artist: 'Arijit Singh', duration: 268, explicit: false }
+  assert.equal(matchConfidence(want, { title: 'Kesariya (Explicit)', artist: 'Arijit Singh', duration: 268, explicit: true }), 0)
+  assert.equal(matchConfidence(want, { title: 'Kesariya', artist: 'Arijit Singh', duration: 268, explicit: true }), 0)
+  // Unknown explicitness on the candidate (Saavn) must not block.
+  assert.ok(matchConfidence(want, { title: 'Kesariya', artist: 'Arijit Singh', duration: 269 }) >= 60)
+  // Same title+artist but a much longer edit is not the picked recording.
+  assert.ok(matchConfidence(want, { title: 'Kesariya', artist: 'Arijit Singh', duration: 390 }) < 60)
+})
+
+test('rankTracks: one-letter typo still ranks the right track first', () => {
+  const tracks = [
+    { id: '1', title: 'Chaleya', artist: 'Anirudh Ravichander', duration: 200, artwork: 'a' },
+    { id: '2', title: 'Kesariya', artist: 'Arijit Singh', duration: 268, artwork: 'b' },
+  ]
+  assert.equal(rankTracks(tracks, 'kesaria')[0].id, '2')
+  assert.equal(rankTracks(tracks, 'arjit singh')[0].id, '2')
+})
+
+test('searchFallbackQueries rescues filler/stretched typos, bounded', () => {
+  const out = searchFallbackQueries('arijiit singhh songs')
+  assert.ok(out.length >= 1 && out.length <= 4)
+  assert.ok(out.some((q) => q.toLowerCase().includes('arijit')))
+})
