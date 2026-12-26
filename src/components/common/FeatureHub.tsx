@@ -149,8 +149,8 @@ export function FeatureHub() {
                 onSubmit={(e) => {
                   e.preventDefault()
                   const code = normalizePartyCode(joinCode)
-                  if (code.length === 6) navigate(`/party/${code}`)
-                  else useUi.getState().toast('Enter the 6-character party code')
+                  if ((code.length === 8 || code.length === 6)) navigate(`/party/${code}`)
+                  else useUi.getState().toast('Enter the 8-character party code')
                 }}
               >
                 <label className="sr-only" htmlFor="party-join-code">Party code</label>
@@ -161,7 +161,7 @@ export function FeatureHub() {
                   placeholder="CODE"
                   autoCapitalize="characters"
                   autoComplete="off"
-                  className="h-12 w-28 rounded-full border border-line bg-ink/70 px-4 text-center text-[14px] font-bold uppercase tracking-[0.24em] text-cream outline-none transition placeholder:text-fog/60 focus:border-cobalt-bright"
+                  className="h-12 w-36 rounded-full border border-line bg-ink/70 px-4 text-center text-[14px] font-bold uppercase tracking-[0.24em] text-cream outline-none transition placeholder:text-fog/60 focus:border-cobalt-bright"
                 />
                 <button type="submit" className="btn-glass flex min-h-[48px] items-center rounded-full px-4 text-[13px] font-bold">
                   Join
