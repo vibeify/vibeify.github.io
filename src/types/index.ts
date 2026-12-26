@@ -15,6 +15,9 @@ export interface Track {
   source?: 'saavn' | 'itunes' | 'deezer' | 'audius' | 'musicbrainz'
   /** 30s preview, last-resort playback fallback for external tracks. */
   previewUrl?: string
+  /** Explicit-lyrics flag when the catalog states it (iTunes/Deezer).
+   *  Undefined = unknown; matching never guesses it either way. */
+  explicit?: boolean
 }
 
 export interface Album {
