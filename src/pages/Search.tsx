@@ -12,7 +12,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import type { Track } from '../types'
-import { cleanTitle, dedupe, deriveAlbums, deriveArtists, rankTracks, searchFallbackQueries } from '../utils/format'
+import { cleanTitle, dedupe, deriveAlbums, deriveArtists, editDist1, rankTracks, searchFallbackQueries } from '../utils/format'
 
 type Tab = 'songs' | 'albums' | 'artists' | 'playlists'
 type SortMode = 'relevance' | 'title' | 'shortest' | 'longest'
@@ -221,12 +221,20 @@ export default function SearchPage() {
     const words = q.split(/\s+/).filter(Boolean)
     const matches = artists.filter((a) => {
       const name = a.name.toLowerCase()
-      return (
+      const nameWords = name.split(/\s+/)
+      const matched =
         name === q ||
         name.startsWith(q) ||
         name.includes(q) ||
-        words.every((w) => name.split(/\s+/).some((part) => part.startsWith(w)))
-      )
+        // One-letter typo ("arjit" -> Arijit Singh) still finds the artist.
+        words.every((w) => nameWords.some((part) => part.startsWith(w) || editDist1(part, w)))
+      if (!matched) return false
+      // A one-off credit that merely shares a name with a mistyped song
+      // title (artist "Kesaria", one track, for the query "kesaria")
+      // must not become the Top Artist card above "Kesariya". Real
+      // artist intent shows up as several tracks in the results; an
+      // exact multi-word name match is unambiguous either way.
+      return a.tracks.length >= 3 || (name === q && words.length > 1)
     })
     if (!matches.length) return null
     return matches.sort((a, b) => {
