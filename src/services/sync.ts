@@ -1,5 +1,13 @@
 import { loadFirebase } from './firebase'
-import { emptyMeta, sameSong, useLibrary, type LibraryMeta } from '../store/library'
+import { emptyMeta, useLibrary, type LibraryMeta } from '../store/library'
+import {
+  mergePlaylists,
+  pickCollection as pick,
+  syncRetryDelayMs,
+  unionTracks,
+} from '../utils/syncMerge'
+
+export { syncRetryDelayMs }
 import type { Album, Playlist, Track } from '../types'
 import { sanitizeTracks } from '../utils/format'
 import { cleanPlaylistDescription, cleanPlaylistName, cleanText, safeHttpsUrl } from '../utils/validate'
@@ -79,27 +87,6 @@ function sanitize(remote: Partial<RemoteLibrary> | null): RemoteLibrary {
   }
 }
 
-function unionTracks(a: Track[], b: Track[]): Track[] {
-  const out = [...a]
-  for (const t of b) if (!out.some((x) => sameSong(x, t))) out.push(t)
-  return out
-}
-
-function mergePlaylists(local: Playlist[], remote: Playlist[]): Playlist[] {
-  const out = local.map((p) => ({ ...p, tracks: [...p.tracks] }))
-  for (const rp of remote) {
-    const existing = out.find((p) => p.id === rp.id)
-    if (existing) {
-      existing.tracks = unionTracks(existing.tracks, rp.tracks)
-      if (!existing.description && rp.description)
-        existing.description = rp.description
-    } else {
-      out.push(rp)
-    }
-  }
-  return out
-}
-
 function snapshot(): RemoteLibrary {
   const s = useLibrary.getState()
   // Bounded + sanitised at the write boundary: a corrupt/huge local
@@ -131,22 +118,6 @@ function snapshot(): RemoteLibrary {
   }
 }
 
-/** Which side wins a collection: newer meta, legacy (0/0) = union. */
-function pick<T>(local: T[], remote: T[], localAt: number, remoteAt: number, union: (a: T[], b: T[]) => T[]): T[] {
-  // A zero stamp means "never edited since timestamps existed" (legacy or
-  // guest data). Union then, so first login never loses either side; the
-  // merged push stamps both sides and LWW applies from then on. An empty
-  // side with a real stamp is a deliberate deletion and wins via LWW.
-  if (localAt === 0 || remoteAt === 0) {
-    if (!local.length) return remoteAt > 0 || !remote.length ? remote : local
-    if (!remote.length) return localAt > 0 || !local.length ? local : remote
-    return union(local, remote)
-  }
-  if (remoteAt > localAt) return remote
-  if (localAt > remoteAt) return local
-  return union(local, remote) // same stamp: identical or clock-tied, union is safe
-}
-
 let applyingRemote = false
 let pushTimer: ReturnType<typeof setTimeout> | null = null
 let pushDueAt = 0
@@ -164,11 +135,6 @@ let onSyncError: ((message: string) => void) | null = null
 let activeUid: string | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let retryAttempt = 0
-
-/** Bounded exponential backoff for a failed push (5s, 15s, 45s, 2m cap). */
-export function syncRetryDelayMs(attempt: number): number {
-  return Math.min(120000, 5000 * Math.pow(3, Math.max(0, attempt)))
-}
 
 function scheduleRetry(uid: string) {
   if (retryTimer || activeUid !== uid) return

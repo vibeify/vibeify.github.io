@@ -1,6 +1,6 @@
 import type { Album, Playlist, Track } from '../types'
-import { cleanTitle, dedupe, leadArtist, normTitle, sameSong, songKey } from '../utils/format'
-import { searchTracks } from './api/saavn'
+import { cleanTitle, dedupe, leadArtist, normTitle, sameSong, songKey } from '../utils/format.ts'
+import { searchTracks } from './api/saavn.ts'
 
 /**
  * VIBEIFY recommendation engine — explicit HYBRID, fully client-side.
