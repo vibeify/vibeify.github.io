@@ -1,6 +1,7 @@
 import type { Track } from '../../types'
 import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, rankTracks } from '../../utils/format'
 import { httpJson } from './http'
+import { isExtId, parseExtId, previewFor, searchCatalog } from './catalog'
 
 /**
  * VIBEIFY API service.
@@ -170,6 +171,9 @@ export async function searchTracks(rawQuery: string, signal?: AbortSignal): Prom
 
 /** Search, widening with parallel related queries only if results are thin. */
 export async function searchRich(query: string, min = 14, signal?: AbortSignal): Promise<Track[]> {
+  // Free iTunes + Deezer catalogs run in parallel so every row/search
+  // loads far more songs than the Saavn worker alone returns.
+  const catalogP = searchCatalog(query, 0, signal).catch(() => [] as Track[])
   let first: Track[]
   try {
     first = await searchTracks(query, signal)
@@ -181,7 +185,8 @@ export async function searchRich(query: string, min = 14, signal?: AbortSignal):
     if (signal?.aborted) throw e
     first = await searchTracks(query, signal)
   }
-  if (first.length >= min) return rankTracks(first, query)
+  const catalog = await catalogP
+  if (first.length + catalog.length >= min) return rankTracks(dedupe([...first, ...catalog]), query)
   const extra = await Promise.allSettled([
     searchTracks(`best of ${query}`, signal),
     searchTracks(`${query} songs`, signal),
@@ -189,6 +194,7 @@ export async function searchRich(query: string, min = 14, signal?: AbortSignal):
   ])
   const merged = dedupe([
     ...first,
+    ...catalog,
     ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),
   ])
   return rankTracks(merged, query)
@@ -232,7 +238,8 @@ export async function getStreamUrl(
   tries = 3,
   timeoutMs = 10000,
 ): Promise<string> {
-  if (!id || typeof id !== 'string' || id.length > 128 || /[\s/\\]/.test(id)) throw new Error('Stream unavailable for this track')
+  if (!id || typeof id !== 'string' || id.length > 512 || /[\s/\\]/.test(id)) throw new Error('Stream unavailable for this track')
+  if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs)
   if (!force) {
     const hit = streamCache.get(id)
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
@@ -256,6 +263,40 @@ export async function getStreamUrl(
     }
   }
   throw new Error(friendlyApiError(lastErr, 'Stream unavailable for this track'))
+}
+
+
+/**
+ * External catalog track (iTunes/Deezer): find the same song on Saavn
+ * by title+artist and stream that; 30s preview only if Saavn has no
+ * match. Resolved Saavn id is cached against the external id.
+ */
+const resolvedIds = new Map<string, string>()
+async function resolveExternalStream(
+  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000,
+): Promise<string> {
+  const known = resolvedIds.get(id)
+  if (known && !force) return getStreamUrl(known, force, kbps, tries, timeoutMs)
+  const meta = parseExtId(id)
+  if (meta) {
+    const queries = [`${meta.title} ${meta.artist}`, meta.title]
+    for (const q of queries) {
+      try {
+        const found = await searchTracks(q)
+        const want = meta.title.toLowerCase()
+        const match =
+          found.find((t) => t.title.toLowerCase().includes(want)) || found[0]
+        if (match && !isExtId(match.id)) {
+          if (resolvedIds.size > 300) resolvedIds.delete(resolvedIds.keys().next().value as string)
+          resolvedIds.set(id, match.id)
+          return getStreamUrl(match.id, force, kbps, tries, timeoutMs)
+        }
+      } catch { /* try next query / preview */ }
+    }
+  }
+  const preview = previewFor(id)
+  if (preview) return preview
+  throw new Error('Stream unavailable for this track')
 }
 
 export const COLLECTIONS: Record<string, { title: string; query: string; blurb: string }> = {

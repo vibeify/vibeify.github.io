@@ -1,0 +1,173 @@
+import type { Track } from '../../types'
+import { dedupe } from '../../utils/format'
+import { httpJson } from './http'
+
+/**
+ * Extra free catalog APIs (no key, no account) so Home/Search load far
+ * more songs than the Saavn worker alone returns:
+ *   iTunes Search  https://itunes.apple.com/search?term=&media=music
+ *                  &entity=song&limit=50&country=IN  (CORS-enabled)
+ *   Deezer         https://api.deezer.com/search?q=&limit=50&index=
+ *                  (no CORS -> supported JSONP mode, same as artist
+ *                  photos in services/artistImage.ts)
+ * These are catalog/metadata only. Playback still resolves through the
+ * Saavn API by title+artist match (see getStreamUrl in ./saavn); the
+ * 30s preview URL is kept only as a last-resort fallback.
+ */
+
+const b64url = (s: string): string => {
+  const bytes = new TextEncoder().encode(s)
+  let bin = ''
+  bytes.forEach((b) => { bin += String.fromCharCode(b) })
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+const unb64url = (s: string): string => {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'))
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))
+}
+
+/** External-catalog id carrying title+artist, so a liked/queued track
+ *  still resolves after reload with no registry. Format:
+ *  ext1.<b64url title>.<b64url artist> */
+export const extId = (title: string, artist: string): string =>
+  `ext1.${b64url(title.slice(0, 120))}.${b64url(artist.slice(0, 120))}`
+export const isExtId = (id: string): boolean => id.startsWith('ext1.')
+export function parseExtId(id: string): { title: string; artist: string } | null {
+  const parts = id.split('.')
+  if (parts.length !== 3 || parts[0] !== 'ext1') return null
+  try {
+    const title = unb64url(parts[1])
+    const artist = unb64url(parts[2])
+    return title ? { title, artist } : null
+  } catch {
+    return null
+  }
+}
+
+/** Preview fallback registry (session-only; previews expire). */
+const previews = new Map<string, string>()
+export const previewFor = (id: string): string | undefined => previews.get(id)
+const rememberPreview = (id: string, url?: string) => {
+  if (url && /^https:\/\//i.test(url)) {
+    if (previews.size > 400) previews.delete(previews.keys().next().value as string)
+    previews.set(id, url)
+  }
+}
+
+interface ItunesResult {
+  trackName?: string
+  artistName?: string
+  collectionName?: string
+  trackTimeMillis?: number
+  artworkUrl100?: string
+  previewUrl?: string
+  kind?: string
+}
+
+async function itunesSearch(query: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
+  const url =
+    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}` +
+    `&media=music&entity=song&limit=${limit}&country=IN`
+  const data = (await httpJson(url, {
+    signal, timeoutMs: 9000, retries: 1,
+    cacheTtlMs: 30 * 60 * 1000, staleTtlMs: 24 * 60 * 60 * 1000,
+    shouldCache: (d: unknown) => Array.isArray((d as { results?: unknown[] })?.results),
+  })) as { results?: ItunesResult[] }
+  return (data.results || [])
+    .filter((r) => r.trackName?.trim() && r.artistName?.trim())
+    .map((r) => {
+      const title = r.trackName!.trim()
+      const artist = r.artistName!.trim()
+      const id = extId(title, artist)
+      rememberPreview(id, r.previewUrl)
+      return {
+        id, title, artist,
+        duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0,
+        artwork: (r.artworkUrl100 || '').replace('100x100', '600x600'),
+        source: 'itunes' as const,
+        previewUrl: r.previewUrl,
+      }
+    })
+}
+
+interface DeezerTrack {
+  title?: string
+  duration?: number
+  preview?: string
+  artist?: { name?: string }
+  album?: { cover_big?: string; cover_medium?: string }
+}
+
+let jsonpSeq = 0
+function deezerJsonp(path: string): Promise<{ data?: DeezerTrack[] }> {
+  return new Promise((resolve, reject) => {
+    const callback = `__vibeifyCatalog${++jsonpSeq}_${Date.now().toString(36)}`
+    const script = document.createElement('script')
+    const cleanup = () => {
+      delete (window as unknown as Record<string, unknown>)[callback]
+      script.remove()
+    }
+    const timer = setTimeout(() => { cleanup(); reject(new Error('Deezer timed out')) }, 9000)
+    ;(window as unknown as Record<string, unknown>)[callback] = (payload: { data?: DeezerTrack[] }) => {
+      clearTimeout(timer); cleanup(); resolve(payload || {})
+    }
+    script.onerror = () => { clearTimeout(timer); cleanup(); reject(new Error('Deezer failed')) }
+    script.src = `https://api.deezer.com/${path}${path.includes('?') ? '&' : '?'}output=jsonp&callback=${callback}`
+    document.head.appendChild(script)
+  })
+}
+
+const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
+  list
+    .filter((r) => r.title?.trim() && r.artist?.name?.trim())
+    .map((r) => {
+      const title = r.title!.trim()
+      const artist = r.artist!.name!.trim()
+      const id = extId(title, artist)
+      rememberPreview(id, r.preview)
+      return {
+        id, title, artist,
+        duration: Number(r.duration) || 0,
+        artwork: r.album?.cover_big || r.album?.cover_medium || '',
+        source: 'deezer' as const,
+        previewUrl: r.preview,
+      }
+    })
+
+async function deezerSearch(query: string, limit: number, index: number): Promise<Track[]> {
+  if (typeof document === 'undefined') return []
+  const data = await deezerJsonp(`search?q=${encodeURIComponent(query)}&limit=${limit}&index=${index}`)
+  return mapDeezer(data.data)
+}
+
+/** Deezer global chart — a big fresh pool for Home/trending rows. */
+export async function deezerChart(limit = 50): Promise<Track[]> {
+  if (typeof document === 'undefined') return []
+  try {
+    return mapDeezer((await deezerJsonp(`chart/0/tracks?limit=${limit}`)).data)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Merged external catalog for a query. `page` paginates Deezer by
+ * index and widens iTunes; failures of either source are swallowed so
+ * the Saavn results always stand on their own.
+ */
+export async function searchCatalog(
+  query: string,
+  page = 0,
+  signal?: AbortSignal,
+): Promise<Track[]> {
+  const q = query.trim().slice(0, 120)
+  if (!q) return []
+  const [it, dz] = await Promise.allSettled([
+    page === 0 ? itunesSearch(q, 50, signal) : Promise.resolve([] as Track[]),
+    deezerSearch(q, 50, page * 50),
+  ])
+  return dedupe([
+    ...(it.status === 'fulfilled' ? it.value : []),
+    ...(dz.status === 'fulfilled' ? dz.value : []),
+  ])
+}

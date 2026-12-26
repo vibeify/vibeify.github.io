@@ -70,6 +70,7 @@ const HOST_LIMITS: Record<string, { concurrency: number; spacingMs: number }> = 
   'lrclib.net': { concurrency: 4, spacingMs: 40 },
   'api.lyrics.ovh': { concurrency: 2, spacingMs: 150 },
   'api.deezer.com': { concurrency: 4, spacingMs: 60 },
+  'itunes.apple.com': { concurrency: 4, spacingMs: 80 },
 }
 const DEFAULT_LIMIT = { concurrency: 4, spacingMs: 60 }
 

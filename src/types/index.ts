@@ -10,6 +10,11 @@ export interface Track {
   /** Artist this track was surfaced for (search ranking / artist page).
    *  Kept so credit lines show them first instead of truncating them away. */
   primaryArtist?: string
+  /** Catalog source. External (iTunes/Deezer) tracks resolve playback
+   *  through Saavn by title+artist; absent = Saavn-native. */
+  source?: 'saavn' | 'itunes' | 'deezer'
+  /** 30s preview, last-resort playback fallback for external tracks. */
+  previewUrl?: string
 }
 
 export interface Album {

@@ -96,6 +96,8 @@ export function sanitizeTrack(v: unknown): Track | null {
     artwork: art(t.artwork),
     albumArtwork: art(t.albumArtwork) || undefined,
     primaryArtist: asText(t.primaryArtist).trim().slice(0, 120) || undefined,
+    source: t.source === 'itunes' || t.source === 'deezer' ? t.source : undefined,
+    previewUrl: art(t.previewUrl) || undefined,
   }
 }
 
@@ -219,6 +221,8 @@ export const songKey = (t: { title: string; artist: string }) =>
 
 const betterCopy = (a: Track, b: Track): Track => {
   const score = (t: Track) =>
+    // Saavn-native copy plays directly; external copy must resolve first.
+    (!t.source || t.source === 'saavn' ? 3 : 0) +
     (t.duration >= 100 ? 2 : 0) + (t.artwork ? 1 : 0) +
     (/\b(cover|karaoke|remix|lofi|slowed|sped up)\b/i.test(t.title) ? -2 : 0)
   return score(b) > score(a) ? b : a

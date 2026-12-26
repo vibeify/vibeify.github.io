@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Track } from '../types'
 import { searchTracks } from '../services/api/saavn'
+import { searchCatalog } from '../services/api/catalog'
 import { dedupe, sameSong } from '../utils/format'
 
 /**
@@ -126,18 +127,24 @@ export function useMoreTracks({
 
   const loadMore = useCallback(() => {
     const cur = stateRef.current
-    if (!enabled || cur.loading || cur.exhausted || cur.round >= queriesRef.current.length) return
+    if (!enabled || cur.loading || cur.exhausted || cur.round >= queriesRef.current.length + 4) return
     const mySeq = ++seq.current
     setState({ ...cur, loading: true })
     void (async () => {
       let round = cur.round
       let extra = cur.extra
       // At most two catalog queries per scroll trigger.
-      for (let tries = 0; tries < 2 && round < queriesRef.current.length; tries++) {
-        const query = queriesRef.current[round]
+      for (let tries = 0; tries < 2 && round < queriesRef.current.length + 4; tries++) {
+        const query = queriesRef.current[round] ?? queriesRef.current[0] ?? ''
         round += 1
         try {
-          const found = await searchTracks(query)
+          // Each round also paginates the free Deezer catalog
+          // (index=round*50) so scrolling keeps finding new songs.
+          const [saavnFound, catalogFound] = await Promise.all([
+            searchTracks(query).catch(() => [] as Track[]),
+            searchCatalog(query, round).catch(() => [] as Track[]),
+          ])
+          const found = [...saavnFound, ...catalogFound]
           if (seq.current !== mySeq) return
           const seed = dedupe([...excludeRef.current, ...baseRef.current])
           const merged = dedupe([...seed, ...extra, ...found])
@@ -158,7 +165,7 @@ export function useMoreTracks({
         extra,
         round,
         loading: false,
-        exhausted: round >= queriesRef.current.length || total >= 160,
+        exhausted: round >= queriesRef.current.length + 4 || total >= 240,
       })
     })()
   }, [enabled, resetKey])
@@ -173,7 +180,7 @@ export function useMoreTracks({
     loadMore,
     loadingMore: current.loading,
     canLoadMore:
-      enabled && !current.exhausted && current.round < queries.length && tracks.length < 160,
+      enabled && !current.exhausted && current.round < queries.length + 4 && tracks.length < 240,
   }
 }
 
