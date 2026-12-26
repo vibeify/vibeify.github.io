@@ -1,7 +1,7 @@
 {
-  "versionCode": 24,
-  "versionName": "5.9",
+  "versionCode": 25,
+  "versionName": "6.0",
   "changelog": "VIBEIFY 5.9: iTunes and Deezer APIs for more songs, original simple buttons, smooth centred lyrics, auth refresh fix, Party fix.",
   "apkUrl": "https://vibeify.github.io/vibeify.apk",
-  "appVersion": "5.9"
+  "appVersion": "6.0"
 }
