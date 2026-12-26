@@ -55,9 +55,10 @@ export default function App() {
     // Admin-adjacent pages, Track…) competed with artwork/API traffic
     // on phone connections. Hover/focus preload covers the rest.
     const warm = () =>
-      [loaders.SearchPage, loaders.Explore, loaders.Library].forEach((load) =>
-        void load().catch(() => {}),
-      )
+      [loaders.SearchPage, loaders.Explore, loaders.Library, loaders.FeaturesPage]
+        .forEach((load, i) =>
+          setTimeout(() => void load().catch(() => {}), i * 700),
+        )
     const idle = window.requestIdleCallback?.bind(window)
     if (idle) {
       const id = idle(warm, { timeout: 4000 })
