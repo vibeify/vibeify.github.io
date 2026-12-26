@@ -345,7 +345,8 @@ const titleTokens = (t: string) => {
  * collapses original + remix/lofi/cover/lyrical variants and copies
  * credited to slightly different artist strings.
  */
-const editDist1 = (a: string, b: string): boolean => {
+/** True when two words are equal or one insertion/deletion/substitution apart. */
+export const editDist1 = (a: string, b: string): boolean => {
   if (a === b) return true
   if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false
   let i = 0, j = 0, edits = 0
@@ -475,7 +476,11 @@ export function dedupeTitles(tracks: Track[]): Track[] {
 const JUNK_VARIANT =
   /\b(cover|karaoke|ringtone|status|whatsapp|slowed|sped up|bass boosted|8d|nightcore|lofi|lo-fi|remix|reverb)\b/i
 
-export function rankTracks(tracks: Track[], query: string): Track[] {
+export function rankTracks(
+  tracks: Track[],
+  query: string,
+  opts?: { artistIntent?: boolean },
+): Track[] {
   const q = asText(query).toLowerCase().trim().replace(/\s+/g, ' ')
   if (!q) return tracks
   // Keep short words ("AP Dhillon", "Ed Sheeran", "KK") — dropping them
@@ -484,6 +489,26 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
   const FILLER = new Set(['song', 'songs', 'gaana', 'gana', 'music', 'audio', 'video', 'mp3', 'the', 'of', 'best', 'hits', 'hit'])
   const words = q.split(/\s+/).filter((w) => w.length >= 2 && !FILLER.has(w))
   const queryWantsVariant = JUNK_VARIANT.test(q)
+
+  // How often each artist credit appears in THIS result set. There is
+  // no popularity field on a Track, so credit frequency is the honest
+  // popularity proxy already in the data: searching "arijit" returns a
+  // page full of Arijit Singh credits, while an obscure artist who
+  // happens to share a name with a mistyped song title ("Kesaria",
+  // one track) appears once. Live failure 2026-12-26: "kesaria"
+  // ranked "It Is What It Is" by Kesaria first (exact artist match
+  // scored 1600) and the intended "Kesariya" ~12th (one-edit title
+  // match scored 14). Artist score therefore scales with frequency
+  // for one-word queries, and a near-exact whole title scores like
+  // the strong intent signal it is.
+  const creditFreq = new Map<string, number>()
+  for (const t of tracks) {
+    const parts = new Set(
+      asText(t.artist).split(',').map((p) => p.trim().toLowerCase()).filter(Boolean),
+    )
+    for (const part of parts) creditFreq.set(part, (creditFreq.get(part) || 0) + 1)
+  }
+  const freqOf = (part: string) => Math.min(creditFreq.get(part) || 0, 12)
 
   // Index of the credit that matches the query as an artist, -1 if none.
   // A phrase match ("arijit singh") or, for one-word queries, a word match
@@ -503,41 +528,77 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
     return idx
   }
 
+  const artistScore = (t: Track): number => {
+    const parts = asText(t.artist).split(',').map((p) => p.trim().toLowerCase()).filter(Boolean)
+    const ai = artistMatchIndex(t.artist)
+    if (ai >= 0) {
+      const part = parts[ai] || ''
+      // Multi-word phrase ("Arijit Singh") or a caller that knows the
+      // query IS an artist (artist page): artist intent is unambiguous
+      // and dominates, earlier credit = more primary.
+      if (opts?.artistIntent || words.length > 1) {
+        const base = part === q ? 1600 : part.startsWith(q) ? 1400 : 1200
+        return base - ai * 90
+      }
+      // One-word query is ambiguous — song title or artist? A frequent
+      // credit (real artist intent) scores high; a one-off exact-name
+      // credit must not bury a near-exact title match.
+      const f = freqOf(part)
+      const base =
+        part === q ? 330 + f * 42
+        : part.startsWith(q) ? 310 + f * 42
+        : part.split(/[^a-z0-9]+/).includes(q) ? 250 + f * 34
+        : 170 + f * 10
+      return base - ai * 55
+    }
+    // No phrase match: per-word credit hits, best credit per word.
+    // A one-letter typo of a frequent artist ("arjit" -> Arijit Singh
+    // all over the results) is strong intent; the same typo against a
+    // one-off credit is not.
+    let total = 0
+    for (const w of words) {
+      let best = 0
+      for (const part of parts) {
+        const aWords = part.split(/[^a-z0-9]+/).filter(Boolean)
+        if (aWords.includes(w)) best = Math.max(best, 80)
+        else if (w.length > 3 && aWords.some((a) => a.startsWith(w)))
+          best = Math.max(best, words.length === 1 ? 220 + freqOf(part) * 30 : 50)
+        else if (w.length >= 5 && aWords.some((a) => editDist1(a, w)))
+          best = Math.max(best, words.length === 1 ? 280 + freqOf(part) * 42 : 95)
+      }
+      total += best
+    }
+    return Math.min(total, 950)
+  }
+
   const score = (t: Track) => {
     const title = cleanTitle(asText(t.title)).toLowerCase()
     const titleWords = title.split(/[^a-z0-9]+/).filter(Boolean)
-    let s = 0
-    const ai = artistMatchIndex(t.artist)
-    if (ai >= 0) {
-      // Artist match dominates everything; earlier credit = more primary.
-      // "Arijit Singh, Mithoon" must outrank "Sachin-Jigar, Ed Sheeran,
-      // Arijit Singh, …" for the query "arijit".
-      s += 1000 + Math.max(0, 400 - ai * 120)
-      const part = asText(t.artist).split(',')[ai]?.trim().toLowerCase() || ''
-      if (part === q) s += 200
-      else if (part.startsWith(q)) s += 120
-    } else {
-      // Partial artist-word hits still beat unrelated tracks. Token-based
-      // so "dil" does not match inside an unrelated longer name.
-      const aWords = asText(t.artist).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-      for (const w of words) {
-        if (aWords.includes(w)) s += 60
-        else if (w.length > 3 && aWords.some((a) => a.startsWith(w))) s += 35
-        // One-letter typo ("arijit" typed "arjit", "kesariya" typed
-        // "kesaria") still ranks the right artist above unrelated
-        // tracks, without any extra API call.
-        else if (w.length >= 5 && aWords.some((a) => editDist1(a, w))) s += 28
-      }
-    }
-    if (title === q) s += 500
-    else if (title.startsWith(q)) s += 300
-    else if (title.includes(q)) s += 150
+    let s = artistScore(t)
+    // Whole-title intent: exact title, or every title word within one
+    // edit of the query ("kesaria" -> "Kesariya"). This must outrank
+    // an obscure exact-name artist and a longer title that merely
+    // starts with the typed word ("Kesaria Balam").
+    const fuzzyWholeTitle =
+      titleWords.length === words.length &&
+      titleWords.length > 0 &&
+      titleWords.every((tw, i) => tw === words[i] || editDist1(tw, words[i]))
+    if (title === q) s += 780
+    else if (fuzzyWholeTitle) s += 700
+    else if (title.startsWith(q)) s += 480
+    else if (
+      words.length === 1 &&
+      titleWords[0] &&
+      editDist1(titleWords[0], words[0])
+    )
+      s += 520
+    else if (title.includes(q)) s += 260
     // Whole-word title hits beat substring hits ("dil" in "Dil" > "Dildar").
     for (const w of words) {
-      if (titleWords.includes(w)) s += 40
-      else if (w.length > 3 && titleWords.some((tw) => tw.startsWith(w))) s += 18
-      else if (w.length >= 5 && titleWords.some((tw) => editDist1(tw, w))) s += 14
-      else if (title.includes(w)) s += 8
+      if (titleWords.includes(w)) s += 70
+      else if (w.length > 3 && titleWords.some((tw) => tw.startsWith(w))) s += 35
+      else if (w.length >= 5 && titleWords.some((tw) => editDist1(tw, w))) s += 55
+      else if (title.includes(w)) s += 10
     }
     // Prefer the real full-length recording over clips and junk variants
     // (unless the user explicitly searched for that variant).
