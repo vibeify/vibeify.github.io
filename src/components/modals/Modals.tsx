@@ -4,6 +4,7 @@ import { memo, useMemo, useState } from 'react'
 import { sameSong, useLibrary } from '../../store/library'
 import { useModalFocus } from '../../hooks/useModalFocus'
 import { useUi } from '../../store/ui'
+import { countLabel } from '../../utils/format'
 
 function Shell({
   open, onClose, title, children,
@@ -119,7 +120,7 @@ export const PlaylistPicker = memo(function PlaylistPicker() {
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] font-semibold text-cream">{p.name}</span>
               <span className="text-[12px] text-fog">
-                {p.tracks.length} songs
+                {countLabel(p.tracks.length, 'song')}
                 {alreadyAdded.has(p.id) ? ' · Already added' : ''}
               </span>
             </span>
