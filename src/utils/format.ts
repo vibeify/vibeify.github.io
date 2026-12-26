@@ -201,6 +201,7 @@ export function sanitizeTrack(v: unknown): Track | null {
     primaryArtist: asText(t.primaryArtist).trim().slice(0, 120) || undefined,
     source: t.source === 'itunes' || t.source === 'deezer' || t.source === 'audius' || t.source === 'musicbrainz' ? t.source : undefined,
     previewUrl: art(t.previewUrl) || undefined,
+    explicit: typeof t.explicit === 'boolean' ? t.explicit : undefined,
   }
 }
 
@@ -522,6 +523,10 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
       for (const w of words) {
         if (aWords.includes(w)) s += 60
         else if (w.length > 3 && aWords.some((a) => a.startsWith(w))) s += 35
+        // One-letter typo ("arijit" typed "arjit", "kesariya" typed
+        // "kesaria") still ranks the right artist above unrelated
+        // tracks, without any extra API call.
+        else if (w.length >= 5 && aWords.some((a) => editDist1(a, w))) s += 28
       }
     }
     if (title === q) s += 500
@@ -531,6 +536,7 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
     for (const w of words) {
       if (titleWords.includes(w)) s += 40
       else if (w.length > 3 && titleWords.some((tw) => tw.startsWith(w))) s += 18
+      else if (w.length >= 5 && titleWords.some((tw) => editDist1(tw, w))) s += 14
       else if (title.includes(w)) s += 8
     }
     // Prefer the real full-length recording over clips and junk variants
@@ -649,16 +655,23 @@ export const slugify = (s: string) => asText(s).toLowerCase().replace(/[^a-z0-9]
 const VERSION_TAGS = [
   'remix', 'lofi', 'slowed', 'sped up', 'karaoke', 'instrumental',
   'live', 'cover', 'reprise', 'acoustic', 'mashup', 'jhankar',
+  // Explicit/clean are different recordings to a listener who picked
+  // one: "(Explicit)" must not silently resolve to the clean edit.
+  'explicit', 'clean version', 'clean edit',
 ]
 const versionTagsOf = (title: string): Set<string> => {
   const t = ` ${asText(title).toLowerCase()} `
   return new Set(VERSION_TAGS.filter((tag) => t.includes(tag)))
 }
 export function matchConfidence(
-  want: { title: string; artist: string; duration?: number },
-  candidate: { title: string; artist: string; duration?: number },
+  want: { title: string; artist: string; duration?: number; explicit?: boolean },
+  candidate: { title: string; artist: string; duration?: number; explicit?: boolean },
 ): number {
   if (!sameSong(want, candidate)) return 0
+  // Known explicit/clean mismatch = wrong recording, however close the
+  // title. Unknown on either side (Saavn candidates) never blocks.
+  if (typeof want.explicit === 'boolean' && typeof candidate.explicit === 'boolean' &&
+      want.explicit !== candidate.explicit) return 0
   const wantTags = versionTagsOf(want.title)
   const candTags = versionTagsOf(candidate.title)
   for (const tag of wantTags) if (!candTags.has(tag)) return 0
@@ -670,7 +683,10 @@ export function matchConfidence(
   if (want.duration && candidate.duration) {
     const diff = Math.abs(want.duration - candidate.duration)
     if (diff <= 3) score += 5
-    else if (diff > 45) score -= 25
+    // >45s apart is a different edit/recording (extended, live, clip):
+    // penalise below the >=60 acceptance floor even for exact
+    // title+artist, so it can never silently play instead.
+    else if (diff > 45) score -= 40
   }
   return Math.max(0, Math.min(100, score))
 }
