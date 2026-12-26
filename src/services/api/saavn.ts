@@ -1,7 +1,7 @@
 import type { Track } from '../../types'
-import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, matchConfidence, rankTracks } from '../../utils/format'
-import { httpJson } from './http'
-import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog } from './catalog'
+import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, matchConfidence, rankTracks } from '../../utils/format.ts'
+import { httpJson } from './http.ts'
+import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog } from './catalog.ts'
 
 /**
  * VIBEIFY API service.

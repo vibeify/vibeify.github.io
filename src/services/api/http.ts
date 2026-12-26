@@ -1,4 +1,4 @@
-import { recordError } from '../observability'
+import { recordError } from '../observability.ts'
 
 /**
  * Centralized HTTP client for every catalog/lyrics/artist API call.

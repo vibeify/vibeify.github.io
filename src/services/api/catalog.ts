@@ -1,6 +1,6 @@
 import type { Track } from '../../types'
-import { dedupe } from '../../utils/format'
-import { httpJson } from './http'
+import { dedupe } from '../../utils/format.ts'
+import { httpJson } from './http.ts'
 
 /**
  * Extra free catalog APIs (no key, no account) so Home/Search load far
