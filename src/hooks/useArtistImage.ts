@@ -7,10 +7,15 @@ export type ArtistImageState =
   | { status: 'none'; src: null }
 
 /** Real artist photo (Deezer), resolved + cached by the artistImage service. */
-export function useArtistImage(name: string): ArtistImageState {
+export function useArtistImage(name: string, enabled = true): ArtistImageState {
   const [resolved, setResolved] = useState<{ name: string; url: string | null } | null>(null)
 
   useEffect(() => {
+    // Off-screen avatars must not fire Deezer JSONP lookups on mount:
+    // Home mounts ~20 artist cards, and those scripts competed with
+    // catalog/artwork traffic while the cards were far below the fold
+    // (initials showing for ages). Caller enables near the viewport.
+    if (!enabled) return
     if (peekArtistImage(name) !== undefined) return
     let alive = true
     void getArtistImage(name).then((url) => {
@@ -19,7 +24,7 @@ export function useArtistImage(name: string): ArtistImageState {
     return () => {
       alive = false
     }
-  }, [name])
+  }, [name, enabled])
 
   // Cache hit renders instantly (no shimmer flash on repeat visits).
   const peeked = peekArtistImage(name)
