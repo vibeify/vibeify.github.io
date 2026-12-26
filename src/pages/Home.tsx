@@ -481,6 +481,12 @@ export default function Home() {
   // each other either.
   const rows = useMemo(() => {
     const claimed: Track[] = hero ? [hero] : []
+    // Because-row seeds are headings further down: claim them FIRST,
+    // or the seed song also appears as a card in Quick Picks / Picked
+    // / Continue above its own heading (same song, two places).
+    for (const row of reco?.becauseRows || []) {
+      if (!claimed.some((x) => sameSong(x, row.seed))) claimed.push(row.seed)
+    }
     // Artwork uniqueness across Home: the catalog often gives unrelated
     // tracks one generic compilation poster ("Trending Love Songs",
     // "Romantic Classics"). A poster already shown for a different song
