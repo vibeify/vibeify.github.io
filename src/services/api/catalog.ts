@@ -94,6 +94,12 @@ const rememberPreview = (id: string, url?: string) => {
   }
 }
 
+/** Year from an ISO-ish catalog date ("2026-01-15", "2026"); junk -> undefined. */
+const releaseYearOf = (v?: string): number | undefined => {
+  const y = Number(String(v || '').slice(0, 4))
+  return Number.isInteger(y) && y >= 1900 && y <= 2100 ? y : undefined
+}
+
 interface ItunesResult {
   trackName?: string
   artistName?: string
@@ -101,6 +107,7 @@ interface ItunesResult {
   trackTimeMillis?: number
   artworkUrl100?: string
   previewUrl?: string
+  releaseDate?: string
   kind?: string
   trackExplicitness?: string
 }
@@ -129,6 +136,7 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
         artwork: (r.artworkUrl100 || '').replace('100x100', '600x600'),
         source: 'itunes' as const,
         previewUrl: r.previewUrl,
+        releaseYear: releaseYearOf(r.releaseDate),
         explicit: r.trackExplicitness === 'explicit' ? true
           : r.trackExplicitness === 'cleaned' || r.trackExplicitness === 'notExplicit' ? false
           : undefined,
@@ -139,6 +147,7 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
 interface DeezerTrack {
   title?: string
   duration?: number
+  release_date?: string
   preview?: string
   explicit_lyrics?: boolean
   artist?: { name?: string }
@@ -180,6 +189,7 @@ const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
         artwork: r.album?.cover_big || r.album?.cover_medium || '',
         source: 'deezer' as const,
         previewUrl: r.preview,
+        releaseYear: releaseYearOf(r.release_date),
         explicit: typeof r.explicit_lyrics === 'boolean' ? r.explicit_lyrics : undefined,
       }
     })
@@ -201,7 +211,7 @@ export async function deezerChart(limit = 50): Promise<Track[]> {
 }
 
 
-interface AudiusTrack { title?: string; duration?: number; user?: { name?: string }; artwork?: { '480x480'?: string; '150x150'?: string } }
+interface AudiusTrack { title?: string; duration?: number; release_date?: string; created_at?: string; user?: { name?: string }; artwork?: { '480x480'?: string; '150x150'?: string } }
 async function audiusSearch(query: string): Promise<Track[]> {
   const data = (await httpJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=VIBEIFY`, {
     timeoutMs: 9000, retries: 0, cacheTtlMs: 30*60*1000, staleTtlMs: 24*60*60*1000,
@@ -210,10 +220,11 @@ async function audiusSearch(query: string): Promise<Track[]> {
   return (data.data||[]).filter(r=>r.title?.trim()&&r.user?.name?.trim()).slice(0,25).map(r=>{
     const title=r.title!.trim(), artist=r.user!.name!.trim()
     return { id: extId(title,artist), title, artist, duration: Number(r.duration)||0,
-      artwork: r.artwork?.['480x480']||r.artwork?.['150x150']||'', source:'audius' as const }
+      artwork: r.artwork?.['480x480']||r.artwork?.['150x150']||'', source:'audius' as const,
+      releaseYear: releaseYearOf(r.release_date || r.created_at) }
   })
 }
-interface MbRecording { title?: string; length?: number; 'artist-credit'?: {name?:string}[]; releases?: {id?:string}[] }
+interface MbRecording { title?: string; length?: number; 'first-release-date'?: string; 'artist-credit'?: {name?:string}[]; releases?: {id?:string; date?:string}[] }
 async function musicBrainzSearch(query: string): Promise<Track[]> {
   const data = (await httpJson(`https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=25`, {
     timeoutMs: 9000, retries: 0, cacheTtlMs: 60*60*1000, staleTtlMs: 24*60*60*1000,
@@ -222,7 +233,8 @@ async function musicBrainzSearch(query: string): Promise<Track[]> {
   return (data.recordings||[]).filter(r=>r.title?.trim()&&r['artist-credit']?.[0]?.name?.trim()).map(r=>{
     const title=r.title!.trim(), artist=r['artist-credit']![0].name!.trim(), rel=r.releases?.[0]?.id
     return { id: extId(title,artist), title, artist, duration: r.length?Math.round(r.length/1000):0,
-      artwork: rel?`https://coverartarchive.org/release/${rel}/front-500`:'', source:'musicbrainz' as const }
+      artwork: rel?`https://coverartarchive.org/release/${rel}/front-500`:'', source:'musicbrainz' as const,
+      releaseYear: releaseYearOf(r['first-release-date'] || r.releases?.[0]?.date) }
   })
 }
 
