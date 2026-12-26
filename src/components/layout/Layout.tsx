@@ -1,6 +1,6 @@
 import {
   Cloud, Compass, Download, Code2, Heart, Home, Keyboard, LayoutGrid, Library, ListMusic, Moon,
-  PartyPopper, Plus, Radio, Search, Settings, ShieldCheck, Sparkles, User, WifiOff, Wrench, X,
+  PartyPopper, Plus, Radio, Search, Settings, ShieldCheck, Sparkles, WifiOff, Wrench, X,
 } from 'lucide-react'
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -133,7 +133,7 @@ const SidebarPlaylists = memo(function SidebarPlaylists() {
   const playlists = useLibrary((s) => s.playlists)
   const likedCount = useLibrary((s) => s.liked.length)
   return (
-    <div className="mt-2 min-h-[96px] flex-1 space-y-0.5 overflow-y-auto pr-1">
+    <div className="mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
     <Link
       to="/library"
       className="flex min-h-[48px] items-center gap-3 rounded-xl px-2.5 transition hover:bg-white/[0.04]"
@@ -476,7 +476,7 @@ export function Layout() {
             )}
           </nav>
 
-          <div className="mt-6 flex min-h-[190px] flex-1 flex-col">
+          <div className="mt-6 flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between px-2">
               <p className="eyebrow">Your Playlists</p>
               <button
@@ -505,45 +505,53 @@ export function Layout() {
             </button>
             <button
               onClick={() => setAuthOpen(true)}
-              className="mt-2 flex min-h-[52px] flex-none items-center gap-3 rounded-xl border border-line bg-panel px-3 text-left transition hover:border-cobalt-bright"
+              className={`mt-2 flex min-h-[52px] flex-none items-center gap-3 px-3 text-left transition ${
+                displayUser || authResolving
+                  ? 'rounded-xl border border-line bg-panel hover:border-cobalt-bright'
+                  : 'btn-cobalt justify-center rounded-full px-5'
+              }`}
               aria-label={displayUser ? 'Your account' : authResolving ? 'Restoring your session' : 'Log in to sync your library'}
             >
-              {displayUser?.photoURL ? (
-                <img
-                  src={displayUser.photoURL}
-                  alt=""
-                  referrerPolicy="no-referrer" decoding="async"
-                  className="h-9 w-9 flex-none rounded-full object-cover ring-2 ring-cobalt/60"
-                />
+              {!displayUser && !authResolving ? (
+                <span className="text-[14px] font-bold tracking-wide">Log in</span>
               ) : (
-                <span className={`grid h-9 w-9 flex-none place-items-center rounded-full bg-cobalt text-cream ${authResolving && !displayUser ? 'animate-pulse' : ''}`}>
-                  {displayUser ? (
-                    <span className="font-display text-[14px] font-bold">
-                      {displayUser.displayName.charAt(0).toUpperCase()}
+                <>
+                  {displayUser?.photoURL ? (
+                    <img
+                      src={displayUser.photoURL}
+                      alt=""
+                      referrerPolicy="no-referrer" decoding="async"
+                      className="h-9 w-9 flex-none rounded-full object-cover ring-2 ring-cobalt/60"
+                    />
+                  ) : (
+                    <span className={`grid h-9 w-9 flex-none place-items-center rounded-full bg-cobalt text-cream ${authResolving && !displayUser ? 'animate-pulse' : ''}`}>
+                      {displayUser ? (
+                        <span className="font-display text-[14px] font-bold">
+                          {displayUser.displayName.charAt(0).toUpperCase()}
+                        </span>
+                      ) : null}
                     </span>
-                  ) : authResolving ? null : (
-                    <User size={16} />
                   )}
-                </span>
+                  <span className="min-w-0 flex-1">
+                    {authResolving && !displayUser ? (
+                      <>
+                        <span className="block h-3.5 w-24 animate-pulse rounded-full bg-white/[0.08]" />
+                        <span className="mt-1.5 block h-2.5 w-16 animate-pulse rounded-full bg-white/[0.06]" />
+                      </>
+                    ) : (
+                      <>
+                        <span className="block truncate text-[13px] font-semibold text-cream">
+                          {displayUser?.displayName}
+                        </span>
+                        <span className="flex items-center gap-1 text-[11px] text-fog">
+                          <Cloud size={11} className="text-cobalt-bright" />
+                          Library synced
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </>
               )}
-              <span className="min-w-0 flex-1">
-                {authResolving && !displayUser ? (
-                  <>
-                    <span className="block h-3.5 w-24 animate-pulse rounded-full bg-white/[0.08]" />
-                    <span className="mt-1.5 block h-2.5 w-16 animate-pulse rounded-full bg-white/[0.06]" />
-                  </>
-                ) : (
-                  <>
-                    <span className="block truncate text-[13px] font-semibold text-cream">
-                      {displayUser ? displayUser.displayName : 'Log in'}
-                    </span>
-                    <span className="flex items-center gap-1 text-[11px] text-fog">
-                      <Cloud size={11} className="text-cobalt-bright" />
-                      {displayUser ? 'Library synced' : 'Sync your library'}
-                    </span>
-                  </>
-                )}
-              </span>
             </button>
             <div className="flex flex-none items-center gap-1 px-2 pt-4">
               <button
@@ -617,7 +625,11 @@ export function Layout() {
             )}
             {!isDesktop && (
             <button
-              className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream"
+              className={
+                displayUser || authResolving
+                  ? 'grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream'
+                  : 'btn-cobalt flex h-11 flex-none items-center rounded-full px-5 text-[14px] font-bold'
+              }
               onClick={() => setAuthOpen(true)}
               aria-label={displayUser ? 'Your account' : authResolving ? 'Restoring your session' : 'Log in to sync your library'}
             >
@@ -635,7 +647,7 @@ export function Layout() {
               ) : authResolving ? (
                 <span className="h-8 w-8 animate-pulse rounded-full bg-white/[0.08]" />
               ) : (
-                <User size={19} />
+                'Log in'
               )}
             </button>
             )}
@@ -691,8 +703,8 @@ export function Layout() {
               aria-hidden="true"
               className={
                 hasPlayer
-                  ? 'h-[calc(10.5rem+env(safe-area-inset-bottom))] md:h-10'
-                  : 'h-[calc(6rem+env(safe-area-inset-bottom))] md:h-10'
+                  ? 'h-[calc(11.5rem+env(safe-area-inset-bottom))] md:h-16'
+                  : 'h-[calc(6.5rem+env(safe-area-inset-bottom))] md:h-16'
               }
             />
           </main>
