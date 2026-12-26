@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Track } from '../types'
 import { searchCatalog } from '../services/api/catalog'
 import { dedupe, sameSong } from '../utils/format'
@@ -40,13 +40,18 @@ export function useInfiniteReveal({
     totalRef.current = total
   })
 
+  // Side effect (onLoadMore) lives outside the state updater: React may
+  // double-invoke updaters, which used to risk duplicate fetch rounds.
+  const countRef = useRef(count)
+  useEffect(() => { countRef.current = count })
   const reveal = useCallback(() => {
-    setState((prev) => {
-      const current = prev.key === resetKey ? prev.count : pageSize
-      if (current < totalRef.current) return { key: resetKey, count: current + pageSize }
-      if (canRef.current) loadMoreRef.current?.()
-      return prev
-    })
+    if (countRef.current < totalRef.current) {
+      const next = countRef.current + pageSize
+      countRef.current = next
+      setState({ key: resetKey, count: next })
+    } else if (canRef.current) {
+      loadMoreRef.current?.()
+    }
   }, [pageSize, resetKey])
 
   useEffect(() => {
@@ -65,11 +70,15 @@ export function useInfiniteReveal({
   return {
     visibleCount,
     sentinelRef,
+    /** Manual advance (button fallback when IO is unavailable). */
+    revealMore: reveal,
     /** Everything loaded is on screen and no more can be fetched. */
     exhausted: visibleCount >= total && !canLoadMore,
     hasMore: visibleCount < total || canLoadMore,
   }
 }
+
+const EMPTY_TRACKS: Track[] = []
 
 interface MoreState {
   key: string
@@ -90,7 +99,7 @@ export function useMoreTracks({
   queries,
   resetKey,
   enabled = true,
-  exclude = [],
+  exclude = EMPTY_TRACKS,
 }: {
   base: Track[]
   queries: string[]
@@ -166,11 +175,19 @@ export function useMoreTracks({
     })()
   }, [enabled, resetKey])
 
-  const tracks = current.extra.length
-    ? dedupe([...base, ...current.extra]).filter(
-        (t) => !exclude.some((x) => sameSong(x, t)),
-      )
-    : base
+  // dedupe is O(n^2) sameSong (regex-heavy normTitle per comparison):
+  // at the 240-track cap that is ~29k comparisons, so it must never run
+  // on an unrelated re-render (typing, reveal, player state).
+  const extra = current.extra
+  const tracks = useMemo(
+    () =>
+      extra.length
+        ? dedupe([...base, ...extra]).filter(
+            (t) => !exclude.some((x) => sameSong(x, t)),
+          )
+        : base,
+    [base, extra, exclude],
+  )
   return {
     tracks,
     loadMore,

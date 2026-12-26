@@ -91,6 +91,8 @@ export function AuthModal() {
   }
 
   const panelRef = useModalFocus<HTMLDivElement>(open, close)
+  const reduceMotion =
+    typeof document !== 'undefined' && document.documentElement.dataset.reduceMotion === 'true'
 
   const google = async () => {
     setError('')
@@ -127,7 +129,8 @@ export function AuthModal() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[90] grid place-items-end bg-black/70 backdrop-blur-sm sm:place-items-center sm:p-4"
+          transition={{ duration: reduceMotion ? 0.12 : 0.22, ease: 'easeOut' }}
+          className="modal-backdrop fixed inset-0 z-[90] grid place-items-end bg-black/70 backdrop-blur-sm sm:place-items-center sm:p-4"
           onClick={close}
           role="dialog"
           aria-modal="true"
@@ -136,11 +139,19 @@ export function AuthModal() {
           <motion.div
             ref={panelRef}
             tabIndex={-1}
-            initial={{ y: 40, opacity: 0, scale: 0.98 }}
+            initial={reduceMotion ? { opacity: 0 } : { y: 44, opacity: 0, scale: 0.98 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 30, opacity: 0 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="modal-scroll max-h-[calc(100dvh-0.5rem)] w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-panel px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:px-7 sm:pt-6"
+            exit={
+              reduceMotion
+                ? { opacity: 0, transition: { duration: 0.15 } }
+                : { y: 28, opacity: 0, scale: 0.985, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }
+            }
+            transition={
+              reduceMotion
+                ? { duration: 0.18, ease: 'easeOut' }
+                : { type: 'spring', damping: 30, stiffness: 340, mass: 0.9 }
+            }
+            className="modal-panel modal-scroll max-h-[calc(100dvh-0.5rem)] w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-panel px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:px-7 sm:pt-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sheet-handle" aria-hidden="true" />

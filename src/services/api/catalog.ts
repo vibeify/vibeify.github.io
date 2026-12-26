@@ -86,6 +86,8 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
       return {
         id, title, artist,
         duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0,
+        // Canonical 600px; Artwork/ArtistAvatar srcset downsizes per
+        // tile via hiResArtwork (mzstatic serves any ladder size).
         artwork: (r.artworkUrl100 || '').replace('100x100', '600x600'),
         source: 'itunes' as const,
         previewUrl: r.previewUrl,
@@ -131,6 +133,8 @@ const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
       return {
         id, title, artist,
         duration: Number(r.duration) || 0,
+        // cover_big is 500px canonical; renderers request 56-500px
+        // variants from the same dzcdn URL (see hiResArtwork).
         artwork: r.album?.cover_big || r.album?.cover_medium || '',
         source: 'deezer' as const,
         previewUrl: r.preview,
@@ -175,7 +179,7 @@ async function musicBrainzSearch(query: string): Promise<Track[]> {
   return (data.recordings||[]).filter(r=>r.title?.trim()&&r['artist-credit']?.[0]?.name?.trim()).map(r=>{
     const title=r.title!.trim(), artist=r['artist-credit']![0].name!.trim(), rel=r.releases?.[0]?.id
     return { id: extId(title,artist), title, artist, duration: r.length?Math.round(r.length/1000):0,
-      artwork: rel?`https://coverartarchive.org/release/${rel}/front-250`:'', source:'musicbrainz' as const }
+      artwork: rel?`https://coverartarchive.org/release/${rel}/front-500`:'', source:'musicbrainz' as const }
   })
 }
 

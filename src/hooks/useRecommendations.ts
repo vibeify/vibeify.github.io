@@ -21,18 +21,26 @@ export function useRecommendations() {
   const playlists = useLibrary((s) => s.playlists)
   const savedAlbums = useLibrary((s) => s.savedAlbums)
   const searchHistory = useLibrary((s) => s.searchHistory)
-  const byArtist = useStats((s) => s.byArtist)
-  const byTrack = useStats((s) => s.byTrack)
+  // Only totalPlays is subscribed: it moves once per song, whereas
+  // byArtist/byTrack are replaced every ~5s by the listening-seconds
+  // flush, which used to rebuild the whole taste profile (normTitle
+  // over up to 1000 liked + every playlist track) on Home/Search for
+  // the entire playback. Stats are read fresh via getState() whenever
+  // the profile rebuilds for a real taste change; the seconds-based
+  // weighting therefore refreshes on the next play/like, which is
+  // also when the fingerprint can move.
+  const totalPlays = useStats((s) => s.totalPlays)
   const personalized = useRecommendation((s) => s.personalized)
   const notInterested = useRecommendation((s) => s.notInterested)
   const tasteArtists = useRecommendation((s) => s.tasteArtists)
 
   const profile = useMemo(
-    () =>
+    () => {
+      const { byArtist, byTrack } = useStats.getState()
       // Personalization off (Settings): history is not used at all —
       // trending-only guest profile. Explicit "Not interested" hides
       // still apply, because that is a direct instruction, not tracking.
-      buildTasteProfile(
+      return buildTasteProfile(
         personalized
           ? {
               liked,
@@ -56,8 +64,11 @@ export function useRecommendations() {
               savedAlbums: [], searchHistory: [], notInterested,
               artistStats: [], trackPlays: {}, trackStats: {},
             },
-      ),
-    [liked, recent, followedArtists, playlists, savedAlbums, searchHistory, byArtist, byTrack, personalized, notInterested, tasteArtists],
+      )
+    },
+    // totalPlays stands in for byArtist/byTrack (see subscription note).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [liked, recent, followedArtists, playlists, savedAlbums, searchHistory, totalPlays, personalized, notInterested, tasteArtists],
   )
 
   const fingerprint = profile.fingerprint

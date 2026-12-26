@@ -79,6 +79,11 @@ interface LibraryState {
   clearSearchHistory: () => void
 }
 
+const likedIndexCache = new WeakMap<
+  Track[],
+  { ids: Set<string>; byTitle: Map<string, Track[]> }
+>()
+
 export const useLibrary = create<LibraryState>()(
   persist(
     (set, get) => ({
@@ -89,7 +94,32 @@ export const useLibrary = create<LibraryState>()(
       recent: [],
       searchHistory: [],
       meta: emptyMeta(),
-      isLiked: (t) => get().liked.some((x) => sameSong(x, t)),
+      // Indexed lookup: every visible TrackRow runs this selector on
+      // every library change, and liked can hold 1000 songs — a linear
+      // sameSong scan per row was O(rows x liked) regex work per play /
+      // like. The index is cached per liked-array identity (zustand
+      // only replaces that array when liked itself changes) and exact
+      // semantics are preserved: id hit, else sameSong confirmation
+      // only among tracks sharing the normalised title (a necessary
+      // condition in sameSong above).
+      isLiked: (t) => {
+        const liked = get().liked
+        let idx = likedIndexCache.get(liked)
+        if (!idx) {
+          idx = { ids: new Set(), byTitle: new Map() }
+          for (const x of liked) {
+            if (x.id) idx.ids.add(x.id)
+            const key = normTitle(x.title)
+            const bucket = idx.byTitle.get(key)
+            if (bucket) bucket.push(x)
+            else idx.byTitle.set(key, [x])
+          }
+          likedIndexCache.set(liked, idx)
+        }
+        if (t.id && idx.ids.has(t.id)) return true
+        const bucket = idx.byTitle.get(normTitle(t.title))
+        return !!bucket && bucket.some((x) => sameSong(x, t))
+      },
       toggleLike: (t) => {
         if (!sanitizeTrack(t)) return false
         const exists = get().isLiked(t)

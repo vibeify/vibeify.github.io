@@ -1,9 +1,10 @@
 import { motion } from 'framer-motion'
 import { Clock3, Flame, Heart, History, Pause, Play, RotateCcw, Shuffle, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
+import { sameTrackList } from '../components/cards/renderHelpers'
 import { AdSlot } from '../components/common/AdSlot'
 import { Artwork } from '../components/common/Artwork'
 import { InviteCard } from '../components/common/Growth'
@@ -33,7 +34,7 @@ function Reveal({ children }: { children: ReactNode }) {
   )
 }
 
-function TrackSection({
+const TrackSection = memo(function TrackSection({
   eyebrow, title, subtitle, slug, tracks, loading, error, retry,
 }: {
   eyebrow: string
@@ -65,10 +66,13 @@ function TrackSection({
       </Section>
     </Reveal>
   )
-}
+}, (a, b) =>
+  a.eyebrow === b.eyebrow && a.title === b.title && a.subtitle === b.subtitle &&
+  a.slug === b.slug && a.loading === b.loading && a.error === b.error &&
+  a.retry === b.retry && sameTrackList(a.tracks, b.tracks))
 
 /** Compact Spotify-style tile: artwork left, title/artist, play on hover/tap. */
-function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; tag: string }) {
+const QuickPickTile = memo(function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; tag: string }) {
   const playTrack = usePlayer((s) => s.playTrack)
   const toggle = usePlayer((s) => s.toggle)
   const isCurrent = usePlayer((s) => s.current?.id === track.id)
@@ -111,10 +115,11 @@ function QuickPickTile({ track, queue, tag }: { track: Track; queue: Track[]; ta
       </span>
     </button>
   )
-}
+}, (a, b) => a.track.id === b.track.id && a.track.artwork === b.track.artwork &&
+  a.tag === b.tag && sameTrackList(a.queue, b.queue))
 
 /** Continue-listening card; the current track shows its real progress. */
-function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
+const ContinueCard = memo(function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
   const playTrack = usePlayer((s) => s.playTrack)
   const toggle = usePlayer((s) => s.toggle)
   const isCurrent = usePlayer((s) => s.current?.id === track.id)
@@ -171,7 +176,8 @@ function ContinueCard({ track, queue }: { track: Track; queue: Track[] }) {
       </span>
     </button>
   )
-}
+}, (a, b) => a.track.id === b.track.id && a.track.artwork === b.track.artwork &&
+  a.track.duration === b.track.duration && sameTrackList(a.queue, b.queue))
 
 const MOODS: { slug: string; tone: string }[] = [
   { slug: 'romantic', tone: '#4a2e35' },
@@ -184,7 +190,7 @@ const MOODS: { slug: string; tone: string }[] = [
   { slug: 'focus', tone: '#2e3a4a' },
 ]
 
-function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork?: string }) {
+const MoodTile = memo(function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork?: string }) {
   const c = COLLECTIONS[slug]
   return (
     <Link
@@ -210,10 +216,10 @@ function MoodTile({ slug, tone, artwork }: { slug: string; tone: string; artwork
       </span>
     </Link>
   )
-}
+})
 
 /** Personalized recommendation row with explainability chips. */
-function RecoSection({
+const RecoSection = memo(function RecoSection({
   eyebrow, title, subtitle, items, loading, to,
 }: {
   eyebrow: string
@@ -224,8 +230,8 @@ function RecoSection({
   /** See-all destination, matching TrackSection/Trending rails. */
   to: string
 }) {
+  const queue = useMemo(() => items.map((r) => r.track), [items])
   if (!loading && !items.length) return null
-  const queue = items.map((r) => r.track)
   return (
     <Reveal>
       <Section eyebrow={eyebrow} title={title} subtitle={subtitle} to={to}>
@@ -241,12 +247,17 @@ function RecoSection({
       </Section>
     </Reveal>
   )
-}
+}, (a, b) =>
+  a.eyebrow === b.eyebrow && a.title === b.title && a.subtitle === b.subtitle &&
+  a.loading === b.loading && a.to === b.to &&
+  a.items.length === b.items.length &&
+  a.items.every((r, i) => r.track.id === b.items[i].track.id &&
+    r.track.artwork === b.items[i].track.artwork && r.reason === b.items[i].reason))
 
 /** Spotify-style Made For You playlist card: collage cover, mix name, artists, play. */
-function MixCard({ mix, covers }: { mix: RecoMix; covers: string[] }) {
+const MixCard = memo(function MixCard({ mix, covers }: { mix: RecoMix; covers: string[] }) {
   const playQueue = usePlayer((s) => s.playQueue)
-  const tracks = mix.tracks.map((r) => r.track)
+  const tracks = useMemo(() => mix.tracks.map((r) => r.track), [mix])
   return (
     <button
       onClick={() => void playQueue(tracks)}
@@ -274,7 +285,13 @@ function MixCard({ mix, covers }: { mix: RecoMix; covers: string[] }) {
       </span>
     </button>
   )
-}
+}, (a, b) =>
+  a.mix.id === b.mix.id && a.mix.title === b.mix.title &&
+  a.mix.subtitle === b.mix.subtitle && a.mix.accent === b.mix.accent &&
+  a.mix.tracks.length === b.mix.tracks.length &&
+  a.covers.length === b.covers.length &&
+  a.covers.every((c, i) => c === b.covers[i]) &&
+  a.mix.tracks.every((r, i) => r.track.id === b.mix.tracks[i].track.id))
 
 
 /** Cold-start taste picker: guests pick a few artists and the mixes
@@ -284,7 +301,7 @@ const TASTE_ARTISTS = [
   'Pritam', 'Anuv Jain', 'Badshah', 'Sunidhi Chauhan',
   'Prateek Kuhad', 'Pawan Singh', 'Ed Sheeran', 'Taylor Swift',
 ]
-function TastePicker() {
+const TastePicker = memo(function TastePicker() {
   const [picked, setPicked] = useState<string[]>([])
   const setTasteArtists = useRecommendation((st) => st.setTasteArtists)
   const dismiss = useRecommendation((st) => st.dismissTastePicker)
@@ -336,6 +353,15 @@ function TastePicker() {
       </Section>
     </Reveal>
   )
+})
+
+const heroAnim = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.09, delayChildren: 0.05 } },
+}
+const heroItem = {
+  hidden: { opacity: 0, y: 16 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] as const } },
 }
 
 export default function Home() {
@@ -362,13 +388,14 @@ export default function Home() {
       alive = false
     }
   }, [englishNonce])
+  const englishRetry = useCallback(() => setEnglishNonce((n) => n + 1), [])
   const english = {
     tracks: englishState.nonce === englishNonce ? englishState.tracks : [],
     loading: englishState.nonce !== englishNonce,
     error: englishState.nonce === englishNonce && englishState.error
       ? 'Could not load English hits. Check your connection and try again.'
       : null,
-    retry: () => setEnglishNonce((n) => n + 1),
+    retry: englishRetry,
   }
   const recent = useLibrary((s) => s.recent)
   const liked = useLibrary((s) => s.liked)
@@ -629,6 +656,7 @@ export default function Home() {
       newReleases.tracks, punjabi.tracks, romantic.tracks, english.tracks, liked, daily,
       jumpAlbums, jumpArtists, artists])
 
+  const quickQueue = useMemo(() => rows.quick.map((p) => p.track), [rows.quick])
   const hasJumpBack = rows.jumpAlbumsRow.length > 0 || rows.jumpArtistsRow.length > 0
   const [hour] = useState(() => new Date().getHours())
   const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -642,14 +670,6 @@ export default function Home() {
           ? 'Trending, romantic, Punjabi and everything in between — in HD.'
           : 'Wind down or turn it up — tonight’s picks are ready in HD.'
 
-  const heroAnim = {
-    hidden: {},
-    show: { transition: { staggerChildren: 0.09, delayChildren: 0.05 } },
-  }
-  const heroItem = {
-    hidden: { opacity: 0, y: 16 },
-    show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] as const } },
-  }
 
   return (
     <PageShell>
@@ -783,7 +803,7 @@ export default function Home() {
                   <QuickPickTile
                     key={`${tag}-${track.id}`}
                     track={track}
-                    queue={rows.quick.map((p) => p.track)}
+                    queue={quickQueue}
                     tag={tag}
                   />
                 ))}

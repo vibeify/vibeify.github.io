@@ -23,7 +23,7 @@ export default function TrackPage() {
   const playerPlaying = usePlayer((s) => s.playing)
   const toggle = usePlayer((s) => s.toggle)
   const playTrack = usePlayer((s) => s.playTrack)
-  const library = useLibrary()
+  const toggleLike = useLibrary((s) => s.toggleLike)
   const toast = useUi((s) => s.toast)
   const started = useRef('')
 
@@ -49,6 +49,7 @@ export default function TrackPage() {
       artwork,
     }
   }, [id, params])
+  const liked = useLibrary((s) => (track ? s.isLiked(track) : false))
   // More by this artist so a shared link is not a dead end. Skips the
   // generic placeholder artist (no real catalog query to make).
   const moreQuery =
@@ -58,7 +59,10 @@ export default function TrackPage() {
         ? track.title
         : 'trending hindi songs'
   const more = useTracks(moreQuery, 12)
-  const moreTracks = more.tracks.filter((t) => t.id !== track?.id).slice(0, 8)
+  const moreTracks = useMemo(
+    () => more.tracks.filter((t) => t.id !== track?.id).slice(0, 8),
+    [more.tracks, track],
+  )
 
   useEffect(() => {
     if (!track) return
@@ -104,7 +108,6 @@ export default function TrackPage() {
 
   const isCurrent = currentId === track.id
   const playing = isCurrent && playerPlaying
-  const liked = library.isLiked(track)
 
   return (
     <PageShell>
@@ -161,7 +164,7 @@ export default function TrackPage() {
               className={`icon-btn h-[54px] w-[54px] border border-line bg-panel ${liked ? 'text-cobalt-bright' : ''}`}
               aria-label={liked ? 'Unlike' : 'Like'}
               title={liked ? 'Unlike' : 'Like'}
-              onClick={() => toast(library.toggleLike(track) ? 'Added to Liked Songs' : 'Removed from Liked Songs')}
+              onClick={() => toast(toggleLike(track) ? 'Added to Liked Songs' : 'Removed from Liked Songs')}
             >
               <Heart size={20} className={liked ? 'fill-current' : ''} />
             </button>

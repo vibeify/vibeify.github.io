@@ -895,3 +895,286 @@ html[data-reduce-motion="true"] .page-enter { animation: none; }
 html[data-reduce-motion="true"] main section { animation: none; }
 html[data-reduce-motion="true"] .bottom-nav a.active svg,
 html[data-reduce-motion="true"] .sidebar-nav a.active svg { transform: none; }
+
+/* --- Animation pass (2026-12-26): one spring language everywhere ---
+   Rules for this layer: transform / translate / scale / opacity only
+   (compositor work, no layout, no shadow/filter animation), fill-mode
+   backwards so no finished animation leaves a transform behind (a
+   lingering transform becomes the containing block for fixed children
+   such as the track menu, which then opens offset from its button),
+   hover motion only on real hover devices, and explicit lite +
+   reduced-motion behaviour. No colours, sizes or layout change; the
+   Lyrics pill (.lyrics-btn) is deliberately not matched by any rule. */
+:root {
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);        /* gentle overshoot: icons, FABs, menus */
+  --spring-soft: cubic-bezier(0.22, 1, 0.36, 1);     /* no overshoot: pages, cards, rows */
+  --spring-sheet: cubic-bezier(0.32, 0.72, 0, 1);    /* iOS sheet curve: banners, nav */
+  --dur-press: 140ms;
+  --dur-pop: 220ms;
+  --dur-enter: 380ms;
+}
+
+/* Route change: single rise+fade (Layout keys .page-enter by section).
+   Backwards fill = the from-state applies during any delay, then the
+   element returns to no transform at all once settled. */
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-enter {
+  animation: page-enter var(--dur-enter) var(--spring-soft) backwards;
+  transform-origin: 50% 0;
+}
+
+/* Staggered cards/rows: tighter cascade than before (30ms steps,
+   capped), shorter travel, backwards fill (see header note). */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.stagger > * { animation: rise-in 0.45s var(--spring-soft) backwards; }
+.stagger > *:nth-child(2) { animation-delay: 0.03s; }
+.stagger > *:nth-child(3) { animation-delay: 0.06s; }
+.stagger > *:nth-child(4) { animation-delay: 0.09s; }
+.stagger > *:nth-child(5) { animation-delay: 0.12s; }
+.stagger > *:nth-child(6) { animation-delay: 0.15s; }
+.stagger > *:nth-child(7) { animation-delay: 0.18s; }
+.stagger > *:nth-child(8) { animation-delay: 0.21s; }
+.stagger > *:nth-child(n+9) { animation-delay: 0.24s; }
+.empty-state-in { animation: rise-in 0.4s var(--spring-soft) backwards; }
+
+/* Track rows (TrackRow + library history rows): quiet fade on mount —
+   also covers infinite-scroll appends — and a barely-there press.
+   No hover travel: a full-width row moving would overlap neighbours. */
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+main div.group.rounded-xl {
+  animation: row-in 0.35s var(--spring-soft) backwards;
+  transition: transform var(--dur-press) var(--spring-soft), opacity var(--dur-pop) var(--spring-soft);
+}
+main div.group.rounded-xl:active { transform: scale(0.997); }
+
+/* Cards: press settles the whole card; hover lift stays on .card-art
+   (already themed) so titles never shift under the cursor. Tailwind's
+   generic `transition` on these also animated box-shadow/filter —
+   narrowed here to compositor properties only. */
+main article.group, main a.group, main button.group {
+  transition:
+    transform 0.35s var(--spring-soft),
+    translate 0.35s var(--spring-soft),
+    scale var(--dur-press) var(--spring-soft),
+    opacity var(--dur-pop) var(--spring-soft);
+}
+main article.group:active { transform: scale(0.985); }
+main a.group:active { transform: scale(0.99); }
+/* button.group already carries Tailwind active:scale — stop the global
+   button press stacking on top of it (double-shrink looked mushy). */
+main button.group:active { transform: none; }
+.card-art { transition: transform 0.4s var(--spring-soft); }
+@media (hover: hover) and (pointer: fine) {
+  article.group:hover .card-art, a.group:hover .card-art { transform: translateY(-3px); }
+}
+article.group:active .card-art, a.group:active .card-art {
+  transform: scale(0.98);
+  transition-duration: var(--dur-press);
+}
+
+/* Artwork zoom: wrapper (Tailwind group-hover:scale) and the img fade
+   used to zoom together (~1.11x total, soft edges). One gentle zoom
+   on the wrapper, a whisper on the img, both on the same curve. */
+.artwork-wrap.transition {
+  transition:
+    transform 0.45s var(--spring-soft),
+    translate 0.45s var(--spring-soft),
+    scale 0.45s var(--spring-soft),
+    opacity 0.3s var(--spring-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .artwork-fade.is-loaded { transform: scale(1.02); }
+}
+.artwork-fade { transition: opacity 0.45s ease, transform 0.55s var(--spring-soft); }
+
+/* Hover play FAB: Tailwind v4 translate-y-2 uses the standalone
+   `translate` property, so the old transform:translateY(0) reveal
+   never cancelled the 8px offset. Reveal now clears both, with a
+   spring pop; touch devices keep it visible and seated. */
+.play-fab {
+  transition:
+    opacity var(--dur-pop) var(--spring-soft),
+    transform 0.3s var(--spring),
+    translate 0.3s var(--spring),
+    scale var(--dur-press) var(--spring-soft);
+}
+.group:hover .play-fab, .play-fab:focus-visible { translate: 0 0; }
+@media (hover: none) {
+  .play-fab { translate: 0 0; }
+}
+
+/* Menus/popovers (track menu, sleep timer, playback speed): pop from
+   their anchor instead of appearing. Transform combines with the
+   Tailwind translate property those menus use for positioning. */
+@keyframes menu-pop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+[role="menu"] {
+  animation: menu-pop var(--dur-pop) var(--spring) backwards;
+  transform-origin: 100% 0;
+}
+[role="menu"][aria-label="Playback speed"] {
+  transform-origin: 50% 100%;
+  animation-name: menu-pop-up;
+}
+@keyframes menu-pop-up {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Navigation: active icon springs, label settles, press is immediate.
+   Colour/background now snap (transform/opacity-only rule); the icon
+   motion carries the state change. */
+.sidebar-nav a, .bottom-nav a {
+  transition: transform var(--dur-press) var(--spring-soft), opacity var(--dur-pop) var(--spring-soft);
+}
+.sidebar-nav a svg, .bottom-nav a svg {
+  transition: transform 0.32s var(--spring);
+}
+.bottom-nav a span {
+  transition: transform 0.32s var(--spring), opacity var(--dur-pop) var(--spring-soft);
+}
+.bottom-nav a.active svg { transform: translateY(-2px) scale(1.12); }
+.bottom-nav a.active span { transform: scale(1.05); }
+.sidebar-nav a.active svg { transform: translateX(2px) scale(1.1); }
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-nav a:not(.active):hover svg { transform: translateX(2px); }
+}
+.sidebar-nav a:active, .bottom-nav a:active { transform: scale(0.97); }
+
+/* Chrome entrances (first paint / breakpoint remount only): bottom nav
+   sheets up, sidebar settles in, header fades down. Backwards fill so
+   fixed descendants are never re-anchored after settling. */
+@keyframes nav-sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.bottom-nav { animation: nav-sheet-in 0.45s var(--spring-sheet) backwards; }
+@keyframes sidebar-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.sidebar-nav { animation: sidebar-in 0.45s var(--spring-soft) backwards; }
+@keyframes header-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.app-header { animation: header-in 0.4s var(--spring-soft) backwards; }
+
+/* Banners (install prompt, offline strip): sheet up / fade in. */
+@keyframes banner-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.install-banner { animation: banner-in 0.4s var(--spring-sheet) backwards; }
+.offline-banner { animation: header-in 0.3s var(--spring-soft) backwards; }
+
+/* Modals / toasts: motion itself is the framer spring in the
+   components; CSS only guarantees the panel never animates layout
+   properties and the toast stack no longer transitions `bottom`
+   (a layout property) when the player/banner zone changes. */
+.modal-panel { transform-origin: 50% 100%; }
+@media (min-width: 640px) { .modal-panel { transform-origin: 50% 50%; } }
+.toast-stack { transition: none; }
+.toast-item { transform-origin: 50% 100%; }
+
+/* Player sheet + queue drawer: framer springs (transform only).
+   Contain overscroll so sheet scrolling never chains to the page. */
+div.player-dark[role="dialog"] {
+  transform-origin: 50% 100%;
+  overscroll-behavior: contain;
+}
+aside[aria-label="Queue"] {
+  transform-origin: 100% 50%;
+  overscroll-behavior: contain;
+}
+
+/* --- Lite mode (weak phones / Data Saver): same design, shorter and
+   cheaper motion — no stagger cascade, no hover travel, no backdrop
+   blur repaint, artwork fades without zoom. --- */
+html[data-perf="lite"] .page-enter { animation-duration: 0.22s; }
+html[data-perf="lite"] .stagger > *,
+html[data-perf="lite"] main div.group.rounded-xl,
+html[data-perf="lite"] .empty-state-in { animation-duration: 0.25s; animation-delay: 0s; }
+html[data-perf="lite"] .bottom-nav,
+html[data-perf="lite"] .sidebar-nav,
+html[data-perf="lite"] .app-header,
+html[data-perf="lite"] .install-banner,
+html[data-perf="lite"] .offline-banner { animation-duration: 0.2s; }
+html[data-perf="lite"] [role="menu"] { animation-duration: 0.15s; }
+html[data-perf="lite"] .group:hover .card-art,
+html[data-perf="lite"] .group:hover .artwork-fade.is-loaded { transform: none; }
+html[data-perf="lite"] .artwork-fade { transform: none; transition: opacity 0.3s ease; }
+html[data-perf="lite"] .artwork-fade.is-loaded { transform: none; }
+html[data-perf="lite"] .modal-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-perf="lite"] div.player-dark[role="dialog"] > div[aria-hidden]:not(.lyr-atmosphere) {
+  filter: blur(48px);
+}
+html[data-perf="lite"] .sidebar-nav a svg,
+html[data-perf="lite"] .bottom-nav a svg,
+html[data-perf="lite"] .bottom-nav a span { transition-duration: 0.18s; }
+
+/* --- Reduced motion (OS setting + in-app Settings toggle): entrances
+   and travel off entirely, state changes become instant/fade-only.
+   Lyrics styles keep their existing explicit opt-in exceptions above;
+   nothing here matches .lyr-* or .lyrics-btn. Modal/toast springs are
+   switched to fade-only in the components for the in-app toggle
+   (MotionConfig already covers the OS setting); the player sheet and
+   queue drawer get the same treatment here via transform override. --- */
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .stagger > *, main div.group.rounded-xl, .empty-state-in,
+  [role="menu"], .bottom-nav, .sidebar-nav, .app-header,
+  .install-banner, .offline-banner { animation: none; }
+  .group:hover .card-art, .group:hover .artwork-fade.is-loaded,
+  .bottom-nav a.active svg, .bottom-nav a.active span,
+  .sidebar-nav a.active svg, .sidebar-nav a:hover svg { transform: none; }
+  .skeleton::after { animation: none; }
+}
+html[data-reduce-motion="true"] .page-enter,
+html[data-reduce-motion="true"] .stagger > *,
+html[data-reduce-motion="true"] main div.group.rounded-xl,
+html[data-reduce-motion="true"] .empty-state-in,
+html[data-reduce-motion="true"] [role="menu"],
+html[data-reduce-motion="true"] .bottom-nav,
+html[data-reduce-motion="true"] .sidebar-nav,
+html[data-reduce-motion="true"] .app-header,
+html[data-reduce-motion="true"] .install-banner,
+html[data-reduce-motion="true"] .offline-banner { animation: none; }
+html[data-reduce-motion="true"] .group:hover .card-art,
+html[data-reduce-motion="true"] .group:hover .artwork-fade.is-loaded,
+html[data-reduce-motion="true"] .bottom-nav a.active svg,
+html[data-reduce-motion="true"] .bottom-nav a.active span,
+html[data-reduce-motion="true"] .sidebar-nav a.active svg,
+html[data-reduce-motion="true"] .sidebar-nav a:hover svg { transform: none; }
+@keyframes sheet-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+html[data-reduce-motion="true"] div.player-dark[role="dialog"],
+html[data-reduce-motion="true"] aside[aria-label="Queue"] {
+  transform: none !important;
+  animation: sheet-fade 0.18s ease backwards;
+}
+
+/* Sidebar short-viewport: compact nav so YOUR PLAYLISTS/Library never crowd */
+@media (max-height: 820px) {
+  .sidebar-shell { padding-top: 16px; padding-bottom: 16px; }
+  .sidebar-shell .sidebar-nav { margin-top: 20px; }
+  .sidebar-shell .sidebar-nav a { min-height: 40px; }
+  .sidebar-shell .sidebar-nav .ml-\[26px\] a { min-height: 32px; }
+}
+.sidebar-shell > * { flex-shrink: 0; }
+.sidebar-shell > div:last-of-type { flex-shrink: 1; }

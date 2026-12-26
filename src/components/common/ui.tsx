@@ -5,16 +5,31 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 export function Section({
-  eyebrow, title, subtitle, to, children,
+  eyebrow, title, subtitle, to, children, cvSize = 320,
 }: {
   eyebrow?: string
   title: string
   subtitle?: string
   to?: string
   children: ReactNode
+  /**
+   * Estimated height (px) for content-visibility: off-screen sections
+   * skip layout/paint (Home mounts ~18 sections / 150+ cards) while
+   * staying in the DOM for find-in-page, focus and screen readers.
+   * `auto` remembers the real height after first render, so the
+   * estimate only sizes sections never scrolled to. Pass 0 to disable.
+   */
+  cvSize?: number
 }) {
   return (
-    <section className="mt-10 first:mt-0 md:mt-12">
+    <section
+      className="mt-10 first:mt-0 md:mt-12"
+      style={
+        cvSize > 0
+          ? { contentVisibility: 'auto', containIntrinsicSize: `auto ${cvSize}px` }
+          : undefined
+      }
+    >
       <div className="mb-4 flex items-end justify-between gap-4 px-5 md:px-8">
         <div className="min-w-0">
           {eyebrow && <p className="eyebrow mb-1.5">{eyebrow}</p>}
@@ -40,7 +55,7 @@ export function Section({
 
 export function RowScroller({ children }: { children: ReactNode }) {
   return (
-    <div className="stagger no-scrollbar fade-edges flex snap-x snap-proximity gap-3.5 overflow-x-auto overscroll-x-contain scroll-smooth scroll-px-5 px-5 pb-2 md:gap-4 after:w-1 after:flex-none after:content-[''] md:scroll-px-8 md:px-8">
+    <div className="stagger no-scrollbar fade-edges flex gap-3.5 overflow-x-auto overscroll-x-contain scroll-px-5 px-5 pb-2 md:gap-4 after:w-1 after:flex-none after:content-[''] md:scroll-px-8 md:px-8">
       {children}
     </div>
   )

@@ -2,7 +2,7 @@ import {
   Cloud, Compass, Download, Code2, Heart, Home, Keyboard, LayoutGrid, Library, ListMusic, Moon,
   PartyPopper, Plus, Radio, Search, Settings, ShieldCheck, Sparkles, User, WifiOff, Wrench, X,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
@@ -19,6 +19,7 @@ import { isAdminUser, startPresence, updatePresencePage } from '../../services/a
 import { useSiteConfig } from '../../store/siteConfig'
 import { safeDecode } from '../../utils/format'
 import { COLLECTIONS } from '../../services/api/saavn'
+import { cvRow } from '../cards/renderHelpers'
 
 const YEAR = new Date().getFullYear()
 
@@ -122,6 +123,58 @@ function useKeyboardShortcuts() {
   }, [navigate])
 }
 
+/**
+ * Sidebar playlist list (up to 100 entries) with its own store
+ * subscriptions, memoized so shell re-renders (auth, modals, player
+ * presence) never re-render it, and playlist/like changes never
+ * re-render the shell or the routed page.
+ */
+const SidebarPlaylists = memo(function SidebarPlaylists() {
+  const playlists = useLibrary((s) => s.playlists)
+  const likedCount = useLibrary((s) => s.liked.length)
+  return (
+    <div className="mt-2 min-h-[96px] flex-1 space-y-0.5 overflow-y-auto pr-1">
+    <Link
+      to="/library"
+      className="flex min-h-[48px] items-center gap-3 rounded-xl px-2.5 transition hover:bg-white/[0.04]"
+    >
+      <span className="grid h-10 w-10 flex-none place-items-center rounded-lg bg-cobalt text-cream">
+        <Heart size={17} className="fill-current" />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] font-semibold text-cream">Liked Songs</span>
+        <span className="text-[12px] text-fog">{likedCount} songs</span>
+      </span>
+    </Link>
+    {playlists.map((p) => (
+      <Link
+        key={p.id}
+        to={`/playlist/${p.id}`}
+        style={cvRow}
+        className="flex min-h-[48px] items-center gap-3 rounded-xl px-2.5 transition hover:bg-white/[0.04]"
+      >
+        <span className="grid h-10 w-10 flex-none place-items-center overflow-hidden rounded-lg bg-panel text-fog">
+          {p.tracks[0]?.artwork ? (
+            <img src={p.tracks[0].artwork} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+          ) : (
+            <ListMusic size={17} />
+          )}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[13px] font-semibold text-cream">{p.name}</span>
+          <span className="text-[12px] text-fog">{p.tracks.length} songs</span>
+        </span>
+      </Link>
+    ))}
+    {!playlists.length && (
+      <p className="px-2.5 py-3 text-[13px] leading-relaxed text-fog">
+        Create a playlist and make it yours.
+      </p>
+    )}
+    </div>
+  )
+})
+
 export function Layout() {
   useKeyboardShortcuts()
   const isDesktop = useIsDesktop()
@@ -146,8 +199,16 @@ export function Layout() {
     }
   }, [])
   const location = useLocation()
-  const playlists = useLibrary((s) => s.playlists)
-  const likedCount = useLibrary((s) => s.liked.length)
+  // Name-only selector for the route title: subscribing to the whole
+  // playlists array + liked count re-rendered the entire shell (and
+  // the routed page under it) on every playlist/like change. The
+  // sidebar list itself lives in SidebarPlaylists with its own
+  // subscriptions, so it alone updates.
+  const routePlaylistName = useLibrary((s) =>
+    location.pathname.startsWith('/playlist/')
+      ? s.playlists.find((p) => p.id === safeDecode(location.pathname.slice('/playlist/'.length)))?.name
+      : undefined,
+  )
   const setCreateOpen = useUi((s) => s.setCreatePlaylistOpen)
   const setSettingsOpen = useUi((s) => s.setSettingsOpen)
   const authOpen = useUi((s) => s.authOpen)
@@ -256,8 +317,7 @@ export function Layout() {
     if (path.startsWith('/artist/')) { const n = seg('/artist/'); title = `${n} · VIBEIFY`; desc = `Listen to ${n} on VIBEIFY — top songs and albums.` }
     if (path.startsWith('/album/')) { const n = seg('/album/'); title = `${n} · VIBEIFY`; desc = `Listen to the album ${n} on VIBEIFY.` }
     if (path.startsWith('/playlist/')) {
-      const pl = playlists.find((p) => p.id === seg('/playlist/'))
-      title = pl ? `${pl.name} · VIBEIFY` : 'Playlist · VIBEIFY'
+      title = routePlaylistName ? `${routePlaylistName} · VIBEIFY` : 'Playlist · VIBEIFY'
       desc = 'Your playlist on VIBEIFY.'
     }
     if (path.startsWith('/party/')) { title = 'Join the party · VIBEIFY'; desc = 'Add songs and vote in this VIBEIFY party live queue.' }
@@ -270,7 +330,7 @@ export function Layout() {
     const noindex =
       !known || path === '/library' || path === '/admin' || path.startsWith('/playlist/') || path.startsWith('/party/')
     return { title, desc, noindex }
-  }, [location.pathname, playlists])
+  }, [location.pathname, routePlaylistName])
   useEffect(() => {
     if (!routeMeta) return
     document.title = routeMeta.title
@@ -340,7 +400,7 @@ export function Layout() {
         </div>
       )}
       {offline && (
-        <div role="status" className="flex flex-none items-center justify-center gap-2 bg-cobalt px-4 py-2 text-center text-[12px] font-semibold text-cream">
+        <div role="status" className="offline-banner flex flex-none items-center justify-center gap-2 bg-cobalt px-4 py-2 text-center text-[12px] font-semibold text-cream">
           <WifiOff size={14} /> You are offline — cached music and your library still work.
         </div>
       )}
@@ -350,7 +410,7 @@ export function Layout() {
             below instead, never both. */}
         {isDesktop && (
         <aside
-          className="no-scrollbar flex w-[212px] flex-none flex-col overflow-y-auto border-r border-line bg-ink px-4 pb-6 pt-6 lg:w-[264px] lg:px-5"
+          className="sidebar-shell no-scrollbar flex w-[212px] flex-none flex-col overflow-y-auto border-r border-line bg-ink px-4 pb-6 pt-6 lg:w-[264px] lg:px-5"
         >
           <Logo />
 
@@ -365,7 +425,7 @@ export function Layout() {
                 onFocus={() => preloadRoute(to)}
                 aria-label={label}
                 className={({ isActive }) =>
-                  `flex min-h-[48px] items-center gap-3.5 rounded-xl px-3.5 text-[14px] font-semibold transition ${
+                  `nav-item flex min-h-[48px] items-center gap-3.5 rounded-xl px-3.5 text-[14px] font-semibold ${
                     isActive
                       ? 'bg-cobalt/[0.18] text-cream shadow-[inset_0_0_0_1px_rgba(74,111,196,0.4)]'
                       : 'text-fog hover:bg-white/[0.04] hover:text-cream'
@@ -403,7 +463,7 @@ export function Layout() {
                 title="Admin"
                 aria-label="Admin"
                 className={({ isActive }) =>
-                  `flex min-h-[48px] items-center gap-3.5 rounded-xl px-3.5 text-[14px] font-semibold transition ${
+                  `nav-item flex min-h-[48px] items-center gap-3.5 rounded-xl px-3.5 text-[14px] font-semibold ${
                     isActive
                       ? 'bg-cobalt/[0.18] text-cream shadow-[inset_0_0_0_1px_rgba(74,111,196,0.4)]'
                       : 'text-cobalt-bright hover:bg-white/[0.04] hover:text-cream'
@@ -416,7 +476,7 @@ export function Layout() {
             )}
           </nav>
 
-          <div className="mt-8 flex min-h-0 flex-1 flex-col">
+          <div className="mt-6 flex min-h-[190px] flex-1 flex-col">
             <div className="flex items-center justify-between px-2">
               <p className="eyebrow">Your Playlists</p>
               <button
@@ -427,44 +487,7 @@ export function Layout() {
                 <Plus size={17} />
               </button>
             </div>
-            <div className="mt-2 min-h-[3rem] flex-1 space-y-0.5 overflow-y-auto pr-1">
-              <Link
-                to="/library"
-                className="flex min-h-[48px] items-center gap-3 rounded-xl px-2.5 transition hover:bg-white/[0.04]"
-              >
-                <span className="grid h-10 w-10 flex-none place-items-center rounded-lg bg-cobalt text-cream">
-                  <Heart size={17} className="fill-current" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-semibold text-cream">Liked Songs</span>
-                  <span className="text-[12px] text-fog">{likedCount} songs</span>
-                </span>
-              </Link>
-              {playlists.map((p) => (
-                <Link
-                  key={p.id}
-                  to={`/playlist/${p.id}`}
-                  className="flex min-h-[48px] items-center gap-3 rounded-xl px-2.5 transition hover:bg-white/[0.04]"
-                >
-                  <span className="grid h-10 w-10 flex-none place-items-center overflow-hidden rounded-lg bg-panel text-fog">
-                    {p.tracks[0]?.artwork ? (
-                      <img src={p.tracks[0].artwork} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                    ) : (
-                      <ListMusic size={17} />
-                    )}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-semibold text-cream">{p.name}</span>
-                    <span className="text-[12px] text-fog">{p.tracks.length} songs</span>
-                  </span>
-                </Link>
-              ))}
-              {!playlists.length && (
-                <p className="px-2.5 py-3 text-[13px] leading-relaxed text-fog">
-                  Create a playlist and make it yours.
-                </p>
-              )}
-            </div>
+            <SidebarPlaylists />
             {!navigator.userAgent.includes('VIBEIFY-Android') && (
               <a
                 href="/vibeify.apk"
@@ -551,7 +574,7 @@ export function Layout() {
 
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex min-w-0 flex-none items-center justify-between gap-2 px-4 pb-2 sm:gap-3 sm:px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] md:px-8 md:pt-6">
+          <header className="app-header flex min-w-0 flex-none items-center justify-between gap-2 px-4 pb-2 sm:gap-3 sm:px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] md:px-8 md:pt-6">
             {!isDesktop && <div className="min-w-0 shrink max-[380px]:[&_span]:hidden"><Logo /></div>}
             <p className="eyebrow hidden min-w-0 truncate md:block">VIBEIFY · Feel the music</p>
             <button
@@ -693,7 +716,7 @@ export function Layout() {
               onMouseEnter={() => preloadRoute(to)}
               onFocus={() => preloadRoute(to)}
               className={({ isActive }) =>
-                `flex min-h-[68px] flex-col items-center justify-center gap-1 text-[11px] font-semibold transition ${
+                `nav-item flex min-h-[68px] flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
                   isActive ? 'text-cobalt-bright' : 'text-fog'
                 }`
               }
@@ -710,7 +733,7 @@ export function Layout() {
         <div
           role="region"
           aria-label="Install VIBEIFY"
-          className={`fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-cobalt/40 bg-panel/95 p-3 shadow-2xl shadow-black/70 md:left-auto md:right-6 md:mx-0 ${
+          className={`install-banner fixed inset-x-3 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-cobalt/40 bg-panel/95 p-3 shadow-2xl shadow-black/70 md:left-auto md:right-6 md:mx-0 ${
             hasPlayer
               ? 'bottom-[calc(9.75rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem]'
               : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6'

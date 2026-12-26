@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Track } from '../types'
 import { friendlyApiError, isAbortError, searchRich } from '../services/api/saavn'
 
@@ -55,6 +55,7 @@ export function useTracks(query: string, min = 14) {
     tracks: current.tracks,
     loading: current.loading,
     error: current.error,
-    retry: () => setNonce((n) => n + 1),
+    // Stable identity so memoized sections receiving retry can skip renders.
+    retry: useCallback(() => setNonce((n) => n + 1), []),
   }
 }

@@ -183,7 +183,15 @@ const LyricRow = memo(function LyricRow(props: {
           opacity,
           transform: `scale(${scale}) translateZ(0)`,
           filter: blur ? `blur(${blur}px)` : undefined,
-          willChange: dist <= 2 ? 'transform, opacity, filter' : undefined,
+          // Only the active +-1 rows get compositor layers, and never
+          // for filter: promoting blurred text is what made scrolling
+          // repaint the whole list on phones.
+          willChange: dist <= 1 ? 'transform, opacity' : undefined,
+          // Opacity/scale glide; blur value snaps. Animating filter
+          // blur on every neighbouring row during the scroll spring
+          // was the main lyrics jank — the crossfade masks the snap.
+          transition:
+            'opacity 0.52s cubic-bezier(0.22,1,0.36,1), transform 0.52s cubic-bezier(0.22,1,0.36,1)',
         }}
       >
         {isActive && timings?.length
@@ -260,6 +268,7 @@ export function LyricsPanel({ track }: { track: Track }) {
   const nowWordRef = useRef<HTMLSpanElement | null>(null) // active word el (karaoke fill vars)
   const fillShownRef = useRef(0) // smoothed fill actually painted
   const fillWordRef = useRef('') // line:word the smoothed fill belongs to
+  const fillAtRef = useRef(0) // last fill paint (dt-based smoothing)
   const registerRef = useCallback((i: number, el: HTMLButtonElement | null) => {
     lineRefs.current[i] = el
   }, [])
@@ -367,11 +376,15 @@ export function LyricsPanel({ track }: { track: Track }) {
         const damping = 2 * Math.sqrt(stiffness) * 1.04
         const steps = Math.max(1, Math.round(dt / (1 / 240)))
         const h = dt / steps
+        let nextTop = box.scrollTop
         for (let k = 0; k < steps; k++) {
-          const accel = stiffness * (dest - box.scrollTop) - damping * scrollVelRef.current
+          const accel = stiffness * (dest - nextTop) - damping * scrollVelRef.current
           scrollVelRef.current += accel * h
-          box.scrollTop += scrollVelRef.current * h
+          nextTop += scrollVelRef.current * h
         }
+        // One write per frame, and none at all for sub-pixel moves
+        // (each scrollTop write repaints the masked, blurred list).
+        if (Math.abs(nextTop - box.scrollTop) > 0.05) box.scrollTop = nextTop
         if (Math.abs(dest - box.scrollTop) < 0.5 && Math.abs(scrollVelRef.current) < 8) {
           box.scrollTop = dest
           scrollVelRef.current = 0
@@ -415,14 +428,21 @@ export function LyricsPanel({ track }: { track: Track }) {
           positionedRef.current = true
         }
       }
-      // Word-by-word flash: which word of the active line is being sung.
+      // Word-by-word flash: which word of the active line is being
+      // sung (binary search — this runs every frame).
       let word = -1
       if (idx >= 0) {
         const words = wordTimings[idx] ?? []
-        for (let k = words.length - 1; k >= 0; k--) {
-          if (t + LEAD + off >= words[k].start) {
-            word = k
-            break
+        const target = t + LEAD + off
+        let lo = 0
+        let hi = words.length - 1
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1
+          if (words[mid].start <= target) {
+            word = mid
+            lo = mid + 1
+          } else {
+            hi = mid - 1
           }
         }
       }
@@ -456,11 +476,19 @@ export function LyricsPanel({ track }: { track: Track }) {
           const key = `${idx}:${word}`
           if (fillWordRef.current !== key) { fillWordRef.current = key; fillShownRef.current = raw }
           const target = raw >= 1 ? 1 : raw - 0.05 * Math.sin(Math.PI * raw)
-          const shown = fillShownRef.current + (target - fillShownRef.current) * 0.35
-          fillShownRef.current = Math.abs(target - shown) < 0.002 ? target : shown
-          const p = fillShownRef.current
-          el.style.setProperty('--fill-pct', `${(p * 100).toFixed(1)}%`)
-          el.style.setProperty('--fill-num', p.toFixed(3))
+          // Frame-rate independent smoothing (the old fixed 0.35/frame
+          // converged twice as fast on 120Hz phones as on 60Hz).
+          const dtMs = Math.min(50, Math.max(1, nowMs - (fillAtRef.current || nowMs)))
+          fillAtRef.current = nowMs
+          const alpha = 1 - Math.exp(-dtMs / 38)
+          const shown = fillShownRef.current + (target - fillShownRef.current) * alpha
+          const next = Math.abs(target - shown) < 0.002 ? target : shown
+          // Write CSS vars only when the painted value actually moves.
+          if (Math.abs(next - fillShownRef.current) > 0.0005 || next === target) {
+            fillShownRef.current = next
+            el.style.setProperty('--fill-pct', `${(next * 100).toFixed(1)}%`)
+            el.style.setProperty('--fill-num', next.toFixed(3))
+          }
         }
       }
       // Safety net: if active line drifted far from anchor (resize, panel
@@ -508,13 +536,19 @@ export function LyricsPanel({ track }: { track: Track }) {
         if (activeRef.current >= 0) scrollToLine(activeRef.current)
       }, HOLD_MS + 60)
     }
-    // Real user scroll only: wheel / touch-drag. NOT pointerdown (a tap on a
-    // line must seek + auto-scroll, not hold), NOT scroll (programmatic fires it).
+    // Real user scroll only: wheel / touch-drag / scrollbar drag.
+    // NOT pointerdown on a line (a tap must seek + auto-scroll, not
+    // hold) — scrollbar presses land on the box itself, lines don't.
+    const onScrollbarDown = (e: PointerEvent) => {
+      if (e.target === box) onUserScroll()
+    }
     box.addEventListener('wheel', onUserScroll, { passive: true })
     box.addEventListener('touchmove', onUserScroll, { passive: true })
+    box.addEventListener('pointerdown', onScrollbarDown, { passive: true })
     return () => {
       box.removeEventListener('wheel', onUserScroll)
       box.removeEventListener('touchmove', onUserScroll)
+      box.removeEventListener('pointerdown', onScrollbarDown)
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current)
       cancelScrollAnim()
     }
@@ -526,14 +560,34 @@ export function LyricsPanel({ track }: { track: Track }) {
     const box = listRef.current
     if (!box || !synced || typeof ResizeObserver === 'undefined') return
     let first = true
-    const ro = new ResizeObserver(() => {
-      if (first) { first = false; return }
-      if (activeRef.current >= 0 && Date.now() >= holdUntilRef.current) {
-        scrollToLine(activeRef.current, true)
+    let lastW = 0
+    let lastH = 0
+    let queued = 0
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect
+      if (first) {
+        first = false
+        lastW = rect?.width ?? 0
+        lastH = rect?.height ?? 0
+        return
       }
+      if (rect && Math.abs(rect.width - lastW) < 2 && Math.abs(rect.height - lastH) < 2) return
+      lastW = rect?.width ?? lastW
+      lastH = rect?.height ?? lastH
+      // Coalesce bursts (rotation, dvh settle) into one re-centre.
+      if (queued) return
+      queued = requestAnimationFrame(() => {
+        queued = 0
+        if (activeRef.current >= 0 && Date.now() >= holdUntilRef.current) {
+          scrollToLine(activeRef.current, true)
+        }
+      })
     })
     ro.observe(box)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      if (queued) cancelAnimationFrame(queued)
+    }
   }, [synced, scrollToLine])
 
   const onTapLine = useCallback((line: LyricLine, index: number) => {

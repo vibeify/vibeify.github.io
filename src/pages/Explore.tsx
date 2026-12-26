@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
@@ -12,43 +13,63 @@ const GENRES = [
   'bollywood', 'bhojpuri', 'punjabi', 'english', 'instrumental',
 ]
 
+const FEED_QUERIES = [
+  'bollywood hits', 'punjabi hits', 'romantic hindi songs',
+  'party hits hindi', 'sad hindi songs', 'english pop hits',
+]
+const EMPTY: never[] = []
+
 export default function Explore() {
   const trendingRaw = useTracks(COLLECTIONS.trending.query)
   const freshRaw = useTracks(COLLECTIONS['new-releases'].query)
-  const trendingTracks = dedupe(preferFullLength(trendingRaw.tracks)).slice(0, 14)
+  // All derivations memoized: dedupe/withoutSongs are O(n^2) sameSong
+  // and previously reran (with fresh array identities defeating every
+  // card memo) on each render, including every feed reveal.
+  const trendingTracks = useMemo(
+    () => dedupe(preferFullLength(trendingRaw.tracks)).slice(0, 14),
+    [trendingRaw.tracks],
+  )
   const trending = { ...trendingRaw, tracks: trendingTracks }
   // Cross-row dedupe: New Music never repeats a Trending song, and
   // Keep Exploring never repeats either row above it.
-  const freshTracks = withoutSongs(preferFullLength(freshRaw.tracks), trendingTracks).slice(0, 14)
+  const freshTracks = useMemo(
+    () => withoutSongs(preferFullLength(freshRaw.tracks), trendingTracks).slice(0, 14),
+    [freshRaw.tracks, trendingTracks],
+  )
   const fresh = { ...freshRaw, tracks: freshTracks }
   // Derived from tracks already fetched — no extra API calls.
-  const artists = deriveArtists([...trending.tracks, ...fresh.tracks]).slice(0, 12)
+  const artists = useMemo(
+    () => deriveArtists([...trendingTracks, ...freshTracks]).slice(0, 12),
+    [trendingTracks, freshTracks],
+  )
   // Album cards never repeat a poster already shown in the song rows
   // above (swap to another of the album's covers, else skip the album).
-  const shownArtwork = new Set(
-    [...trendingTracks, ...freshTracks].map((t) => t.artwork).filter(Boolean),
-  )
-  const albums = deriveAlbums([...fresh.tracks, ...trending.tracks])
-    .flatMap((a) => {
-      const covers = [...new Set(
-        [a.artwork, ...a.tracks.flatMap((t) => [t.albumArtwork, t.artwork])].filter(Boolean) as string[],
-      )]
-      const cover = covers.find((c) => !shownArtwork.has(c))
-      if (covers.length && !cover) return []
-      if (cover) shownArtwork.add(cover)
-      return [{ ...a, artwork: cover || '' }]
-    })
-    .slice(0, 12)
+  const albums = useMemo(() => {
+    const shownArtwork = new Set(
+      [...trendingTracks, ...freshTracks].map((t) => t.artwork).filter(Boolean),
+    )
+    return deriveAlbums([...freshTracks, ...trendingTracks])
+      .flatMap((a) => {
+        const covers = [...new Set(
+          [a.artwork, ...a.tracks.flatMap((t) => [t.albumArtwork, t.artwork])].filter(Boolean) as string[],
+        )]
+        const cover = covers.find((c) => !shownArtwork.has(c))
+        if (covers.length && !cover) return []
+        if (cover) shownArtwork.add(cover)
+        return [{ ...a, artwork: cover || '' }]
+      })
+      .slice(0, 12)
+  }, [trendingTracks, freshTracks])
   // Infinite "Keep Exploring" feed: starts from songs already fetched
   // (no extra calls), then pulls further catalog rounds on scroll.
-  const shownAbove = dedupe([...trendingTracks, ...freshTracks])
+  const shownAbove = useMemo(
+    () => dedupe([...trendingTracks, ...freshTracks]),
+    [trendingTracks, freshTracks],
+  )
   const feed = useMoreTracks({
-    base: [],
+    base: EMPTY,
     exclude: shownAbove,
-    queries: [
-      'bollywood hits', 'punjabi hits', 'romantic hindi songs',
-      'party hits hindi', 'sad hindi songs', 'english pop hits',
-    ],
+    queries: FEED_QUERIES,
     resetKey: 'explore',
     enabled: shownAbove.length > 0,
   })

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   ChevronDown, ChevronUp, Download, Gauge, GripVertical, Heart, ListMusic, ListPlus,
   Check, HardDriveDownload, Loader2, Maximize2, Minimize2, Moon, PartyPopper, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
-  AudioLines, SkipForward, Sparkles, Trash2, Volume2, VolumeX, X,
+  AudioLines, Music2, SkipForward, Sparkles, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -10,7 +10,7 @@ import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { AUDIO_QUALITIES, SPEEDS, useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
-import { cleanTitle, creditLine, fmtTime, fmtTotal } from '../../utils/format'
+import { artworkSrcSet, cleanTitle, creditLine, fmtTime, fmtTotal, hiResArtwork } from '../../utils/format'
 import { shareTrack } from '../../utils/share'
 import { Artwork } from '../common/Artwork'
 import { LyricsPanel } from './LyricsPanel'
@@ -130,6 +130,28 @@ function PlayButton({ large = false }: { large?: boolean }) {
   )
 }
 
+/**
+ * Visibility gate for rAF painters: the mini-player seek bar is
+ * display:none on phones and MobileProgress is display:none on
+ * desktop — neither should burn a 60fps loop. IntersectionObserver
+ * reports display:none as not intersecting.
+ */
+function useOnScreen<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [onScreen, setOnScreen] = useState(true)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(
+      (entries) => setOnScreen(entries.some((e) => e.isIntersecting)),
+      { rootMargin: '40px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+  return { ref, onScreen }
+}
+
 function SeekBar({ compact = false }: { compact?: boolean }) {
   const playing = usePlayer((s) => s.playing)
   // Repaint once on seek-while-paused (no rAF loop runs then).
@@ -141,59 +163,111 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
   const duration = usePlayer((s) => s.duration)
   const seek = usePlayer((s) => s.seek)
   const currentId = usePlayer((s) => s.current?.id)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const { ref: inputRef, onScreen } = useOnScreen<HTMLInputElement>()
   const timeRef = useRef<HTMLSpanElement>(null)
-  const [dragState, setDragState] = useState<{ id?: string; value: number } | null>(null)
-  const drag = dragState && dragState.id === currentId ? dragState.value : null
+  // Drag value lives in a ref + direct DOM paint: pointermove must not
+  // re-render React (the old setState-per-move fought the rAF painter).
   const dragRef = useRef<number | null>(null)
-  // Track change mid-drag clears the derived drag; keep the ref in sync
-  // outside render (setDrag below writes it synchronously on input).
+  const paintedRef = useRef({ fill: -1, second: -1 })
   useEffect(() => { dragRef.current = null }, [currentId])
-  // Paint progress straight to DOM via rAF: no React re-render per frame.
-  // The loop only runs while playing and visible; when paused/hidden we
-  // paint once (seek/track change/pause) instead of spinning at 60fps.
+
+  const paintValue = (t: number) => {
+    const el = inputRef.current
+    if (!el) return
+    const clamped = Math.min(Math.max(0, t), duration || 0)
+    // step="any": thumb glides continuously instead of snapping to
+    // 0.1s steps; keyboard jumps are handled explicitly below.
+    if (Math.abs(Number(el.value) - clamped) > 0.005) el.value = String(clamped)
+    const fill = duration > 0 ? Math.min(100, (clamped / duration) * 100) : 0
+    if (Math.abs(fill - paintedRef.current.fill) > 0.02) {
+      paintedRef.current.fill = fill
+      el.style.setProperty('--fill', `${fill}%`)
+    }
+    const second = Math.floor(clamped)
+    if (second !== paintedRef.current.second) {
+      paintedRef.current.second = second
+      if (timeRef.current) timeRef.current.textContent = fmtTime(clamped)
+      el.setAttribute('aria-valuetext', `${fmtTime(clamped)} of ${fmtTime(duration)}`)
+    }
+  }
+  const paintRef = useRef(paintValue)
   useEffect(() => {
-    let raf = 0
+    paintRef.current = paintValue
+  })
+
+  // Paint progress straight to DOM via rAF: no React re-render per
+  // frame. Loop only while playing, tab visible AND bar on screen;
+  // otherwise paint once (seek/track change/pause/resize into view).
+  useEffect(() => {
     const paint = () => {
-      const el = inputRef.current
-      if (el && dragRef.current == null) {
-        const t =
-          bufferingProgress ?? (playing ? engine.audio.currentTime || 0 : pausedProgress)
-        el.value = String(Math.min(t, duration || 0))
-        el.style.setProperty('--fill', `${duration > 0 ? Math.min(100, (t / duration) * 100) : 0}%`)
-        if (timeRef.current) timeRef.current.textContent = fmtTime(t)
-      }
+      if (dragRef.current != null) return
+      paintRef.current(
+        bufferingProgress ?? (playing ? engine.audio.currentTime || 0 : pausedProgress),
+      )
     }
     paint()
-    if (!playing) return
+    if (!playing || !onScreen) return
+    let raf = 0
     const tick = () => {
       if (!document.hidden) paint()
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [duration, currentId, playing, pausedProgress, bufferingProgress])
-  const setDrag = (v: number | null) => {
-    dragRef.current = v
-    setDragState(v == null ? null : { id: currentId, value: v })
+  }, [duration, currentId, playing, pausedProgress, bufferingProgress, onScreen])
+
+  const commitDrag = () => {
+    if (dragRef.current != null) seek(dragRef.current)
+    dragRef.current = null
   }
-  const value = drag ?? bufferingProgress ?? (playing ? engine.audio.currentTime : pausedProgress) ?? 0
+  const cancelDrag = () => {
+    // Pointer cancelled (scroll takeover, OS gesture): revert the
+    // preview instead of seeking, and never leave the painter frozen.
+    dragRef.current = null
+    paintRef.current(
+      bufferingProgress ?? (playing ? engine.audio.currentTime || 0 : pausedProgress),
+    )
+  }
+  const initial = bufferingProgress ?? pausedProgress
   return (
     <div className="flex w-full items-center gap-2.5">
-      {!compact && <span ref={timeRef} className="w-9 flex-none text-right text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(value)}</span>}
+      {!compact && <span ref={timeRef} className="w-9 flex-none text-right text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(initial)}</span>}
       <input
         ref={inputRef}
         type="range"
         min={0}
         max={duration || 0}
-        step={0.1}
+        step="any"
         defaultValue={0}
-        style={useFill(value, duration)}
+        // Inline transition:none — the global range rule eases
+        // `background` over .25s, which made the fill lag the thumb.
+        style={{ ...useFill(initial, duration), transition: 'none', touchAction: 'pan-y' }}
         aria-label="Seek"
         className="min-w-0 flex-1"
-        onChange={(e) => setDrag(Number(e.target.value))}
-        onPointerUp={() => { if (drag != null) seek(drag); setDrag(null) }}
-        onKeyUp={() => { if (drag != null) seek(drag); setDrag(null) }}
+        onChange={(e) => {
+          const v = Number(e.target.value)
+          dragRef.current = v
+          paintRef.current(v)
+        }}
+        onPointerUp={commitDrag}
+        onPointerCancel={cancelDrag}
+        onBlur={() => { if (dragRef.current != null) commitDrag() }}
+        onKeyDown={(e) => {
+          const base = dragRef.current ?? (playing ? engine.audio.currentTime : pausedProgress)
+          const step = e.shiftKey ? 15 : 5
+          let target: number | null = null
+          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') target = base + step
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') target = base - step
+          else if (e.key === 'PageUp') target = base + 30
+          else if (e.key === 'PageDown') target = base - 30
+          else if (e.key === 'Home') target = 0
+          else if (e.key === 'End') target = duration
+          if (target == null) return
+          e.preventDefault()
+          dragRef.current = null
+          seek(target)
+          paintRef.current(target)
+        }}
       />
       {!compact && <span className="w-9 flex-none text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(duration)}</span>}
     </div>
@@ -201,34 +275,191 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
 }
 
 /** Mobile progress line painted via rAF transform, zero re-renders.
- *  Loop gated on playing + visible; one paint when paused. */
+ *  Loop gated on playing + tab visible + on screen (it is md:hidden,
+ *  so desktop never runs it); one paint when paused. */
 function MobileProgress() {
-  const ref = useRef<HTMLDivElement>(null)
+  const { ref, onScreen } = useOnScreen<HTMLDivElement>()
   const playing = usePlayer((s) => s.playing)
   const currentId = usePlayer((s) => s.current?.id)
   const progress = usePlayer((s) => (s.playing ? 0 : s.progress))
   const bufferingProgress = usePlayer((s) => (s.buffering ? s.progress : null))
   const storeDuration = usePlayer((s) => s.duration)
+  const paintedRef = useRef(-1)
   useEffect(() => {
-    let raf = 0
     const paint = () => {
       // Buffering/paused: store position, not a stale deck clock.
       const d = bufferingProgress != null || !playing ? storeDuration : engine.audio.duration
       const t =
         bufferingProgress ?? (playing ? engine.audio.currentTime : progress)
-      const pct = Number.isFinite(d) && d > 0 ? t / d : 0
-      if (ref.current) ref.current.style.transform = `scaleX(${Math.min(1, Math.max(0, pct))})`
+      const pct = Number.isFinite(d) && d > 0 ? Math.min(1, Math.max(0, t / d)) : 0
+      // Skip identical transforms (paused clock, buffering stall).
+      if (ref.current && Math.abs(pct - paintedRef.current) > 0.0004) {
+        paintedRef.current = pct
+        ref.current.style.transform = `scaleX(${pct})`
+      }
     }
     paint()
-    if (!playing) return
+    if (!playing || !onScreen) return
+    let raf = 0
     const tick = () => {
       if (!document.hidden) paint()
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing, currentId, progress, bufferingProgress, storeDuration])
-  return <div ref={ref} className="absolute left-0 top-0 h-[3px] w-full origin-left bg-cobalt-bright md:hidden" style={{ transform: 'scaleX(0)' }} />
+  }, [playing, currentId, progress, bufferingProgress, storeDuration, onScreen, ref])
+  return (
+    <div
+      ref={ref}
+      className="absolute left-0 top-0 h-[3px] w-full origin-left bg-cobalt-bright md:hidden"
+      style={{ transform: 'scaleX(0)', willChange: 'transform' }}
+    />
+  )
+}
+
+/**
+ * Full-player cover with a real crossfade: the outgoing cover stays
+ * mounted under the incoming one, which fades/scales in only after
+ * it has decoded (next-track art is preloaded by the player store,
+ * so this is normally instant). Sized srcset: 56px thumb in mobile
+ * lyrics mode, ~440px hero otherwise — never the 1000px original.
+ */
+function PlayerArtwork({
+  src,
+  trackId,
+  lyricsOpen,
+}: {
+  src?: string
+  trackId: string
+  lyricsOpen: boolean
+}) {
+  const dataSaver = useSettings((s) => s.dataSaver)
+  const [layers, setLayers] = useState<{ id: string; src?: string; ready: boolean }[]>([
+    { id: trackId, src, ready: false },
+  ])
+  const [prevId, setPrevId] = useState(trackId)
+  if (trackId !== prevId) {
+    setPrevId(trackId)
+    setLayers((prev) => [...prev.slice(-1), { id: trackId, src, ready: false }])
+  }
+  const markReady = (id: string) =>
+    setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ready: true } : l)))
+  // Once the top layer is in, drop the outgoing one.
+  const top = layers[layers.length - 1]
+  useEffect(() => {
+    if (!top?.ready || layers.length < 2) return
+    const t = setTimeout(() => setLayers((prev) => prev.slice(-1)), 600)
+    return () => clearTimeout(t)
+  }, [top?.ready, layers.length])
+
+  const srcSetFor = (layerSrc?: string) =>
+    layerSrc
+      ? artworkSrcSet(layerSrc, dataSaver ? [50, 100, 150, 250] : [50, 100, 250, 400, 500, 600, 800, 1000])
+      : undefined
+  const sizes = lyricsOpen
+    ? '(max-width: 639px) 56px, (max-width: 767px) 64px, 430px'
+    : '(max-width: 767px) 84vw, 440px'
+  return (
+    <div
+      className={`relative aspect-square overflow-hidden transition-[width,border-radius] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        lyricsOpen
+          ? 'lyr-artwork w-14 rounded-[14px] sm:w-16 sm:rounded-[16px] md:w-full md:rounded-[32px]'
+          : 'w-full rounded-[28px] shadow-2xl shadow-black/80'
+      }`}
+    >
+      <span className="artwork-placeholder" aria-hidden="true">
+        <Music2 className="artwork-placeholder-icon" strokeWidth={1.6} />
+      </span>
+      {layers.map((layer, i) =>
+        layer.src ? (
+          <img
+            key={layer.id}
+            src={hiResArtwork(layer.src, dataSaver ? 250 : 500)}
+            srcSet={srcSetFor(layer.src)}
+            sizes={sizes}
+            alt=""
+            decoding="async"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            fetchPriority={i === layers.length - 1 ? 'high' : 'low'}
+            ref={(el) => {
+              if (el?.complete && el.naturalWidth > 0 && !layer.ready) markReady(layer.id)
+            }}
+            onLoad={(e) => {
+              const el = e.currentTarget
+              if (typeof el.decode === 'function') {
+                el.decode().then(
+                  () => markReady(layer.id),
+                  () => markReady(layer.id),
+                )
+              } else markReady(layer.id)
+            }}
+            onError={() => markReady(layer.id)}
+            className="absolute inset-0 h-full w-full object-cover"
+            style={{
+              opacity: layer.ready ? 1 : 0,
+              transform: layer.ready ? 'scale(1)' : 'scale(1.04)',
+              transition:
+                'opacity 0.55s cubic-bezier(0.22,1,0.36,1), transform 0.7s cubic-bezier(0.22,1,0.36,1)',
+            }}
+          />
+        ) : null,
+      )}
+    </div>
+  )
+}
+
+/**
+ * Blurred full-screen backdrop, crossfading between tracks at a
+ * small size (250px is plenty under a 56px blur — the old code
+ * painted the full 500-1000px cover, blurred, every frame).
+ */
+function PlayerBackdrop({ src, trackId, lyricsOpen }: { src?: string; trackId: string; lyricsOpen: boolean }) {
+  const dataSaver = useSettings((s) => s.dataSaver)
+  const sized = src ? hiResArtwork(src, dataSaver ? 150 : 250) : undefined
+  const [layers, setLayers] = useState<{ id: string; src?: string; ready: boolean }[]>([
+    { id: trackId, src: sized, ready: false },
+  ])
+  const [prevId, setPrevId] = useState(trackId)
+  if (trackId !== prevId) {
+    setPrevId(trackId)
+    setLayers((prev) => [...prev.slice(-1), { id: trackId, src: sized, ready: false }])
+  }
+  const markReady = (id: string) =>
+    setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ready: true } : l)))
+  const top = layers[layers.length - 1]
+  useEffect(() => {
+    if (!top?.ready || layers.length < 2) return
+    const t = setTimeout(() => setLayers((prev) => prev.slice(-1)), 750)
+    return () => clearTimeout(t)
+  }, [top?.ready, layers.length])
+  return (
+    <>
+      {layers.map((layer) =>
+        layer.src ? (
+          <img
+            key={layer.id}
+            src={layer.src}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            fetchPriority="low"
+            ref={(el) => {
+              if (el?.complete && el.naturalWidth > 0 && !layer.ready) markReady(layer.id)
+            }}
+            onLoad={() => markReady(layer.id)}
+            onError={() => markReady(layer.id)}
+            className={`lyr-bg-drift pointer-events-none fixed inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+              lyricsOpen ? 'opacity-[0.62]' : 'opacity-30'
+            }`}
+            style={{ opacity: layer.ready ? undefined : 0 }}
+          />
+        ) : null,
+      )}
+    </>
+  )
 }
 
 function VolumeControl({ full = false }: { full?: boolean }) {
@@ -254,7 +485,7 @@ function VolumeControl({ full = false }: { full?: boolean }) {
         max={1}
         step={0.01}
         value={muted ? 0 : volume}
-        style={useFill(muted ? 0 : volume, 1)}
+        style={{ ...useFill(muted ? 0 : volume, 1), transition: 'none' }}
         aria-label="Volume"
         title="Volume"
         className={full ? 'w-20 min-w-0 sm:w-24' : 'w-24'}
@@ -402,7 +633,7 @@ export function PlayerBar() {
             aria-label="Expand player"
           >
             {current.artwork && (
-              <Artwork src={current.artwork} eager className="h-12 w-12 flex-none rounded-xl object-cover md:h-14 md:w-14" />
+              <Artwork src={current.artwork} eager sizes="(max-width: 767px) 48px, 56px" className="h-12 w-12 flex-none rounded-xl object-cover md:h-14 md:w-14" />
             )}
             <span className="min-w-0">
               <span className="block truncate text-[14px] font-semibold text-cream">
@@ -562,13 +793,7 @@ export function FullPlayer() {
           aria-modal="true"
           aria-label="Now playing"
         >
-          {current.artwork && (
-            <img
-              src={current.artwork}
-              alt=""
-              className={`lyr-bg-drift pointer-events-none fixed inset-0 h-full w-full object-cover transition-opacity duration-700 ${lyricsOpen ? 'opacity-[0.62]' : 'opacity-30'}`}
-            />
-          )}
+          <PlayerBackdrop src={current.artwork} trackId={current.id} lyricsOpen={lyricsOpen} />
           <div className="lyr-vignette pointer-events-none fixed inset-0" />
           <div aria-hidden className="lyr-atmosphere pointer-events-none fixed inset-0" />
           <div aria-hidden className="pointer-events-none fixed -left-32 top-[8%] h-96 w-96 rounded-full bg-cobalt/30 blur-[130px]" />
@@ -662,23 +887,11 @@ export function FullPlayer() {
             >
             <div className={`relative flex-none ${lyricsOpen ? 'mt-3 md:mx-auto md:mt-2 md:w-[min(430px,100%,38dvh)]' : 'mx-auto mt-3 w-[min(440px,84vw,42dvh)] sm:mt-6 sm:w-[min(440px,86vw,46dvh)]'}`}>
               {lyricsOpen && current.artwork && (
-                <img src={current.artwork} alt="" aria-hidden decoding="async" fetchPriority="low" className="lyr-art-glow pointer-events-none absolute inset-0 hidden h-full w-full rounded-[32px] object-cover md:block" />
+                <img src={hiResArtwork(current.artwork, 150)} alt="" aria-hidden decoding="async" referrerPolicy="no-referrer" draggable={false} fetchPriority="low" className="lyr-art-glow pointer-events-none absolute inset-0 hidden h-full w-full rounded-[32px] object-cover md:block" />
               )}
-              <motion.img
-                key={current.id}
-                initial={{ opacity: 0, scale: 0.94, y: 16 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                src={current.artwork}
-                alt=""
-                className={`relative aspect-square object-cover transition-[width,border-radius] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  lyricsOpen
-                    ? 'lyr-artwork w-14 rounded-[14px] sm:w-16 sm:rounded-[16px] md:w-full md:rounded-[32px]'
-                    : 'w-full rounded-[28px] shadow-2xl shadow-black/80'
-                }`}
-              />
+              <PlayerArtwork src={current.artwork} trackId={current.id} lyricsOpen={lyricsOpen} />
               {lyricsOpen && current.artwork && (
-                <img src={current.artwork} alt="" aria-hidden decoding="async" fetchPriority="low" className="lyr-art-reflection pointer-events-none absolute left-0 top-full hidden w-full rounded-[32px] object-cover md:block" />
+                <img src={hiResArtwork(current.artwork, 150)} alt="" aria-hidden decoding="async" referrerPolicy="no-referrer" draggable={false} fetchPriority="low" className="lyr-art-reflection pointer-events-none absolute left-0 top-full hidden w-full rounded-[32px] object-cover md:block" />
               )}
             </div>
 
@@ -946,7 +1159,7 @@ export function QueueDrawer() {
         </span>
       )}
       <button onClick={() => void jumpTo(i)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        {t.artwork && <Artwork src={t.artwork} className="h-11 w-11 flex-none rounded-lg object-cover" />}
+        {t.artwork && <Artwork src={t.artwork} sizes="44px" className="h-11 w-11 flex-none rounded-lg object-cover" />}
         <span className="min-w-0">
           <span className={`block truncate text-[13px] font-semibold ${isCurrent ? 'text-cobalt-bright' : 'text-cream'}`}>
             {cleanTitle(t.title)}

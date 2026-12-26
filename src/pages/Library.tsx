@@ -1,8 +1,9 @@
 import { BarChart3, Check, Clock3, Download, HardDriveDownload, Heart, Play, Plus, Shuffle, Sparkles, Trash2, Trophy, Upload } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
+import { cvRow } from '../components/cards/renderHelpers'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { Artwork } from '../components/common/Artwork'
 import { EmptyState, InfiniteSentinel, PageShell, RowScroller, Section } from '../components/common/ui'
@@ -11,7 +12,7 @@ import { ConfirmModal } from '../components/modals/Modals'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { exportAllPlaylists, parsePlaylistImport } from '../services/playlistIO'
-import { fmtListening, topArtists, topTracks, useStats, weeklyPlays } from '../store/stats'
+import { fmtListening, useStats, weeklyPlays } from '../store/stats'
 import { useUi } from '../store/ui'
 import { WrappedModal } from '../components/common/Wrapped'
 import {
@@ -23,11 +24,27 @@ import { useSiteConfig } from '../store/siteConfig'
 import { cleanTitle, creditLine, displayArtist } from '../utils/format'
 import type { Track } from '../types'
 
-function StatsSection() {
-  const stats = useStats()
-  const tracks = topTracks(stats, 5)
-  const artists = topArtists(stats, 5)
-  if (!stats.totalPlays) {
+const StatsSection = memo(function StatsSection() {
+  // Narrow selectors + memoized derivations: whole-store subscription
+  // re-sorted up to 500 track/artist stats on every ~5s seconds flush.
+  const totalPlays = useStats((s) => s.totalPlays)
+  const totalSeconds = useStats((s) => s.totalSeconds)
+  const byTrack = useStats((s) => s.byTrack)
+  const byArtist = useStats((s) => s.byArtist)
+  const byDay = useStats((s) => s.byDay)
+  const tracks = useMemo(
+    () => Object.values(byTrack).sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5),
+    [byTrack],
+  )
+  const artists = useMemo(
+    () => Object.values(byArtist).sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, 5),
+    [byArtist],
+  )
+  const week = useMemo(
+    () => weeklyPlays({ byDay } as Parameters<typeof weeklyPlays>[0]),
+    [byDay],
+  )
+  if (!totalPlays) {
     return (
       <Section eyebrow="Your Sound" title="Listening Stats">
         <EmptyState title="No stats yet" hint="Play some songs — your top artists and tracks will appear here." />
@@ -36,7 +53,6 @@ function StatsSection() {
   }
   const maxArtistPlays = Math.max(1, ...artists.map((a) => a.plays))
   const maxTrackPlays = Math.max(1, ...tracks.map((t) => t.plays))
-  const week = weeklyPlays(stats)
   const maxWeek = Math.max(1, ...week.map((d) => d.plays))
   return (
     <Section eyebrow="Your Sound" title="Listening Stats">
@@ -45,7 +61,7 @@ function StatsSection() {
           <div className="rounded-3xl border player-dark border-line bg-[linear-gradient(150deg,#26355c,#20211f_70%)] p-4 sm:p-5">
             <BarChart3 size={20} className="text-cobalt-bright" />
             <p className="mt-3 font-display text-[30px] font-semibold leading-none sm:text-[36px] text-cream">
-              {stats.totalPlays}
+              {totalPlays}
             </p>
             <p className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-fog">
               Songs played
@@ -54,7 +70,7 @@ function StatsSection() {
           <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
             <Clock3 size={20} className="text-cobalt-bright" />
             <p className="mt-3 font-display text-[30px] font-semibold leading-none sm:text-[36px] text-cream">
-              {fmtListening(stats.totalSeconds)}
+              {fmtListening(totalSeconds)}
             </p>
             <p className="mt-1.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-fog">
               Listening time
@@ -149,18 +165,28 @@ function StatsSection() {
       </div>
     </Section>
   )
-}
+})
 
-
-function DownloadedSection() {
+const DownloadedSection = memo(function DownloadedSection() {
   const items = useOffline((st) => st.items)
   const playQueue = usePlayer((s) => s.playQueue)
   const isAdmin = useAuth((st) => isAdminUser(st.user))
   const downloadForAll = useSiteConfig((st) => st.downloadForAll)
   const [artUrls, setArtUrls] = useState<Record<string, string>>({})
-  const list = Object.values(items).sort((a, b) => b.savedAt - a.savedAt)
-  const tracks: Track[] = list.map((i) => i.track)
-  const totalSize = list.reduce((sum, i) => sum + i.size, 0)
+  const list = useMemo(
+    () => Object.values(items).sort((a, b) => b.savedAt - a.savedAt),
+    [items],
+  )
+  const tracks: Track[] = useMemo(() => list.map((i) => i.track), [list])
+  const totalSize = useMemo(
+    () => list.reduce((sum, i) => sum + i.size, 0),
+    [list],
+  )
+  const reveal = useInfiniteReveal({
+    total: list.length,
+    pageSize: 30,
+    resetKey: `downloaded:${list.length}:${list[0]?.track.id ?? ''}`,
+  })
 
   useEffect(() => { void reconcileOffline() }, [])
   useEffect(() => {
@@ -210,8 +236,8 @@ function DownloadedSection() {
             </button>
           </div>
           <div className="px-2 md:px-5">
-            {list.map((item, i) => (
-              <div key={item.track.id} className="group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition hover:bg-white/[0.04] sm:gap-3 sm:px-3">
+            {list.slice(0, reveal.visibleCount).map((item, i) => (
+              <div key={item.track.id} style={cvRow} className="group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition hover:bg-white/[0.04] sm:gap-3 sm:px-3">
                 <button
                   onClick={() => void playQueue(tracks, i)}
                   className="relative h-12 w-12 flex-none overflow-hidden rounded-lg bg-panel"
@@ -250,6 +276,13 @@ function DownloadedSection() {
                 </button>
               </div>
             ))}
+            {list.length > 30 && (
+              <InfiniteSentinel
+                sentinelRef={reveal.sentinelRef}
+                exhausted={reveal.exhausted}
+                total={list.length}
+              />
+            )}
           </div>
         </>
       ) : (
@@ -260,10 +293,23 @@ function DownloadedSection() {
       )}
     </Section>
   )
-}
+})
 
 export default function Library() {
-  const library = useLibrary()
+  // Narrow selectors: whole-store subscription re-rendered the entire
+  // page (playlists grid, liked rows, history) on ANY library change,
+  // including the recent-push on every song play.
+  const playlists = useLibrary((s) => s.playlists)
+  const liked = useLibrary((s) => s.liked)
+  const savedAlbums = useLibrary((s) => s.savedAlbums)
+  const followedArtists = useLibrary((s) => s.followedArtists)
+  const recent = useLibrary((s) => s.recent)
+  const createPlaylistWithTracks = useLibrary((s) => s.createPlaylistWithTracks)
+  const removeRecent = useLibrary((s) => s.removeRecent)
+  const clearRecent = useLibrary((s) => s.clearRecent)
+  const [playlistsExpanded, setPlaylistsExpanded] = useState(false)
+  const [albumsExpanded, setAlbumsExpanded] = useState(false)
+  const [artistsExpanded, setArtistsExpanded] = useState(false)
   const playQueue = usePlayer((s) => s.playQueue)
   const setCreateOpen = useUi((s) => s.setCreatePlaylistOpen)
   const toast = useUi((s) => s.toast)
@@ -273,9 +319,9 @@ export default function Library() {
   const totalPlays = useStats((st) => st.totalPlays)
   // Liked can hold up to 1000 songs: render in pages, not all at once.
   const likedReveal = useInfiniteReveal({
-    total: library.liked.length,
+    total: liked.length,
     pageSize: 30,
-    resetKey: `liked:${library.liked.length}:${library.liked[0]?.id ?? ''}`,
+    resetKey: `liked:${liked.length}:${liked[0]?.id ?? ''}`,
   })
   const onImport = async (file: File | undefined) => {
     if (!file) return
@@ -288,14 +334,14 @@ export default function Library() {
       // Skip exact duplicates (same name + same songs) so re-importing
       // the same export does not multiply playlists.
       const existing = new Set(
-        library.playlists.map(
+        playlists.map(
           (p) => `${p.name.toLowerCase()}|${p.tracks.map((t) => t.id).join(',')}`,
         ),
       )
       const fresh = list.filter(
         (p) => !existing.has(`${p.name.toLowerCase()}|${p.tracks.map((t) => t.id).join(',')}`),
       )
-      fresh.forEach((p) => library.createPlaylistWithTracks(p.name, p.tracks, p.description))
+      fresh.forEach((p) => createPlaylistWithTracks(p.name, p.tracks, p.description))
       toast(
         fresh.length === 0
           ? 'Already imported — nothing new added'
@@ -324,8 +370,8 @@ export default function Library() {
             <Upload size={16} /> Import playlist
           </button>
           <button className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-4 text-sm font-bold text-cream disabled:opacity-50 sm:px-5"
-            disabled={!library.playlists.length}
-            onClick={() => { exportAllPlaylists(library.playlists); toast('Playlists exported') }}>
+            disabled={!playlists.length}
+            onClick={() => { exportAllPlaylists(playlists); toast('Playlists exported') }}>
             <Download size={16} /> Export playlists
           </button>
           <button
@@ -362,9 +408,10 @@ export default function Library() {
       <DownloadedSection />
 
       <Section eyebrow="Playlists" title="My Playlists">
-        {library.playlists.length ? (
+        {playlists.length ? (
+          <>
           <div className="grid grid-cols-2 gap-4 px-5 sm:grid-cols-3 md:px-8 lg:grid-cols-4">
-            {library.playlists.map((p) => (
+            {(playlistsExpanded ? playlists : playlists.slice(0, 24)).map((p) => (
               <Link key={p.id} to={`/playlist/${p.id}`} className="group">
                 <PlaylistCover tracks={p.tracks} className="card-art rounded-2xl" />
                 <p className="mt-3 truncate text-[14px] font-semibold text-cream">{p.name}</p>
@@ -374,18 +421,26 @@ export default function Library() {
               </Link>
             ))}
           </div>
+          {playlists.length > 24 && !playlistsExpanded && (
+            <div className="px-5 pt-4 md:px-8">
+              <button className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream" onClick={() => setPlaylistsExpanded(true)}>
+                Show all {playlists.length} playlists
+              </button>
+            </div>
+          )}
+        </>
         ) : (
           <EmptyState title="No playlists yet" hint="Tap New playlist and start building your sound." />
         )}
       </Section>
 
       <Section eyebrow="Favorites" title="Liked Songs">
-        {library.liked.length ? (
+        {liked.length ? (
           <>
             <div className="mb-3 flex gap-2.5 px-5 sm:flex-wrap sm:gap-3 md:px-8">
               <button
                 className="btn-primary flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold sm:flex-none sm:px-6"
-                onClick={() => void playQueue(library.liked)}
+                onClick={() => void playQueue(liked)}
               >
                 <Play size={17} className="fill-current" /> Play liked
               </button>
@@ -393,8 +448,8 @@ export default function Library() {
                 className="btn-glass flex min-h-[48px] flex-1 items-center justify-center gap-2.5 rounded-full px-4 text-sm font-bold text-cream transition hover:border-cobalt-bright sm:flex-none sm:px-6"
                 onClick={() =>
                   void playQueue(
-                    library.liked,
-                    Math.floor(Math.random() * library.liked.length),
+                    liked,
+                    Math.floor(Math.random() * liked.length),
                     true,
                   )
                 }
@@ -403,13 +458,13 @@ export default function Library() {
               </button>
             </div>
             <div className="px-2 md:px-5">
-              {library.liked.slice(0, likedReveal.visibleCount).map((t, i) => (
-                <TrackRow key={t.id} track={t} queue={library.liked} index={i} />
+              {liked.slice(0, likedReveal.visibleCount).map((t, i) => (
+                <TrackRow key={t.id} track={t} queue={liked} index={i} />
               ))}
               <InfiniteSentinel
                 sentinelRef={likedReveal.sentinelRef}
                 exhausted={likedReveal.exhausted}
-                total={library.liked.length}
+                total={liked.length}
               />
             </div>
           </>
@@ -418,20 +473,27 @@ export default function Library() {
         )}
       </Section>
 
-      {library.savedAlbums.length > 0 && (
+      {savedAlbums.length > 0 && (
         <Section eyebrow="Saved" title="Saved Albums">
           <RowScroller>
-            {library.savedAlbums.map((a) => (
+            {(albumsExpanded ? savedAlbums : savedAlbums.slice(0, 24)).map((a) => (
               <AlbumCard key={a.key} album={a} />
             ))}
           </RowScroller>
+          {savedAlbums.length > 24 && !albumsExpanded && (
+            <div className="px-5 pt-3 md:px-8">
+              <button className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream" onClick={() => setAlbumsExpanded(true)}>
+                Show all {savedAlbums.length} albums
+              </button>
+            </div>
+          )}
         </Section>
       )}
 
-      {library.followedArtists.length > 0 && (
+      {followedArtists.length > 0 && (
         <Section eyebrow="Following" title="Followed Artists">
           <div className="flex flex-wrap gap-2 px-5 md:px-8">
-            {library.followedArtists.map((name) => (
+            {(artistsExpanded ? followedArtists : followedArtists.slice(0, 24)).map((name) => (
               <Link
                 key={name}
                 to={`/artist/${encodeURIComponent(name)}`}
@@ -441,12 +503,17 @@ export default function Library() {
                 <span className="truncate">{name}</span>
               </Link>
             ))}
+            {followedArtists.length > 24 && !artistsExpanded && (
+              <button className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream" onClick={() => setArtistsExpanded(true)}>
+                Show all {followedArtists.length} artists
+              </button>
+            )}
           </div>
         </Section>
       )}
 
       <Section eyebrow="History" title="Listening History">
-        {library.recent.length ? (
+        {recent.length ? (
           <>
             <div className="mb-3 px-5 md:px-8">
               <button
@@ -457,13 +524,13 @@ export default function Library() {
               </button>
             </div>
             <div className="px-2 md:px-5">
-              {library.recent.map((t, i) => (
+              {recent.map((t, i) => (
                 <TrackRow
                   key={`${t.id}-${i}`}
                   track={t}
-                  queue={library.recent}
+                  queue={recent}
                   index={i}
-                  onRemove={() => { library.removeRecent(t.id); toast('Removed from listening history') }}
+                  onRemove={() => { removeRecent(t.id); toast('Removed from listening history') }}
                   removeLabel="Remove from history"
                 />
               ))}
@@ -485,7 +552,7 @@ export default function Library() {
         confirmLabel="Clear history"
         onClose={() => setConfirmClear(false)}
         onConfirm={() => {
-          library.clearRecent()
+          clearRecent()
           toast('Listening history cleared')
         }}
       />

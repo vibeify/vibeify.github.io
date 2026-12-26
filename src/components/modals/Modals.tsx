@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ExternalLink, Keyboard, ListMusic, Plus, X } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { sameSong, useLibrary } from '../../store/library'
 import { useModalFocus } from '../../hooks/useModalFocus'
 import { useUi } from '../../store/ui'
@@ -15,6 +15,10 @@ function Shell({
   children: React.ReactNode
 }) {
   const panelRef = useModalFocus<HTMLDivElement>(open, onClose)
+  // In-app Reduce motion (Settings): fade only, no spring travel.
+  // (MotionConfig already does this for the OS setting.)
+  const reduceMotion =
+    typeof document !== 'undefined' && document.documentElement.dataset.reduceMotion === 'true'
   return (
     <AnimatePresence>
       {open && (
@@ -22,7 +26,8 @@ function Shell({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[90] grid place-items-end bg-black/70 backdrop-blur-sm sm:place-items-center sm:p-4"
+          transition={{ duration: reduceMotion ? 0.12 : 0.22, ease: 'easeOut' }}
+          className="modal-backdrop fixed inset-0 z-[90] grid place-items-end bg-black/70 backdrop-blur-sm sm:place-items-center sm:p-4"
           onClick={onClose}
           role="dialog"
           aria-modal="true"
@@ -31,11 +36,19 @@ function Shell({
           <motion.div
             ref={panelRef}
             tabIndex={-1}
-            initial={{ y: 40, opacity: 0, scale: 0.98 }}
+            initial={reduceMotion ? { opacity: 0 } : { y: 44, opacity: 0, scale: 0.98 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 30, opacity: 0 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="modal-scroll max-h-[calc(100dvh-0.5rem)] w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-panel p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:p-6"
+            exit={
+              reduceMotion
+                ? { opacity: 0, transition: { duration: 0.15 } }
+                : { y: 28, opacity: 0, scale: 0.985, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }
+            }
+            transition={
+              reduceMotion
+                ? { duration: 0.18, ease: 'easeOut' }
+                : { type: 'spring', damping: 30, stiffness: 340, mass: 0.9 }
+            }
+            className="modal-panel modal-scroll max-h-[calc(100dvh-0.5rem)] w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl border border-line bg-panel p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:max-h-[calc(100dvh-2rem)] sm:rounded-3xl sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sheet-handle" aria-hidden="true" />
@@ -56,23 +69,43 @@ function Shell({
 const inputCls =
   'min-w-0 w-full rounded-xl border border-line bg-ink px-4 py-3 text-[16px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
 
-export function PlaylistPicker() {
+export const PlaylistPicker = memo(function PlaylistPicker() {
   const track = useUi((s) => s.playlistPickerTrack)
   const close = useUi((s) => s.closePlaylistPicker)
   const toast = useUi((s) => s.toast)
-  const library = useLibrary()
+  // Narrow selectors + open-gated list: whole-store subscription
+  // re-rendered this always-mounted picker on any library change,
+  // rebuilding up to 100 playlist rows (each scanning up to 500
+  // tracks with sameSong, twice) even while closed.
+  const playlists = useLibrary((s) => s.playlists)
+  const addToPlaylist = useLibrary((s) => s.addToPlaylist)
+  const createPlaylist = useLibrary((s) => s.createPlaylist)
   const [name, setName] = useState('')
+  // Latch the last track so the list stays painted during the exit
+  // animation instead of collapsing to an empty panel.
+  const [lastTrack, setLastTrack] = useState(track)
+  if (track && track !== lastTrack) setLastTrack(track)
+  const shownTrack = track ?? lastTrack
+  const alreadyAdded = useMemo(
+    () =>
+      shownTrack
+        ? new Set(playlists.filter((p) => p.tracks.some((x) => sameSong(x, shownTrack))).map((p) => p.id))
+        : new Set<string>(),
+    [shownTrack, playlists],
+  )
 
   return (
     <Shell open={!!track} onClose={close} title="Add to playlist">
+      {shownTrack && (
+      <>
       <div className="space-y-1.5">
-        {library.playlists.map((p) => (
+        {playlists.map((p) => (
           <button
             key={p.id}
             className="flex min-h-[52px] w-full items-center gap-3 rounded-xl px-3 text-left transition hover:bg-white/[0.05]"
             onClick={() => {
               if (!track) return
-              const added = library.addToPlaylist(p.id, track)
+              const added = addToPlaylist(p.id, track)
               toast(added ? `Added to ${p.name}` : 'Already in this playlist')
               close()
             }}
@@ -88,17 +121,17 @@ export function PlaylistPicker() {
               <span className="block truncate text-[14px] font-semibold text-cream">{p.name}</span>
               <span className="text-[12px] text-fog">
                 {p.tracks.length} songs
-                {track && p.tracks.some((x) => sameSong(x, track)) ? ' · Already added' : ''}
+                {alreadyAdded.has(p.id) ? ' · Already added' : ''}
               </span>
             </span>
-            {track && p.tracks.some((x) => sameSong(x, track)) ? (
+            {alreadyAdded.has(p.id) ? (
               <Check size={17} className="flex-none text-cobalt-bright" aria-hidden="true" />
             ) : (
               <Plus size={17} className="flex-none text-fog" aria-hidden="true" />
             )}
           </button>
         ))}
-        {!library.playlists.length && (
+        {!playlists.length && (
           <p className="py-3 text-sm text-fog">No playlists yet — create your first one below.</p>
         )}
       </div>
@@ -107,8 +140,8 @@ export function PlaylistPicker() {
         onSubmit={(e) => {
           e.preventDefault()
           if (!track) return
-          const p = library.createPlaylist(name || 'My playlist')
-          library.addToPlaylist(p.id, track)
+          const p = createPlaylist(name || 'My playlist')
+          addToPlaylist(p.id, track)
           toast(`Created ${p.name} and added song`)
           setName('')
           close()
@@ -126,9 +159,11 @@ export function PlaylistPicker() {
           Create
         </button>
       </form>
+      </>
+      )}
     </Shell>
   )
-}
+})
 
 export function CreatePlaylistModal() {
   const open = useUi((s) => s.createPlaylistOpen)
@@ -183,6 +218,8 @@ export function Toasts() {
   const hasPlayer = usePlayer((s) => !!s.current)
   const dismiss = useUi((s) => s.dismiss)
   const installBannerVisible = useUi((s) => s.installBannerVisible)
+  const reduceMotion =
+    typeof document !== 'undefined' && document.documentElement.dataset.reduceMotion === 'true'
   // The install banner (Layout, z-60) lives in the same bottom zone:
   // when it is up, toasts stack above it (banner is ~4.25rem tall)
   // instead of covering / being covered by it.
@@ -194,17 +231,25 @@ export function Toasts() {
       ? 'bottom-[calc(9.5rem+env(safe-area-inset-bottom))] md:bottom-28'
       : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-28'
   return (
-    <div className={`pointer-events-none fixed left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 transition-[bottom] duration-300 ${bottom}`} aria-live="polite">
+    <div className={`toast-stack pointer-events-none fixed left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 ${bottom}`} aria-live="polite">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            layout
-            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            layout={!reduceMotion}
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.97 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 380 }}
-            className="pointer-events-auto flex max-w-full items-center gap-2 rounded-3xl border border-line bg-panel2 py-1.5 pl-5 pr-1.5 text-[13px] font-semibold text-cream shadow-2xl shadow-black/70 sm:rounded-full"
+            exit={
+              reduceMotion
+                ? { opacity: 0, transition: { duration: 0.12 } }
+                : { opacity: 0, y: 8, scale: 0.97, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }
+            }
+            transition={
+              reduceMotion
+                ? { duration: 0.15, ease: 'easeOut' }
+                : { type: 'spring', damping: 26, stiffness: 420, mass: 0.8 }
+            }
+            className="toast-item pointer-events-auto flex max-w-full items-center gap-2 rounded-3xl border border-line bg-panel2 py-1.5 pl-5 pr-1.5 text-[13px] font-semibold text-cream shadow-2xl shadow-black/70 sm:rounded-full"
             role="status"
           >
             <span className="line-clamp-2 min-w-0 tabular-nums">{t.message}</span>

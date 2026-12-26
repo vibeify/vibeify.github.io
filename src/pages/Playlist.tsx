@@ -1,5 +1,5 @@
 import { Check, Download, Pencil, Play, Shuffle, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
@@ -16,7 +16,12 @@ export default function PlaylistPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const playlist = useLibrary((s) => s.playlists.find((p) => p.id === id))
-  const library = useLibrary()
+  // Narrow action selectors: whole-store subscription re-rendered the
+  // page (and defeated row memo) on any library change.
+  const renamePlaylist = useLibrary((s) => s.renamePlaylist)
+  const reorderPlaylist = useLibrary((s) => s.reorderPlaylist)
+  const removeFromPlaylist = useLibrary((s) => s.removeFromPlaylist)
+  const deletePlaylist = useLibrary((s) => s.deletePlaylist)
   const playQueue = usePlayer((s) => s.playQueue)
   const toast = useUi((s) => s.toast)
   const [editing, setEditing] = useState(false)
@@ -30,6 +35,10 @@ export default function PlaylistPage() {
     resetKey: `playlist:${id}`,
   })
 
+  const total = useMemo(
+    () => playlist?.tracks.reduce((sum, t) => sum + (t.duration || 0), 0) ?? 0,
+    [playlist],
+  )
   if (!playlist) {
     return (
       <PageShell>
@@ -43,7 +52,6 @@ export default function PlaylistPage() {
     )
   }
 
-  const total = playlist.tracks.reduce((sum, t) => sum + (t.duration || 0), 0)
 
   return (
     <PageShell>
@@ -65,7 +73,7 @@ export default function PlaylistPage() {
                   toast('Playlist name cannot be empty')
                   return
                 }
-                library.renamePlaylist(playlist.id, name, desc)
+                renamePlaylist(playlist.id, name, desc)
                 setEditing(false)
                 toast('Playlist updated')
               }}
@@ -189,7 +197,7 @@ export default function PlaylistPage() {
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => {
                 if (dragFrom.current != null && dragFrom.current !== i) {
-                  library.reorderPlaylist(playlist.id, dragFrom.current, i)
+                  reorderPlaylist(playlist.id, dragFrom.current, i)
                 }
                 dragFrom.current = null
               }}
@@ -201,17 +209,17 @@ export default function PlaylistPage() {
                 queue={playlist.tracks}
                 index={i}
                 onRemove={() => {
-                  library.removeFromPlaylist(playlist.id, t.id)
+                  removeFromPlaylist(playlist.id, t.id)
                   toast('Removed from playlist')
                 }}
                 onMoveUp={
                   i > 0
-                    ? () => library.reorderPlaylist(playlist.id, i, i - 1)
+                    ? () => reorderPlaylist(playlist.id, i, i - 1)
                     : undefined
                 }
                 onMoveDown={
                   i < playlist.tracks.length - 1
-                    ? () => library.reorderPlaylist(playlist.id, i, i + 1)
+                    ? () => reorderPlaylist(playlist.id, i, i + 1)
                     : undefined
                 }
               />
@@ -233,7 +241,7 @@ export default function PlaylistPage() {
         confirmLabel="Delete playlist"
         onClose={() => setConfirmDelete(false)}
         onConfirm={() => {
-          library.deletePlaylist(playlist.id)
+          deletePlaylist(playlist.id)
           toast('Playlist deleted')
           navigate('/library')
         }}

@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { MoodCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
 import { CardSkeletons, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
@@ -9,7 +10,7 @@ const MOODS = ['happy', 'sad', 'romantic', 'energetic', 'relaxed', 'focus', 'lat
 
 export default function Vibe() {
   const raw = useTracks(COLLECTIONS.trending.query)
-  const tracks = preferFullLength(raw.tracks)
+  const tracks = useMemo(() => preferFullLength(raw.tracks), [raw.tracks])
   return (
     <PageShell>
       <div className="px-5 pt-2 md:px-8">
@@ -42,7 +43,7 @@ export default function Vibe() {
         ) : (
           <RowScroller>
             {tracks.slice(0, 14).map((t) => (
-              <TrackCard key={t.id} track={t} queue={tracks} />
+              <TrackCard key={t.id} track={t} queue={tracks.slice(0, 14)} />
             ))}
           </RowScroller>
         )}

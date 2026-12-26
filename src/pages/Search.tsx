@@ -72,6 +72,8 @@ export default function SearchPage() {
   const clearHistory = useLibrary((s) => s.clearSearchHistory)
   const removeSearch = useLibrary((s) => s.removeSearch)
   const { bundle: reco, loading: recoLoading } = useRecommendations()
+  // Hoisted: previously rebuilt inside every recommended row's map.
+  const recoQueue = useMemo(() => reco?.madeForYou.map((x) => x.track) ?? [], [reco])
   const seq = useRef(0)
   const [listening, setListening] = useState(false)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
@@ -235,9 +237,10 @@ export default function SearchPage() {
 
   // Infinite scroll on the Songs tab: progressive reveal, then related
   // catalog rounds (de-duplicated, capped) near the end of the list.
+  const moreQueries = useMemo(() => relatedQueries(query), [query])
   const more = useMoreTracks({
     base: tracks,
-    queries: relatedQueries(query),
+    queries: moreQueries,
     resetKey: searchKey,
     enabled: !!query && !searching && !error && tracks.length > 0,
   })
@@ -279,6 +282,18 @@ export default function SearchPage() {
     resetKey: `${searchKey}:${sort}:${durationFilter}`,
     canLoadMore: more.canLoadMore,
     onLoadMore: more.loadMore,
+  })
+  // Albums/Artists tabs render progressively too (derived lists can
+  // reach dozens of cards once infinite song rounds load).
+  const albumReveal = useInfiniteReveal({
+    total: albums.length,
+    pageSize: 24,
+    resetKey: `${searchKey}:albums`,
+  })
+  const artistReveal = useInfiniteReveal({
+    total: artists.length,
+    pageSize: 24,
+    resetKey: `${searchKey}:artists`,
   })
 
   // Live suggestions while typing (before results settle): recent
@@ -466,7 +481,7 @@ export default function SearchPage() {
                       <TrackRow
                         key={r.track.id}
                         track={r.track}
-                        queue={reco.madeForYou.map((x) => x.track)}
+                        queue={recoQueue}
                         index={i}
                         reason={r.reason}
                       />
@@ -705,20 +720,34 @@ export default function SearchPage() {
               </>
             ) : tab === 'albums' ? (
               albums.length ? (
+                <>
                 <div className="grid grid-cols-2 gap-4 px-3 [&>*]:w-full sm:flex sm:flex-wrap sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
-                  {albums.map((a) => (
+                  {albums.slice(0, albumReveal.visibleCount).map((a) => (
                     <AlbumCard key={a.key} album={a} />
                   ))}
                 </div>
+                <InfiniteSentinel
+                  sentinelRef={albumReveal.sentinelRef}
+                  exhausted={albumReveal.exhausted}
+                  total={albums.length}
+                />
+                </>
               ) : (
                 <EmptyState title="No albums found" hint="Try the Songs tab, or search the album name directly." />
               )
             ) : artists.length ? (
+              <>
               <div className="grid grid-cols-2 gap-4 px-3 [&>*]:w-full sm:flex sm:flex-wrap sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
-                {artists.map((a) => (
+                {artists.slice(0, artistReveal.visibleCount).map((a) => (
                   <ArtistCard key={a.name} artist={a} />
                 ))}
               </div>
+              <InfiniteSentinel
+                sentinelRef={artistReveal.sentinelRef}
+                exhausted={artistReveal.exhausted}
+                total={artists.length}
+              />
+              </>
             ) : (
               <EmptyState title="No artists found" hint="Try the Songs tab, or check the spelling." />
             )}

@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { AudioLines, Clapperboard, Dumbbell, Flame, Globe, Guitar, Heart, Leaf, ListMusic, Mic2, Music2, PartyPopper, Pause, Piano, Play, Sparkles, Zap, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Album, Artist, Track } from '../../types'
@@ -7,12 +7,19 @@ import { ArtistAvatar } from '../common/ArtistAvatar'
 import { Artwork } from '../common/Artwork'
 import { cleanTitle, displayArtist } from '../../utils/format'
 import { prefetchAlbum, prefetchArtist } from '../../utils/prefetch'
+import { cvCard, sameTrackList } from './renderHelpers'
 
 export const AlbumCard = memo(function AlbumCard({ album }: { album: Album }) {
-  const currentId = usePlayer((st) => st.current?.id)
-  const playingThis = usePlayer((st) => st.playing && album.tracks.some((t) => t.id === st.current?.id))
+  // One boolean selector with an O(1) id-set lookup. Previously every
+  // album card also subscribed to currentId (re-rendering all of them
+  // on every track change) and scanned album.tracks on every player
+  // store update, including the ~1s progress tick.
+  const trackIds = useMemo(() => new Set(album.tracks.map((t) => t.id)), [album.tracks])
+  const playingThis = usePlayer(
+    (st) => st.playing && !!st.current && trackIds.has(st.current.id),
+  )
   return (
-    <article className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
+    <article style={cvCard} className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
         <Link
           to={`/album/${encodeURIComponent(album.title)}`}
@@ -21,7 +28,7 @@ export const AlbumCard = memo(function AlbumCard({ album }: { album: Album }) {
           onFocus={() => prefetchAlbum(album.title)}
         >
           {album.artwork ? (
-            <Artwork src={album.artwork} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]" />
+            <Artwork src={album.artwork} sizes="(max-width: 639px) 148px, (max-width: 767px) 160px, 190px" className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]" />
           ) : (
             <div aria-hidden="true" className="grid h-full place-items-center font-display text-4xl text-fog">V</div>
           )}
@@ -29,11 +36,12 @@ export const AlbumCard = memo(function AlbumCard({ album }: { album: Album }) {
         <button
           aria-label={`${playingThis ? 'Pause' : 'Play'} album ${album.title}`}
           disabled={!album.tracks.length}
-          onClick={() =>
-            playingThis || album.tracks.some((t) => t.id === currentId)
+          onClick={() => {
+            const cur = usePlayer.getState().current
+            return playingThis || (cur && trackIds.has(cur.id))
               ? void usePlayer.getState().toggle()
               : void usePlayer.getState().playQueue(album.tracks)
-          }
+          }}
           className="play-fab absolute bottom-3 right-3 grid h-12 w-12 translate-y-2 place-items-center rounded-full bg-cream text-ink opacity-0 shadow-xl shadow-black/60 disabled:hidden"
         >
           {playingThis ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
@@ -45,13 +53,17 @@ export const AlbumCard = memo(function AlbumCard({ album }: { album: Album }) {
       <p className="truncate text-[13px] text-fog">{displayArtist(album.artist)}</p>
     </article>
   )
-})
+}, (a, b) =>
+  a.album.key === b.album.key && a.album.title === b.album.title &&
+  a.album.artist === b.album.artist && a.album.artwork === b.album.artwork &&
+  sameTrackList(a.album.tracks, b.album.tracks))
 
 export const ArtistCard = memo(function ArtistCard({ artist }: { artist: Artist }) {
   return (
-    <Link to={`/artist/${encodeURIComponent(artist.name)}`} aria-label={`Open artist ${artist.name}`} onMouseEnter={() => prefetchArtist(artist.name)} onFocus={() => prefetchArtist(artist.name)} className="group w-[128px] flex-none snap-start text-center sm:w-[140px] md:w-[160px]">
+    <Link to={`/artist/${encodeURIComponent(artist.name)}`} aria-label={`Open artist ${artist.name}`} onMouseEnter={() => prefetchArtist(artist.name)} onFocus={() => prefetchArtist(artist.name)} style={cvCard} className="group w-[128px] flex-none snap-start text-center sm:w-[140px] md:w-[160px]">
       <ArtistAvatar
         name={artist.name}
+        sizes="(max-width: 639px) 128px, (max-width: 767px) 140px, 160px"
         className="card-art mx-auto aspect-square w-full"
         imgClassName="transition duration-700 group-hover:scale-[1.07]"
       />
@@ -59,7 +71,7 @@ export const ArtistCard = memo(function ArtistCard({ artist }: { artist: Artist 
       <p className="text-[12px] uppercase tracking-[0.18em] text-fog">Artist</p>
     </Link>
   )
-})
+}, (a, b) => a.artist.name === b.artist.name)
 
 /**
  * Distinct two-stop gradient + icon per collection, so Popular
@@ -116,14 +128,25 @@ export const MoodCard = memo(function MoodCard({ slug, title, blurb }: { slug: s
  * Adaptive playlist mosaic: 1 cover fills the square, 2 sit side by side,
  * 3 = one tall + two stacked, 4 = 2x2 grid. Never a half-width strip.
  */
-export function PlaylistCover({
+export const PlaylistCover = memo(function PlaylistCover({
   tracks, className = '', iconSize = 40,
 }: {
   tracks: Track[]
   className?: string
   iconSize?: number
 }) {
-  const covers = [...new Set(tracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4)
+  // Early exit after 4 unique covers: a 500-track playlist previously
+  // mapped + Set-deduped every track on every parent render.
+  const covers = useMemo(() => {
+    const out: string[] = []
+    for (const t of tracks) {
+      if (t.artwork && !out.includes(t.artwork)) {
+        out.push(t.artwork)
+        if (out.length >= 4) break
+      }
+    }
+    return out
+  }, [tracks])
   const layout =
     covers.length <= 1
       ? 'grid-cols-1 grid-rows-1'
@@ -137,6 +160,7 @@ export function PlaylistCover({
           <Artwork
             key={c}
             src={c}
+            sizes={covers.length > 1 ? '(max-width: 640px) 21vw, 112px' : '(max-width: 640px) 42vw, 224px'}
             className={`h-full min-h-0 w-full min-w-0 ${
               covers.length === 3 && i === 0 ? 'row-span-2' : ''
             }`}
@@ -149,4 +173,22 @@ export function PlaylistCover({
       )}
     </div>
   )
-}
+}, (a, b) => {
+  // Visual only: unchanged when the first 4 unique covers are unchanged
+  // (early-exit scan, not a 500-track comparison).
+  if (a.className !== b.className || a.iconSize !== b.iconSize) return false
+  if (a.tracks === b.tracks) return true
+  const coversOf = (tracks: Track[]) => {
+    const out: string[] = []
+    for (const t of tracks) {
+      if (t.artwork && !out.includes(t.artwork)) {
+        out.push(t.artwork)
+        if (out.length >= 4) break
+      }
+    }
+    return out
+  }
+  const ca = coversOf(a.tracks)
+  const cb = coversOf(b.tracks)
+  return ca.length === cb.length && ca.every((c, i) => c === cb[i])
+})

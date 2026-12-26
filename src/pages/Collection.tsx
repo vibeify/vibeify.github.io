@@ -1,4 +1,5 @@
 import { Play, Shuffle } from 'lucide-react'
+import { useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
@@ -15,9 +16,13 @@ export default function Collection() {
   const playQueue = usePlayer((s) => s.playQueue)
   // Infinite scroll: reveal progressively, then fetch related rounds
   // (de-duplicated, capped) as the sentinel approaches.
+  const moreQueries = useMemo(
+    () => (meta ? relatedQueries(meta.query) : []),
+    [meta],
+  )
   const more = useMoreTracks({
     base: baseTracks,
-    queries: meta ? relatedQueries(meta.query) : [],
+    queries: moreQueries,
     resetKey: slug,
     enabled: !loading && !error && baseTracks.length > 0,
   })

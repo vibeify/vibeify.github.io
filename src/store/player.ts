@@ -213,6 +213,24 @@ function adBreakPending(): boolean {
 
 let preloadedId = ''
 let warmedNextId = ''
+let warmedArtworkId = ''
+/** Warm the next cover (500px player size + 250px backdrop) so the
+ *  full-player crossfade is instant instead of decoding on arrival.
+ *  Low priority, skipped on Data Saver / save-data connections. */
+function preloadNextArtwork(track: Track | undefined) {
+  if (!track?.artwork || track.id === warmedArtworkId) return
+  if (useSettings.getState().dataSaver) return
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+  if (conn?.saveData) return
+  warmedArtworkId = track.id
+  for (const size of [500, 250]) {
+    const img = new Image()
+    img.decoding = 'async'
+    img.referrerPolicy = 'no-referrer'
+    ;(img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'low'
+    img.src = hiResArtwork(track.artwork, size) || track.artwork
+  }
+}
 function preloadNext() {
   const { crossfadeSec, gapless, dataSaver } = useSettings.getState()
   if (crossfadeSec <= 0 && !gapless) {
@@ -227,6 +245,7 @@ function preloadNext() {
     const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
     if (conn?.saveData) return
     warmedNextId = nextTrack.id
+    preloadNextArtwork(nextTrack)
     void getStreamUrl(nextTrack.id).catch(() => {
       if (warmedNextId === nextTrack.id) warmedNextId = ''
     })
@@ -241,6 +260,7 @@ function preloadNext() {
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
   if (conn?.saveData && !useOffline.getState().items[nextTrack.id]) return
   preloadedId = nextTrack.id
+  preloadNextArtwork(nextTrack)
   void resolveTrackUrl(nextTrack, false, QUALITY_KBPS[useSettings.getState().audioQuality])
     .then(({ url, offline }) => {
       if (preloadedId !== nextTrack.id || transitioning) {
@@ -463,7 +483,17 @@ function updateMediaSession(track: Track) {
     title: track.title,
     artist: creditLine(track),
     album: 'VIBEIFY',
-    artwork: track.artwork ? [{ src: hiResArtwork(track.artwork) || track.artwork, sizes: '500x500', type: 'image/jpeg' }] : [],
+    artwork: track.artwork
+      ? [250, 500].map((size) => ({
+          src: hiResArtwork(track.artwork, size) || track.artwork,
+          sizes: `${size}x${size}`,
+          type: /\.png(?:[?#]|$)/i.test(track.artwork)
+            ? 'image/png'
+            : /\.webp(?:[?#]|$)/i.test(track.artwork)
+              ? 'image/webp'
+              : 'image/jpeg',
+        }))
+      : [],
   })
   const s = usePlayer.getState()
   navigator.mediaSession.setActionHandler('play', () => void s.toggle())

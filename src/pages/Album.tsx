@@ -1,10 +1,12 @@
 import { Check, Play, Plus, Shuffle } from 'lucide-react'
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AlbumCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { Artwork } from '../components/common/Artwork'
-import { Breadcrumbs, EmptyState, ErrorState, PageShell, RowScroller, Section, TrackRowSkeletons } from '../components/common/ui'
+import { Breadcrumbs, EmptyState, ErrorState, InfiniteSentinel, PageShell, RowScroller, Section, TrackRowSkeletons } from '../components/common/ui'
+import { useInfiniteReveal } from '../hooks/useInfiniteScroll'
 import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
@@ -17,19 +19,33 @@ export default function AlbumPage() {
   const decoded = title.trim()
   const { tracks, loading, error, retry } = useTracks(decoded, 18)
   const playQueue = usePlayer((s) => s.playQueue)
-  const library = useLibrary()
+  const savedAlbums = useLibrary((s) => s.savedAlbums)
+  const toggleAlbum = useLibrary((s) => s.toggleAlbum)
   const toast = useUi((s) => s.toast)
 
-  const albums = deriveAlbums(tracks)
+  const albums = useMemo(() => deriveAlbums(tracks), [tracks])
   const album =
     albums.find((a) => a.title.toLowerCase() === decoded.toLowerCase()) || albums[0]
-  const albumTracks = album
-    ? tracks.filter((t) => albumTitleOf(t).toLowerCase() === album.title.toLowerCase())
-    : []
-  const list = albumTracks.length ? albumTracks : tracks
-  const total = list.reduce((sum, t) => sum + (t.duration || 0), 0)
-  const saved = album ? library.savedAlbums.some((a) => a.key === album.key) : false
-  const moreAlbums = albums.filter((a) => a.key !== album?.key).slice(0, 12)
+  const list = useMemo(() => {
+    const albumTracks = album
+      ? tracks.filter((t) => albumTitleOf(t).toLowerCase() === album.title.toLowerCase())
+      : []
+    return albumTracks.length ? albumTracks : tracks
+  }, [tracks, album])
+  const total = useMemo(
+    () => list.reduce((sum, t) => sum + (t.duration || 0), 0),
+    [list],
+  )
+  const saved = album ? savedAlbums.some((a) => a.key === album.key) : false
+  const moreAlbums = useMemo(
+    () => albums.filter((a) => a.key !== album?.key).slice(0, 12),
+    [albums, album],
+  )
+  const reveal = useInfiniteReveal({
+    total: list.length,
+    pageSize: 30,
+    resetKey: decoded,
+  })
 
   return (
     <PageShell>
@@ -87,7 +103,7 @@ export default function AlbumPage() {
                 }`}
                 onClick={() =>
                   toast(
-                    library.toggleAlbum({ ...album, tracks: list })
+                    toggleAlbum({ ...album, tracks: list })
                       ? 'Saved to your library'
                       : 'Removed from your library',
                   )
@@ -110,7 +126,18 @@ export default function AlbumPage() {
         ) : !list.length ? (
           <EmptyState title="Album not found" hint="The catalog returned no tracks for this album." actionLabel="Explore music" actionTo="/explore" />
         ) : (
-          list.map((t, i) => <TrackRow key={t.id} track={t} queue={list} index={i} />)
+          <>
+            {list.slice(0, reveal.visibleCount).map((t, i) => (
+              <TrackRow key={t.id} track={t} queue={list} index={i} />
+            ))}
+            {list.length > 30 && (
+              <InfiniteSentinel
+                sentinelRef={reveal.sentinelRef}
+                exhausted={reveal.exhausted}
+                total={list.length}
+              />
+            )}
+          </>
         )}
       </div>
 

@@ -20,15 +20,115 @@ export const fmtTotal = (s: number) => {
 }
 
 /**
- * Saavn CDN serves the same artwork at 50/150/250/500px via the size
- * suffix ("...-150x150.jpg"). Always ask for 500x500 so cards and the
- * full-screen player stay sharp; Artwork falls back to the original
- * URL if the upgraded one ever 404s.
+ * Artwork URL size rewriting, per provider. Tracks store ONE canonical
+ * (large) URL; renderers ask for the size they actually display, so a
+ * 44px queue thumb no longer downloads the 500-1000px original:
+ *   Saavn   c.saavncdn.com/…-150x150.jpg        -> 50/150/250/500 only
+ *   iTunes  is1-ssl.mzstatic.com/…/600x600bb.jpg -> any ladder size
+ *   Deezer  cdn-images.dzcdn.net/…/500x500-000000-80-0-0.jpg
+ *                                               -> 56/250/500/1000 only
+ *   Audius  …/480x480.jpg                       -> 150/480/1000
+ *   CoverArt coverartarchive.org/…/front-500    -> 250/500/1200
+ *   Google  lh3.googleusercontent.com/…=s96-c   -> =s<size>-c
+ * Requests snap UP to the provider's next real size (never invent a
+ * size the CDN may 404 on); unknown shapes pass through untouched and
+ * Artwork still falls back to the original URL on error.
  */
-export const hiResArtwork = (url?: string, size: 150 | 250 | 500 = 500) =>
-  typeof url === 'string' && url
-    ? url.replace(/-(?:50|150|250|500)x(?:50|150|250|500)(\.(?:jpe?g|png|webp))/i, `-${size}x${size}$1`)
-    : url
+const snapUp = (ladder: number[], size: number) =>
+  ladder.find((s) => s >= size) ?? ladder[ladder.length - 1]
+
+interface ArtworkRule {
+  ladder: number[]
+  test: RegExp
+  rewrite: (url: string, size: number) => string
+}
+
+const ARTWORK_RULES: ArtworkRule[] = [
+  {
+    // Deezer covers + artist photos (picture_xl is 1000px: a 40px
+    // avatar must not fetch it).
+    ladder: [56, 250, 500, 1000],
+    test: /dzcdn\.net\/.*\/\d+x\d+(?=-)/i,
+    rewrite: (url, size) => url.replace(/\/\d+x\d+(?=-)/, `/${size}x${size}`),
+  },
+  {
+    // iTunes / Apple Music (mzstatic): 100x100bb, 600x600bb, …bf.webp
+    ladder: [100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200],
+    test: /mzstatic\.com\/.*\/\d+x\d+[a-z]{2}\.(?:jpe?g|png|webp)/i,
+    rewrite: (url, size) =>
+      url.replace(/\/\d+x\d+([a-z]{2}\.(?:jpe?g|png|webp))/i, `/${size}x${size}$1`),
+  },
+  {
+    // Saavn: -50x50 / -150x150 / -250x250 / -500x500 suffix.
+    ladder: [50, 150, 250, 500],
+    test: /-(?:50|150|250|500)x(?:50|150|250|500)\.(?:jpe?g|png|webp)(?:[?#]|$)/i,
+    rewrite: (url, size) =>
+      url.replace(
+        /-(?:50|150|250|500)x(?:50|150|250|500)(\.(?:jpe?g|png|webp))/i,
+        `-${size}x${size}$1`,
+      ),
+  },
+  {
+    // Cover Art Archive thumbnails.
+    ladder: [250, 500, 1200],
+    test: /coverartarchive\.org\/.*\/front(?:-\d+)?(?:[?#]|$)/i,
+    rewrite: (url, size) => url.replace(/\/front(?:-\d+)?(?=[?#]|$)/i, `/front-${size}`),
+  },
+  {
+    // Google profile / artist photos: =s96-c, =w500-h500-c
+    ladder: [64, 96, 128, 192, 256, 384, 512, 768, 1024],
+    test: /googleusercontent\.com\/.*=(?:s\d+|w\d+-h\d+)/i,
+    rewrite: (url, size) =>
+      url
+        .replace(/=s\d+/i, `=s${size}`)
+        .replace(/=w\d+-h\d+/i, `=w${size}-h${size}`),
+  },
+  {
+    // Audius artwork files: …/150x150.jpg, …/480x480.jpg, …/1000x1000.jpg
+    ladder: [150, 480, 1000],
+    test: /audius[^/]*\/.*\/\d+x\d+\.(?:jpe?g|png|webp)(?:[?#]|$)/i,
+    rewrite: (url, size) =>
+      url.replace(/\/\d+x\d+(\.(?:jpe?g|png|webp))/i, `/${size}x${size}$1`),
+  },
+]
+
+const artworkRuleFor = (url: string) => ARTWORK_RULES.find((r) => r.test.test(url))
+
+/** True when this URL can be resized by its CDN (srcset-able). */
+export const isResizableArtwork = (url?: string): boolean =>
+  typeof url === 'string' && !!url && !!artworkRuleFor(url)
+
+/**
+ * The same artwork at (at least) `size` px, snapped to a size the
+ * provider really serves. Non-resizable URLs return unchanged.
+ */
+export const hiResArtwork = (url?: string, size = 500): string | undefined => {
+  if (typeof url !== 'string' || !url) return url
+  const rule = artworkRuleFor(url)
+  if (!rule) return url
+  const wanted = Number.isFinite(size) && size > 0 ? size : 500
+  return rule.rewrite(url, snapUp(rule.ladder, wanted))
+}
+
+/**
+ * Responsive candidates for srcset: each requested width snapped to
+ * the provider ladder, de-duplicated by the width actually served
+ * (so descriptors never lie). Empty when the URL is not resizable.
+ */
+export function artworkSrcSet(url: string | undefined, widths: number[]): string | undefined {
+  if (!url || !isResizableArtwork(url)) return undefined
+  const rule = artworkRuleFor(url)!
+  const byWidth = new Map<number, string>()
+  for (const w of widths) {
+    const served = snapUp(rule.ladder, w)
+    if (!byWidth.has(served)) byWidth.set(served, rule.rewrite(url, served))
+  }
+  if (byWidth.size < 2) return undefined
+  return [...byWidth.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([w, u]) => `${u} ${w}w`)
+    .join(', ')
+}
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : '')
 

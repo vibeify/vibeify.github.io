@@ -1,10 +1,11 @@
 import { Check, Loader2, Play, Plus, Radio, Shuffle } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { AlbumCard } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ArtistAvatar } from '../components/common/ArtistAvatar'
 import { Breadcrumbs, EmptyState, ErrorState, PageShell, RowScroller, Section, TrackRowSkeletons } from '../components/common/ui'
+import { useInfiniteReveal } from '../hooks/useInfiniteScroll'
 import { useArtistImage } from '../hooks/useArtistImage'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
@@ -27,9 +28,10 @@ export default function ArtistPage() {
   const [hasMore, setHasMore] = useState(true)
   const [nonce, setNonce] = useState(0)
   const [shownFor, setShownFor] = useState(decoded)
+  const [albumsExpanded, setAlbumsExpanded] = useState(false)
   if (shownFor !== decoded) {
     setShownFor(decoded); setRawTracks([]); setLoading(!!decoded)
-    setError(null); setPage(0); setHasMore(true)
+    setError(null); setPage(0); setHasMore(true); setAlbumsExpanded(false)
   }
   const retry = useCallback(() => { setLoading(true); setError(null); setPage(0); setHasMore(true); setNonce((n) => n + 1) }, [])
   useEffect(() => {
@@ -56,29 +58,42 @@ export default function ArtistPage() {
       if (more.length < 10 || next >= 8) setHasMore(false)
     } catch { setHasMore(false) } finally { setLoadingMore(false) }
   }, [decoded, hasMore, loading, loadingMore, page])
-  const sentinel = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const el = sentinel.current
-    if (!el || !hasMore) return
-    const io = new IntersectionObserver((e) => { if (e[0]?.isIntersecting) void loadMore() }, { rootMargin: '600px' })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [hasMore, loadMore])
   // Stamp the page artist as primary so credit lines (rows + player)
   // show them first instead of truncating them behind composers etc.
-  const tracks = rawTracks.map((t) => {
-    const credit = t.artist
-      .split(',')
-      .map((x) => x.trim())
-      .find((x) => x.toLowerCase() === decoded.toLowerCase())
-    return credit ? { ...t, primaryArtist: credit } : t
-  })
+  // Memoized: this map (new track objects) + deriveAlbums previously
+  // reran on every render, defeating every row/card memo below.
+  const tracks = useMemo(
+    () =>
+      rawTracks.map((t) => {
+        const credit = t.artist
+          .split(',')
+          .map((x) => x.trim())
+          .find((x) => x.toLowerCase() === decoded.toLowerCase())
+        return credit ? { ...t, primaryArtist: credit } : t
+      }),
+    [rawTracks, decoded],
+  )
   const playQueue = usePlayer((s) => s.playQueue)
   const startArtistRadio = usePlayer((s) => s.startArtistRadio)
-  const library = useLibrary()
+  // Narrow selectors, not the whole library store: any library change
+  // (recent push on every play, a like elsewhere) used to re-render
+  // this entire page and its hundreds of rows.
+  const followedArtists = useLibrary((s) => s.followedArtists)
+  const toggleFollow = useLibrary((s) => s.toggleFollow)
   const toast = useUi((s) => s.toast)
-  const following = library.followedArtists.includes(decoded)
-  const albums = deriveAlbums(tracks)
+  const following = followedArtists.includes(decoded)
+  const albums = useMemo(() => deriveAlbums(tracks), [tracks])
+  // Progressive rendering: page 0 alone can hold ~200 tracks and
+  // scrolling fetches up to 8 more pages. Reveal 30 at a time; once
+  // everything loaded is shown, the sentinel fetches the next page
+  // (same trigger point as the old fetch-only sentinel).
+  const reveal = useInfiniteReveal({
+    total: tracks.length,
+    pageSize: 30,
+    resetKey: decoded,
+    canLoadMore: hasMore && !loading,
+    onLoadMore: () => void loadMore(),
+  })
   // Real artist photo for the header — never a song poster.
   const artistImage = useArtistImage(decoded)
 
@@ -137,7 +152,7 @@ export default function ArtistPage() {
               aria-pressed={following}
               disabled={!decoded}
               onClick={() =>
-                toast(library.toggleFollow(decoded) ? `Following ${decoded}` : `Unfollowed ${decoded}`)
+                toast(toggleFollow(decoded) ? `Following ${decoded}` : `Unfollowed ${decoded}`)
               }
             >
               {following ? <Check size={17} /> : <Plus size={17} />}
@@ -168,14 +183,14 @@ export default function ArtistPage() {
               actionTo="/explore"
             />
           ) : (
-            tracks.map((t, i) => (
+            tracks.slice(0, reveal.visibleCount).map((t, i) => (
               <TrackRow key={t.id} track={t} queue={tracks} index={i} />
             ))
           )}
           {!loading && !error && tracks.length > 0 && (
-            <div ref={sentinel} className="flex justify-center py-6">
-              {hasMore ? (
-                <button className="btn-glass flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-cream disabled:opacity-60" disabled={loadingMore} onClick={() => void loadMore()}>
+            <div ref={reveal.sentinelRef} className="flex justify-center py-6" aria-live="polite">
+              {reveal.hasMore ? (
+                <button className="btn-glass flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-cream disabled:opacity-60" disabled={loadingMore} onClick={() => reveal.revealMore()}>
                   {loadingMore && <Loader2 size={16} className="animate-spin" />}
                   {loadingMore ? 'Loading more songs…' : 'Load more songs'}
                 </button>
@@ -190,10 +205,20 @@ export default function ArtistPage() {
       {albums.length > 0 && (
         <Section eyebrow="Discography" title="Albums & Singles">
           <RowScroller>
-            {albums.map((a) => (
+            {(albumsExpanded ? albums : albums.slice(0, 24)).map((a) => (
               <AlbumCard key={a.key} album={a} />
             ))}
           </RowScroller>
+          {albums.length > 24 && !albumsExpanded && (
+            <div className="px-5 pt-3 md:px-8">
+              <button
+                className="btn-glass flex min-h-[44px] items-center rounded-full px-5 text-sm font-bold text-cream"
+                onClick={() => setAlbumsExpanded(true)}
+              >
+                Show all {albums.length} albums
+              </button>
+            </div>
+          )}
         </Section>
       )}
     </PageShell>
