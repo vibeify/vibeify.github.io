@@ -18,6 +18,7 @@ import { usePlayer } from '../store/player'
 import { useRecommendation } from '../store/recommendation'
 import type { Track } from '../types'
 import { artworkKey, cleanTitle, countLabel, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, sortByFreshness, splitArtists, withoutSongs } from '../utils/format'
+import { shouldRefreshSnapshot } from '../utils/stableInputs.ts'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
 function Reveal({ children }: { children: ReactNode }) {
@@ -382,11 +383,45 @@ export default function Home() {
       : null,
     retry: englishRetry,
   }
-  const recent = useLibrary((s) => s.recent)
-  const liked = useLibrary((s) => s.liked)
-  const savedAlbums = useLibrary((s) => s.savedAlbums)
-  const followedArtists = useLibrary((s) => s.followedArtists)
   const verifiedUser = useAuth((s) => s.user)
+  // Mount-time library snapshot for every Home row. Playing a song
+  // pushes it into `recent` (and liking changes `liked`); subscribing
+  // rows to those arrays rebuilt Quick Picks / Jump Back In / Continue
+  // and the whole cross-row claim on every play, so the page visibly
+  // refreshed and shuffled while listening. Rows now stay exactly as
+  // they were when Home opened; the snapshot refreshes only when the
+  // signed-in account changes, and fresh history shows next visit.
+  const [snapshot, setSnapshot] = useState(() => {
+    const lib = useLibrary.getState()
+    return {
+      uid: useAuth.getState().user?.uid ?? null,
+      recent: lib.recent, liked: lib.liked,
+      savedAlbums: lib.savedAlbums, followedArtists: lib.followedArtists,
+    }
+  })
+  const currentUid = verifiedUser?.uid ?? null
+  if (shouldRefreshSnapshot(snapshot.uid, currentUid)) {
+    const lib = useLibrary.getState()
+    setSnapshot({
+      uid: currentUid,
+      recent: lib.recent, liked: lib.liked,
+      savedAlbums: lib.savedAlbums, followedArtists: lib.followedArtists,
+    })
+  }
+  const { recent, liked, savedAlbums, followedArtists } = snapshot
+  // Cloud library merges a moment after login; refresh the snapshot
+  // once shortly after an account change so synced likes/history
+  // appear without waiting for the next visit. Playback never does this.
+  useEffect(() => {
+    if (!currentUid) return
+    const t = setTimeout(() => {
+      const lib = useLibrary.getState()
+      setSnapshot((prev) => prev.uid === currentUid
+        ? { uid: currentUid, recent: lib.recent, liked: lib.liked, savedAlbums: lib.savedAlbums, followedArtists: lib.followedArtists }
+        : prev)
+    }, 3500)
+    return () => clearTimeout(t)
+  }, [currentUid])
   const cachedUser = useAuth((s) => s.cachedUser)
   const authLoading = useAuth((s) => s.loading)
   const user = verifiedUser ?? (authLoading ? cachedUser : null)
