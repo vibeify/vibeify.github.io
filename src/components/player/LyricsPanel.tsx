@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Mic2, Minus, Plus, RotateCcw, Sparkles } from 'lucide-react'
+import { AudioLines, Minus, Plus, RotateCcw, Sparkles } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../../services/audio/engine'
 import { getLyrics, peekLyrics, type LyricLine, type Lyrics } from '../../services/lyrics'
@@ -632,7 +632,7 @@ export function LyricsPanel({ track }: { track: Track }) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center">
         <span className="lyr-empty-icon grid h-16 w-16 place-items-center rounded-full text-cream/85">
-          <Mic2 size={24} />
+          <AudioLines size={24} />
         </span>
         <p className="text-[26px] font-extrabold tracking-[-0.02em] text-cream">
           {lyrics?.instrumental ? 'Instrumental track' : 'Lyrics not available'}
@@ -693,7 +693,7 @@ export function LyricsPanel({ track }: { track: Track }) {
         <div className="lyr-sync flex items-center gap-0.5 rounded-full px-1 py-0.5 opacity-70 transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100">
           <button
             onClick={() => setSongOffset(track.id, songOffset - 0.25)}
-            className="grid h-10 w-10 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
+            className="grid h-11 w-11 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
             aria-label="Delay lyrics by 0.25 seconds"
             title="Lyrics ahead? Delay them (−0.25s)"
           >
@@ -704,7 +704,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           </span>
           <button
             onClick={() => setSongOffset(track.id, songOffset + 0.25)}
-            className="grid h-10 w-10 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
+            className="grid h-11 w-11 place-items-center rounded-full text-cream/80 transition hover:bg-white/10 active:scale-90"
             aria-label="Show lyrics 0.25 seconds earlier"
             title="Lyrics late? Show them earlier (+0.25s)"
           >
@@ -713,7 +713,7 @@ export function LyricsPanel({ track }: { track: Track }) {
           {songOffset !== 0 && (
             <button
               onClick={() => setSongOffset(track.id, 0)}
-              className="grid h-10 w-10 place-items-center rounded-full text-fog transition hover:bg-white/10 hover:text-cream active:scale-90"
+              className="grid h-11 w-11 place-items-center rounded-full text-fog transition hover:bg-white/10 hover:text-cream active:scale-90"
               aria-label="Reset sync for this song"
               title="Reset sync"
             >

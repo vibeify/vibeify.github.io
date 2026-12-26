@@ -506,7 +506,7 @@ export function QueueDrawer() {
                 <button
                   onClick={() => { setSmartQueue(!smartQueue); toast(!smartQueue ? 'Smart Queue on — similar songs will be added' : 'Smart Queue off') }}
                   aria-pressed={smartQueue}
-                  className={`mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition active:scale-[0.97] ${smartQueue ? 'bg-cobalt text-cream' : 'border border-line bg-ink text-fog hover:text-cream'}`}
+                  className={`mt-2 inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition active:scale-[0.97] ${smartQueue ? 'bg-cobalt text-cream' : 'border border-line bg-ink text-fog hover:text-cream'}`}
                 >
                   <Sparkles size={13} /> Smart Queue {smartQueue ? 'On' : 'Off'}
                 </button>
