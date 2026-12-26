@@ -4,7 +4,7 @@ import { Crown, Music2, Share2, Sparkles, X } from 'lucide-react'
 import { useModalFocus } from '../../hooks/useModalFocus'
 import { fmtListening, useStats } from '../../store/stats'
 import { useUi } from '../../store/ui'
-import { cleanTitle, displayArtist } from '../../utils/format'
+import { cleanTitle, countLabel, displayArtist } from '../../utils/format'
 import { shareWrappedCard } from '../../utils/share'
 import { Artwork } from './Artwork'
 
@@ -91,7 +91,7 @@ export const WrappedModal = memo(function WrappedModal({ open, onClose }: { open
                 <span className="ml-2 text-[20px] font-semibold text-fog">minutes</span>
               </p>
               <p className="mt-2 text-[14px] text-fog">
-                {totalPlays.toLocaleString('en-IN')} songs played · {fmtListening(totalSeconds)} of music
+                {countLabel(totalPlays, 'song')} played · {fmtListening(totalSeconds)} of music
               </p>
 
               {artists[0] && (

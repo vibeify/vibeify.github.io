@@ -158,12 +158,13 @@ export function FeatureHub() {
                   id="party-join-code"
                   value={joinCode}
                   onChange={(e) => setJoinCode(normalizePartyCode(e.target.value))}
-                  placeholder="CODE"
+                  placeholder="Enter party code"
                   autoCapitalize="characters"
                   autoComplete="off"
-                  className="h-12 w-36 rounded-full border border-line bg-ink/70 px-4 text-center text-[14px] font-bold uppercase tracking-[0.24em] text-cream outline-none transition placeholder:text-fog/60 focus:border-cobalt-bright"
+                  aria-label="Enter party code"
+                  className="h-12 w-44 rounded-full border border-line bg-ink/70 px-4 text-center text-[14px] font-bold uppercase tracking-[0.14em] text-cream outline-none transition placeholder:normal-case placeholder:tracking-normal placeholder:text-fog/70 focus:border-cobalt-bright"
                 />
-                <button type="submit" className="btn-glass flex min-h-[48px] items-center rounded-full px-4 text-[13px] font-bold">
+                <button type="submit" aria-label="Join party with the code you entered" title="Enter a party code, then tap Join" className="btn-glass flex min-h-[48px] items-center whitespace-nowrap rounded-full px-4 text-[13px] font-bold">
                   Join
                 </button>
               </form>

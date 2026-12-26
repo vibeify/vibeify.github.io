@@ -2,6 +2,7 @@ import { AlertCircle, ChevronRight, Music2, RotateCcw } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { countLabel } from '../../utils/format'
 
 export function Section({
   eyebrow, title, subtitle, to, children, cvSize = 320,
@@ -180,7 +181,7 @@ export function InfiniteSentinel({
         </div>
       ) : exhausted && total ? (
         <p className="py-3 text-center text-[13px] text-fog">
-          That is everything — {total} songs.
+          That is everything — {countLabel(total, 'song')}.
         </p>
       ) : (
         <span className="sr-only">Scroll for more songs</span>
