@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import { AlertCircle, ChevronRight, Music2, RotateCcw } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -192,14 +191,9 @@ export function InfiniteSentinel({
 
 export function PageShell({ children }: { children: ReactNode }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      className="pb-10"
-    >
+    <div className="page-enter pb-10">
       {children}
-    </motion.div>
+    </div>
   )
 }
 
