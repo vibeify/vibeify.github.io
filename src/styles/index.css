@@ -874,7 +874,8 @@ html[data-perf="lite"] .lyr-controls, html[data-perf="lite"] .lyr-sync, html[dat
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
-html[data-perf="lite"] .skeleton::after, html[data-perf="lite"] .artwork-placeholder::after { animation-duration: 2.6s; }
+/* Lite: shimmer paint loop off entirely (static placeholder). */
+html[data-perf="lite"] .skeleton::after, html[data-perf="lite"] .artwork-placeholder::after { animation: none; }
 html[data-perf="lite"] .empty-state-icon, html[data-perf="lite"] .lyrics-btn[data-active="true"] .lyrics-btn-icon { animation: none; }
 html[data-perf="lite"] .card-art, html[data-perf="lite"] .group:hover .card-art { box-shadow: none; }
 
@@ -1087,6 +1088,13 @@ article.group:active .card-art, a.group:active .card-art {
 @media (min-width: 640px) { .modal-panel { transform-origin: 50% 50%; } }
 .toast-stack { transition: none; }
 .toast-item { transform-origin: 50% 100%; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-in { animation: toast-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
+html[data-reduce-motion="true"] .toast-in { animation: none; }
 
 /* Player sheet + queue drawer: framer springs (transform only).
    Contain overscroll so sheet scrolling never chains to the page. */
