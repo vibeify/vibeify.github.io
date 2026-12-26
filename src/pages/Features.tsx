@@ -58,8 +58,8 @@ export default function Features() {
     },
     {
       icon: Mic2,
-      title: 'Lyrics Share Card',
-      text: 'Turn the line that hits you into a premium card. Open lyrics on any song and tap Share lyrics.',
+      title: 'Synced Lyrics',
+      text: 'Apple Music style synced lyrics with smooth word-by-word Light Sweep animation.',
       action: 'Find a song',
       to: '/search',
     },

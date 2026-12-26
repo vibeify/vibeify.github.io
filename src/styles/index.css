@@ -453,70 +453,6 @@ img, canvas, video { max-width: 100%; }
 }
 .lyr-letter { animation: lyr-letter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-/* --- Lyrics button: premium pill, glass -> cobalt gradient --- */
-.lyrics-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 6px 18px 6px 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(242,240,233,0.14);
-  background: linear-gradient(160deg, rgba(242,240,233,0.1), rgba(242,240,233,0.03));
-  backdrop-filter: blur(14px);
-  color: #f2f0e9;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  overflow: hidden;
-  isolation: isolate;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 10px 24px -14px rgba(0,0,0,0.9);
-  transition: transform 0.35s var(--btn-spring), box-shadow 0.3s, border-color 0.25s, background 0.3s;
-}
-.lyrics-btn .lyrics-btn-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  background: rgba(52,84,161,0.28);
-  color: #b3c6ee;
-  box-shadow: inset 0 0 0 1px rgba(143,176,236,0.35);
-  transition: transform 0.4s var(--btn-spring), background 0.3s, color 0.3s, box-shadow 0.3s;
-}
-.lyrics-btn::after {
-  /* travelling sheen */
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,0.22) 50%, transparent 65%);
-  transform: translateX(-130%);
-  transition: transform 0.7s cubic-bezier(0.22,1,0.36,1);
-}
-.lyrics-btn:hover { transform: translateY(-1px) scale(1.03); border-color: rgba(143,176,236,0.55); }
-.lyrics-btn:hover::after { transform: translateX(130%); }
-.lyrics-btn:hover .lyrics-btn-icon { transform: scale(1.1) rotate(-4deg); }
-.lyrics-btn:active { transform: scale(0.94); transition-duration: 0.1s; }
-.lyrics-btn[data-active="true"] {
-  background: linear-gradient(145deg, var(--color-cobalt-bright) 0%, var(--color-cobalt) 58%, var(--accent-deep, #2a4484) 100%);
-  border-color: rgba(179,198,238,0.75);
-  box-shadow: 0 14px 34px -10px rgba(52,84,161,1), 0 0 0 4px rgba(74,111,196,0.16), inset 0 1px 0 rgba(255,255,255,0.35);
-}
-.lyrics-btn[data-active="true"] .lyrics-btn-icon {
-  background: rgba(255,255,255,0.2);
-  color: #fff;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.4), 0 0 16px rgba(179,198,238,0.55);
-  animation: lyrics-icon-pulse 1.8s ease-in-out infinite;
-}
-@keyframes lyrics-icon-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.09); }
-}
-.lyrics-btn.compact { min-height: 42px; padding: 4px 14px 4px 5px; font-size: 13px; }
-.lyrics-btn.compact .lyrics-btn-icon { width: 32px; height: 32px; }
-
 /* --- Lyrics immersive look (Apple-Music style, cobalt/ink identity) --- */
 @keyframes lyr-bg-drift {
   0% { transform: scale(1.18) translate3d(-2%, -1.5%, 0); }
@@ -743,8 +679,6 @@ html[data-reduce-motion="true"] .lyr-line { transition: opacity 0.52s cubic-bezi
   /* Queue reorder steps: 44px wide, stacked pair fits the row height. */
   .queue-step { min-width: 44px; min-height: 26px; height: 26px; width: 44px; }
   .lyr-controls { padding: 0.6rem 0.75rem 0.8rem; border-radius: 26px; }
-  .lyrics-btn { min-height: 44px; padding: 4px 14px 4px 5px; font-size: 13px; gap: 6px; }
-  .lyrics-btn .lyrics-btn-icon { width: 32px; height: 32px; }
   .toggle-btn.lg { width: 44px; height: 44px; }
   .footer-link { display: inline-flex; align-items: center; min-height: 44px; }
   input[type="range"] { height: 32px; }
@@ -786,11 +720,6 @@ article.group:active .card-art { transform: scale(0.98); transition-duration: 0.
   display: flex; flex-wrap: nowrap; align-items: center; justify-content: center;
   gap: 8px; width: 100%; min-width: 0;
 }
-.player-actions .lyrics-btn {
-  flex: 1 1 auto; min-width: 0; max-width: 190px; justify-content: center;
-  min-height: 44px; padding: 4px 14px 4px 5px; white-space: nowrap;
-}
-.player-actions .lyrics-btn .lyrics-btn-icon { width: 32px; height: 32px; flex: none; }
 .player-actions .toggle-btn.lg { width: 44px; height: 44px; }
 /* Lyrics-mode glass card is narrower (left column / phone): shrink the
    transport so all six buttons sit inside with breathing room. */
@@ -803,7 +732,6 @@ article.group:active .card-art { transform: scale(0.98); transition-duration: 0.
 }
 @media (max-width: 430px) {
   .player-actions { gap: 6px; }
-  .player-actions .lyrics-btn { font-size: 13px; padding-right: 10px; }
   .lyr-controls { padding: 0.7rem 0.75rem 0.9rem; border-radius: 26px; }
 }
 
@@ -822,12 +750,9 @@ p, span, a, button, li, td, th { overflow-wrap: break-word; }
 @media (max-width: 430px) {
   .player-actions { gap: 4px; }
   .player-actions .toggle-btn.lg { width: 40px; height: 40px; }
-  .player-actions .lyrics-btn { padding: 4px 10px 4px 4px; gap: 5px; }
-  .player-actions .lyrics-btn .lyrics-btn-icon { width: 30px; height: 30px; }
   .player-transport { gap: 2px; }
 }
 @media (max-width: 360px) {
-  .lyrics-btn { letter-spacing: 0; }
 }
 
 /* --- Premium finishing layer (2026-12-25) --- */
@@ -835,7 +760,7 @@ p, span, a, button, li, td, th { overflow-wrap: break-word; }
 @media (hover: none) {
   .group:hover .card-art { transform: none; box-shadow: none; }
   .play-fab:hover, .play-main:hover, .btn-primary:hover:not(:disabled),
-  .btn-cobalt:hover:not(:disabled), .lyrics-btn:hover { transform: none; filter: none; }
+  .btn-cobalt:hover:not(:disabled) { transform: none; filter: none; }
 }
 /* One consistent tap response everywhere; no grey flash on Android. */
 button, a, [role="button"], input, select, textarea { -webkit-tap-highlight-color: transparent; }

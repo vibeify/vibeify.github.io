@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Mic2, Minus, Plus, RotateCcw, Share2, Sparkles } from 'lucide-react'
+import { Mic2, Minus, Plus, RotateCcw, Sparkles } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../../services/audio/engine'
 import { getLyrics, peekLyrics, type LyricLine, type Lyrics } from '../../services/lyrics'
@@ -8,7 +8,6 @@ import { LYRICS_FLASH_STYLES, useSettings } from '../../store/settings'
 import type { Track } from '../../types'
 import { FlashWord } from './lyricsFlash'
 import { cleanTitle } from '../../utils/format'
-import { shareLyricsCard } from '../../utils/share'
 import { useUi } from '../../store/ui'
 
 /**
@@ -681,18 +680,6 @@ export function LyricsPanel({ track }: { track: Track }) {
         >
           <Sparkles size={15} /> {LYRICS_FLASH_STYLES.find((x) => x.id === flashStyle)?.label}
         </button>
-        <button
-          onClick={() => {
-            const start = Math.max(0, activeIndex)
-            const lines = synced.slice(start, start + 2).map((l) => l.text)
-            void shareLyricsCard(track, lines.length ? lines : synced.slice(0, 2).map((l) => l.text), useUi.getState().toast)
-          }}
-          className="lyr-sync flex min-h-[44px] flex-none items-center gap-2 rounded-full px-4 text-[12px] font-bold text-cream transition hover:bg-white/10 active:scale-95"
-          aria-label="Share lyrics card"
-          title="Share these lyrics as a card"
-        >
-          <Share2 size={15} /> Share lyrics
-        </button>
       </div>
       </div>
     )
@@ -719,20 +706,6 @@ export function LyricsPanel({ track }: { track: Track }) {
       <p className="pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.3em] text-cream/35">
         Plain lyrics via {lyrics.source ?? 'LRCLIB'}
       </p>
-      <button
-        onClick={() =>
-          void shareLyricsCard(
-            track,
-            (lyrics.plain ?? '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2),
-            useUi.getState().toast,
-          )
-        }
-        className="lyr-sync mb-4 mt-2 flex min-h-[44px] items-center gap-2 rounded-full px-4 text-[12px] font-bold text-cream transition hover:bg-white/10 active:scale-95"
-        aria-label="Share lyrics card"
-        title="Share these lyrics as a card"
-      >
-        <Share2 size={15} /> Share lyrics
-      </button>
     </motion.div>
   )
 }

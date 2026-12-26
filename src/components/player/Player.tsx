@@ -273,15 +273,17 @@ function LikeButton({ size = 19 }: { size?: number }) {
   )
 }
 
-/** Premium pill lyrics toggle — glass when off, cobalt gradient + glow when on. */
+/** Original simple lyrics icon toggle, matching the neighbouring player buttons. */
 export function LyricsButton({ compact = false, onToggle }: { compact?: boolean; onToggle?: () => void }) {
   const lyricsOpen = usePlayer((s) => s.lyricsOpen)
   const setLyricsOpen = usePlayer((s) => s.setLyricsOpen)
   const setExpanded = usePlayer((s) => s.setExpanded)
   return (
     <button
-      className={`lyrics-btn ${compact ? 'compact' : ''}`}
-      data-active={lyricsOpen}
+      className={compact
+        ? `icon-btn h-11 w-11 ${lyricsOpen ? 'bg-cobalt/25 text-cobalt-bright' : ''}`
+        : 'toggle-btn lg'}
+      data-active={compact ? undefined : lyricsOpen}
       aria-pressed={lyricsOpen}
       aria-label={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
       title="Lyrics"
@@ -290,10 +292,7 @@ export function LyricsButton({ compact = false, onToggle }: { compact?: boolean;
         else { setLyricsOpen(!lyricsOpen); setExpanded(true) }
       }}
     >
-      <span className="lyrics-btn-icon">
-        <Mic2 size={compact ? 17 : 19} strokeWidth={2.3} />
-      </span>
-      Lyrics
+      <Mic2 size={20} strokeWidth={2.1} />
     </button>
   )
 }
