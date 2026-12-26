@@ -15,21 +15,18 @@ import { useStats } from '../store/stats'
  * and refetches only when the taste fingerprint actually changes.
  */
 export function useRecommendations() {
+  // Deliberate taste signals only. Play-driven data (recent,
+  // searchHistory, totalPlays, stats) is NOT subscribed: playing a
+  // song pushes recent + records a play, and rebuilding the profile
+  // then changed the fingerprint, refetched the bundle and shuffled
+  // every Home row — the page visibly "refreshed" on every play.
+  // Play-driven data is read fresh via getState() when a deliberate
+  // signal (like/follow/playlist/not-interested/taste picker) or a
+  // remount rebuilds the profile.
   const liked = useLibrary((s) => s.liked)
-  const recent = useLibrary((s) => s.recent)
   const followedArtists = useLibrary((s) => s.followedArtists)
   const playlists = useLibrary((s) => s.playlists)
   const savedAlbums = useLibrary((s) => s.savedAlbums)
-  const searchHistory = useLibrary((s) => s.searchHistory)
-  // Only totalPlays is subscribed: it moves once per song, whereas
-  // byArtist/byTrack are replaced every ~5s by the listening-seconds
-  // flush, which used to rebuild the whole taste profile (normTitle
-  // over up to 1000 liked + every playlist track) on Home/Search for
-  // the entire playback. Stats are read fresh via getState() whenever
-  // the profile rebuilds for a real taste change; the seconds-based
-  // weighting therefore refreshes on the next play/like, which is
-  // also when the fingerprint can move.
-  const totalPlays = useStats((s) => s.totalPlays)
   const personalized = useRecommendation((s) => s.personalized)
   const notInterested = useRecommendation((s) => s.notInterested)
   const tasteArtists = useRecommendation((s) => s.tasteArtists)
@@ -37,6 +34,7 @@ export function useRecommendations() {
   const profile = useMemo(
     () => {
       const { byArtist, byTrack } = useStats.getState()
+      const { recent, searchHistory } = useLibrary.getState()
       // Personalization off (Settings): history is not used at all —
       // trending-only guest profile. Explicit "Not interested" hides
       // still apply, because that is a direct instruction, not tracking.
@@ -66,9 +64,9 @@ export function useRecommendations() {
             },
       )
     },
-    // totalPlays stands in for byArtist/byTrack (see subscription note).
+    // Play-driven inputs intentionally excluded (see subscription note).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liked, recent, followedArtists, playlists, savedAlbums, searchHistory, totalPlays, personalized, notInterested, tasteArtists],
+    [liked, followedArtists, playlists, savedAlbums, personalized, notInterested, tasteArtists],
   )
 
   const fingerprint = profile.fingerprint
