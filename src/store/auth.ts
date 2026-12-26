@@ -5,6 +5,7 @@ import { deleteCloudLibrary, pullAndMerge, setSyncErrorHandler, startSync, stopS
 import { recordUserProfile, setPresenceIdentity } from '../services/admin'
 import { useUi } from './ui'
 import { scheduleIdle } from '../utils/idle'
+import { cleanDisplayName, cleanText, safeHttpsUrl } from '../utils/validate'
 
 export interface AuthUser {
   uid: string
@@ -73,12 +74,13 @@ function readCachedUser(): AuthUser | null {
     const raw = localStorage.getItem(CACHED_USER_KEY)
     if (!raw) return null
     const u = JSON.parse(raw) as Partial<AuthUser>
-    if (!u.uid || !u.email || !u.displayName) return null
+    if (typeof u.uid !== 'string' || typeof u.email !== 'string' || !u.uid || !u.email.includes('@'))
+      return null
     return {
-      uid: u.uid,
-      email: u.email,
-      displayName: u.displayName,
-      photoURL: u.photoURL ?? null,
+      uid: cleanText(u.uid, 128),
+      email: cleanText(u.email, 254),
+      displayName: cleanDisplayName(u.displayName),
+      photoURL: safeHttpsUrl(u.photoURL, 500) || null,
       emailVerified: u.emailVerified === true,
       provider: u.provider === 'google' ? 'google' : 'email',
     }
@@ -373,11 +375,11 @@ export const useAuth = create<AuthState>((set, get) => {
       )
       if (name.trim()) {
         try {
-          await updateProfile(cred.user, { displayName: name.trim().slice(0, 60) })
+          await updateProfile(cred.user, { displayName: cleanDisplayName(name) })
         } catch {
           /* account exists; profile name is cosmetic */
         }
-        const named = { ...toAuthUser(cred.user), displayName: name.trim().slice(0, 60) }
+        const named = { ...toAuthUser(cred.user), displayName: cleanDisplayName(name) }
         writeCachedUser(named)
         set({ user: named, cachedUser: named })
       }
@@ -405,12 +407,12 @@ export const useAuth = create<AuthState>((set, get) => {
       ])
       await signOut(auth)
       writeCachedUser(null)
-      set({ user: null, cachedUser: null, loading: false })
+      set({ user: null, cachedUser: null, sessionLikely: false, loading: false })
       setPresenceIdentity(null)
     } catch {
       // Even if Firebase is unreachable, clear local auth state.
       writeCachedUser(null)
-      set({ user: null, cachedUser: null, loading: false })
+      set({ user: null, cachedUser: null, sessionLikely: false, loading: false })
       setPresenceIdentity(null)
     }
   },
@@ -451,7 +453,7 @@ export const useAuth = create<AuthState>((set, get) => {
 
   updateDisplayName: async (name) => {
     get().initNow()
-    const clean = name.trim().slice(0, 60)
+    const clean = cleanDisplayName(name, '')
     if (!clean) return
     const [{ auth }, { updateProfile }] = await Promise.all([
       loadFirebase(),
@@ -500,7 +502,7 @@ export const useAuth = create<AuthState>((set, get) => {
       }
       await deleteUser(fbUser)
       writeCachedUser(null)
-      set({ user: null, cachedUser: null, loading: false })
+      set({ user: null, cachedUser: null, sessionLikely: false, loading: false })
       setPresenceIdentity(null)
     } finally {
       set({ busy: false })

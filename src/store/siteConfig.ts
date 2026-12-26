@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { DATABASE_URL, loadFirebase } from '../services/firebase'
 import { isAdminUser } from '../services/admin'
 import { useAuth } from './auth'
+import { validateSiteConfigPatch } from '../utils/validate'
 
 /**
  * Remote site config (Firebase RTDB `config` node) — admin killer
@@ -163,6 +164,10 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
     // RTDB rules enforce it server-side, but never even attempt a
     // write for a non-admin session.
     if (!isAdminUser(useAuth.getState().user)) return false
+    // Only validated, known fields ever reach RTDB (rules enforce
+    // the same shapes; an invalid patch must not write at all).
+    const cleanPatch = validateSiteConfigPatch(patch)
+    if (!cleanPatch) return false
     const prev: SiteConfig = {
       siteEnabled: get().siteEnabled,
       downloadForAll: get().downloadForAll,
@@ -174,7 +179,7 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
       adsensePublisherId: get().adsensePublisherId,
       adsenseSlotId: get().adsenseSlotId,
     }
-    const next = sanitise({ ...prev, ...patch })
+    const next = sanitise({ ...prev, ...cleanPatch })
     set({ ...next, loaded: true }) // optimistic
     writeInFlight++
     try {
@@ -194,7 +199,7 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
           {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(patch),
+            body: JSON.stringify(cleanPatch),
             signal: ctrl.signal,
           },
         )
@@ -211,7 +216,7 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
         })
         if (verify.ok) {
           const server = sanitise(await verify.json())
-          const matches = (Object.keys(patch) as (keyof SiteConfig)[]).every(
+          const matches = (Object.keys(cleanPatch) as (keyof SiteConfig)[]).every(
             (k) => server[k] === next[k],
           )
           if (matches) {

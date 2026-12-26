@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import type { Album, Playlist, Track } from '../types'
 import { normTitle, sanitizeTrack, sanitizeTracks, uid } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
+import { cleanPlaylistDescription, cleanPlaylistName, cleanText } from '../utils/validate'
 import { useRecommendation } from './recommendation'
 
 const GENERIC_NAME_WORDS = new Set([
@@ -145,7 +146,7 @@ export const useLibrary = create<LibraryState>()(
         return !exists
       },
       toggleFollow: (name) => {
-        const clean = (name || '').trim().slice(0, 120)
+        const clean = cleanText(name, 120)
         if (!clean) return false
         // Case-insensitive: "arijit singh" and "Arijit Singh" are one follow.
         const exists = get().followedArtists.some(
@@ -162,7 +163,7 @@ export const useLibrary = create<LibraryState>()(
       createPlaylist: (name, description = '') => {
         const p: Playlist = {
           id: uid(),
-          name: name.trim().slice(0, 80) || 'Untitled playlist',
+          name: cleanPlaylistName(name),
           description: description.slice(0, 300),
           tracks: [],
           createdAt: Date.now(),
@@ -173,7 +174,7 @@ export const useLibrary = create<LibraryState>()(
       createPlaylistWithTracks: (name, tracks, description = '') => {
         const p: Playlist = {
           id: uid(),
-          name: name.trim().slice(0, 80) || 'Untitled playlist',
+          name: cleanPlaylistName(name),
           description: description.slice(0, 300),
           // Imported/generated lists are untrusted: sanitize + dedupe + cap.
           tracks: sanitizeTracks(tracks)
@@ -187,7 +188,7 @@ export const useLibrary = create<LibraryState>()(
       renamePlaylist: (id, name, description) =>
         set((s) => ({
           playlists: s.playlists.map((p) =>
-            p.id === id ? { ...p, name: name.trim().slice(0, 80) || p.name, description: (description || '').slice(0, 300) } : p,
+            p.id === id ? { ...p, name: cleanText(name, 80) || p.name, description: cleanPlaylistDescription(description) } : p,
           ),
           meta: { ...s.meta, playlists: Date.now() },
         })),
