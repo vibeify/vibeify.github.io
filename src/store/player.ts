@@ -18,6 +18,7 @@ import { prefetchLyrics } from '../services/lyrics'
 import { getOfflineUrl, useOffline } from '../services/offline'
 import { cleanTitle, creditLine, dedupe, hiResArtwork, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
+import { clampSeek, nextQueueIndex, prevQueueIndex } from '../utils/queue'
 
 interface PlayerState {
   queue: Track[]
@@ -194,15 +195,18 @@ function plannedNextIndex(): number {
     if (plannedForId === current?.id && plannedShuffleIndex >= 0 && plannedShuffleIndex !== index && queue[plannedShuffleIndex]) {
       return plannedShuffleIndex
     }
-    const recentIds = new Set(history.slice(-Math.min(10, queue.length - 1)).map((t) => songKey(t)))
-    const pool = queue.map((_, i) => i).filter((i) => i !== index && !recentIds.has(songKey(queue[i])))
-    const choices = pool.length ? pool : queue.map((_, i) => i).filter((i) => i !== index)
-    plannedShuffleIndex = choices[Math.floor(Math.random() * choices.length)]
+    plannedShuffleIndex = nextQueueIndex({
+      queueLength: queue.length,
+      index,
+      shuffle,
+      repeat,
+      queueKeys: queue.map((t) => songKey(t)),
+      recentKeys: history.map((t) => songKey(t)),
+    })
     plannedForId = current?.id ?? ''
     return plannedShuffleIndex
   }
-  if (index + 1 < queue.length) return index + 1
-  return repeat === 'all' && queue.length > 1 ? 0 : -1
+  return nextQueueIndex({ queueLength: queue.length, index, shuffle, repeat })
 }
 
 function adBreakPending(): boolean {
@@ -728,7 +732,7 @@ export const usePlayer = create<PlayerState>()(
           await loadAndPlay(previous)
           return
         }
-        const prevIndex = index - 1 < 0 ? queue.length - 1 : index - 1
+        const prevIndex = prevQueueIndex(queue.length, index)
         if (queue[prevIndex]) {
           set({ index: prevIndex })
           await loadAndPlay(queue[prevIndex])
@@ -738,10 +742,7 @@ export const usePlayer = create<PlayerState>()(
       seek: (seconds) => {
         if (!Number.isFinite(seconds)) return
         const dur = get().duration || engine.audio.duration
-        const clamped = Math.max(
-          0,
-          Number.isFinite(dur) && dur > 0 ? Math.min(seconds, Math.max(0, dur - 0.25)) : seconds,
-        )
+        const clamped = clampSeek(seconds, dur)
         if (engine.audio.src) engine.seek(clamped)
         set({ progress: clamped, resumeAt: clamped })
       },
@@ -806,7 +807,7 @@ export const usePlayer = create<PlayerState>()(
       playNext: (t) => {
         const clean = sanitizeTrack(t)
         if (!clean) return
-        if (get().queue.some((q, i) => i !== get().index && sameSong(q, clean))) {
+        if (get().queue.some((q) => sameSong(q, clean))) {
           useUi.getState().toast('Already in queue')
           return
         }
