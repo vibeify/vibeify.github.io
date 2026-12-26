@@ -36,8 +36,13 @@ export default function TrackPage() {
     // by the browser and render as a broken image.
     let artwork = ''
     try {
-      const host = new URL(art).hostname
-      if (/(^|\.)(saavncdn\.com|dzcdn\.net|googleusercontent\.com)$/.test(host)) artwork = art
+      const parsed = new URL(art)
+      const host = parsed.hostname
+      if (
+        parsed.protocol === 'https:' &&
+        /(^|\.)(saavncdn\.com|dzcdn\.net|mzstatic\.com|googleusercontent\.com|coverartarchive\.org|audius\.co)$/.test(host)
+      )
+        artwork = art
     } catch {
       artwork = ''
     }

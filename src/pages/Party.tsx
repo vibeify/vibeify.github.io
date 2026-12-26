@@ -8,7 +8,7 @@ import { Artwork } from '../components/common/Artwork'
 import { EmptyState, PageShell } from '../components/common/ui'
 import { searchTracks } from '../services/api/saavn'
 import {
-  normalizePartyCode, PARTY_GUEST_ID, partyShareUrl, sortedPartyItems, useParty,
+  normalizePartyCode, partyMyId, partyShareUrl, sortedPartyItems, useParty,
 } from '../services/party'
 import { useAuth } from '../store/auth'
 import { usePlayer } from '../store/player'
@@ -58,7 +58,7 @@ export default function Party() {
 
   // Deep link /party/CODE joins automatically.
   useEffect(() => {
-    if (routeCode.length === 6 && code !== routeCode) {
+    if ((routeCode.length === 8 || routeCode.length === 6) && code !== routeCode) {
       void joinParty(routeCode, myName)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,8 +150,8 @@ export default function Party() {
               onSubmit={(e) => {
                 e.preventDefault()
                 const c = normalizePartyCode(joinInput)
-                if (c.length === 6) navigate(`/party/${c}`)
-                else toast('Enter the 6-character party code')
+                if ((c.length === 8 || c.length === 6)) navigate(`/party/${c}`)
+                else toast('Enter the 8-character party code')
               }}
             >
               <label className="sr-only" htmlFor="party-code-input">Party code</label>
@@ -162,7 +162,7 @@ export default function Party() {
                 placeholder="CODE"
                 autoCapitalize="characters"
                 autoComplete="off"
-                className="h-[52px] w-32 rounded-full border border-line bg-ink/70 px-4 text-center text-[15px] font-bold uppercase tracking-[0.28em] text-cream outline-none transition placeholder:text-fog/60 focus:border-cobalt-bright"
+                className="h-[52px] w-40 rounded-full border border-line bg-ink/70 px-4 text-center text-[15px] font-bold uppercase tracking-[0.28em] text-cream outline-none transition placeholder:text-fog/60 focus:border-cobalt-bright"
               />
               <button type="submit" className="btn-glass flex min-h-[52px] items-center rounded-full px-5 text-sm font-bold">
                 Join party
@@ -170,7 +170,7 @@ export default function Party() {
             </form>
           </div>
           <p className="mt-6 text-[12px] text-fog">
-            No account needed to join. The host controls playback.
+            Sign in to join a live party. The host controls playback.
           </p>
         </div>
       </PageShell>
@@ -378,7 +378,7 @@ export default function Party() {
                     >
                       <ThumbsUp size={14} /> {item.voters.length}
                     </button>
-                    {(role === 'host' || item.addedById === PARTY_GUEST_ID) && (
+                    {(role === 'host' || item.addedById === partyMyId()) && (
                       <button
                         onClick={() => void removeItem(item.id)}
                         aria-label={`Remove ${cleanTitle(item.track.title)} from party queue`}
