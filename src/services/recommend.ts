@@ -971,8 +971,33 @@ export function selectDiverse(
     return true
   }
 
-  for (const r of sorted) {
-    if (picked.length >= count) break
+  // MMR (maximal marginal relevance) ranking: each next pick maximises
+  // score minus redundancy with what's already picked (same artist,
+  // language, mood, artwork), so a row is relevant AND varied instead
+  // of ten near-identical songs. lambda 0.82 keeps relevance dominant.
+  const redundancy = (r: RecoTrack) => {
+    if (!picked.length) return 0
+    const lead = artistKey(leadArtist(r.track))
+    const lang = detectLanguage(r.track)
+    const moods = detectMoods(r.track)
+    let red = 0
+    for (const x of picked) {
+      if (artistKey(leadArtist(x.track)) === lead) red += 26
+      if (detectLanguage(x.track) === lang) red += 4
+      if (moods.some((m) => detectMoods(x.track).includes(m))) red += 5
+      if (r.track.artwork && x.track.artwork === r.track.artwork) red += 18
+    }
+    return Math.min(60, red / Math.sqrt(picked.length))
+  }
+  const pool = sorted.slice(0, Math.max(count * 6, 60))
+  while (picked.length < count && pool.length) {
+    let bestIdx = -1; let bestVal = -Infinity
+    pool.forEach((r, i) => {
+      const val = 0.82 * r.score - 0.18 * redundancy(r) * 2.2
+      if (val > bestVal) { bestVal = val; bestIdx = i }
+    })
+    if (bestIdx < 0) break
+    const [r] = pool.splice(bestIdx, 1)
     tryPick(r, true)
   }
   // Fill any gaps (e.g. not enough exploration candidates) ignoring mix.
@@ -1024,7 +1049,7 @@ async function fetchPools(queries: { q: string; source: string }[]): Promise<Poo
     if (!q.trim() || seen.has(k)) return false
     seen.add(k)
     return true
-  }).slice(0, 11)
+  }).slice(0, 14)
   const results = await Promise.all(
     unique.map(async ({ q, source }) => ({
       source,
@@ -1217,9 +1242,18 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
     .sort((a, b) => b[1] - a[1])[0]?.[0]
 
   const queries: { q: string; source: string }[] = []
+  // Freshness rotation: a different exploration lane each weekday, so
+  // mixes feel new daily instead of the same screen every visit.
+  const FRESH_LANES = ['new releases hindi', 'viral songs india', 'trending reels songs', 'new punjabi songs', 'bollywood new songs', 'english trending songs', 'lofi hindi songs']
+  const freshLane = FRESH_LANES[new Date().getDay() % FRESH_LANES.length]
+  const langRanked = (Object.entries(profile.languages) as [Language, number][]).sort((a,b)=>b[1]-a[1])
+  const moodRanked = (Object.entries(profile.moods) as [Mood, number][]).sort((a,b)=>b[1]-a[1])
   if (profile.hasHistory && top.length) {
     queries.push({ q: top[0].name, source: 'taste' })
     if (top[1]) queries.push({ q: top[1].name, source: 'taste' })
+    // Rotate 3rd/4th favourite by day: deeper taste without stale rows.
+    const rotate = top.slice(2, 6)
+    if (rotate.length) queries.push({ q: rotate[new Date().getDate() % rotate.length].name, source: 'taste' })
     profile.searchTerms.slice(0, 2).forEach((q) => queries.push({ q, source: 'search' }))
     // Similar artists of the top two = exploration seeds.
     const sims = [
@@ -1229,9 +1263,12 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
     sims.forEach((name) => queries.push({ q: name, source: 'similar' }))
     profile.coArtists.slice(0, 2).forEach((c) => queries.push({ q: c.name, source: 'similar' }))
     if (topMood) queries.push({ q: MOOD_QUERY[topMood], source: 'mood' })
+    if (moodRanked[1]) queries.push({ q: MOOD_QUERY[moodRanked[1][0]], source: 'mood' })
     queries.push({ q: `${top[0].name} ${topMood || 'romantic'} songs`, source: 'taste' })
     queries.push({ q: LANGUAGE_QUERY[topLang], source: 'trending' })
+    if (langRanked[1] && langRanked[1][1] > 0) queries.push({ q: LANGUAGE_QUERY[langRanked[1][0]], source: 'trending' })
     queries.push({ q: `new ${top[0].name} songs`, source: 'new' })
+    queries.push({ q: freshLane, source: 'new' })
   } else {
     // Guest / no history: smart trending mix across the big lanes.
     queries.push(
@@ -1241,6 +1278,7 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
       { q: 'new hindi songs 2026', source: 'new' },
       { q: 'bollywood hits', source: 'trending' },
       { q: 'arijit singh', source: 'taste' },
+      { q: freshLane, source: 'new' },
       ...profile.searchTerms.slice(0, 2).map((q) => ({ q, source: 'search' })),
     )
   }
@@ -1312,7 +1350,7 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   // Daily Mix — seeded by date + taste so it refreshes daily, stable today.
   const rng = seededRng(`${dayKey()}::${profile.fingerprint}`)
   const dailyScored = scored.map((r) => ({ ...r, score: r.score + rng() * 18 }))
-  const dailyMix = selectDiverse(dailyScored, 20, { maxPerArtist: 3 })
+  const dailyMix = take(dailyScored, 20, 3) // shared `used`: no cross-row repeats
   const dailyArtists = [...new Set(dailyMix.map((r) => leadArtist(r.track)))].slice(0, 3)
   const dailyLabel = dailyArtists.length
     ? `${dailyArtists.join(', ')} & more, picked for your taste`
@@ -1338,7 +1376,7 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   const mixFrom = (id: string, title: string, list: RecoTrack[], n: number, accent: string, exploreRatio = 0.3): RecoMix | null => {
     // A song may headline at most ~2 mixes; beyond that it is heavily
     // penalised so Daily/Discover/Radar stop showing the same screen.
-    const penalised = list.map((r) => ({ ...r, score: r.score - (mixUse[songKey(r.track)] || 0) * 16 }))
+    const penalised = list.map((r) => ({ ...r, score: r.score - (mixUse[songKey(r.track)] || 0) * 16 - (used.has(normTitle(r.track.title)) ? 22 : 0) }))
     const tracks = selectDiverse(penalised, n, { maxPerArtist: 3, exploreRatio })
     tracks.forEach((r) => { mixUse[songKey(r.track)] = (mixUse[songKey(r.track)] || 0) + 1 })
     if (tracks.length < 6) return null
