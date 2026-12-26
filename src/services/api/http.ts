@@ -125,15 +125,21 @@ export async function withRateLimit<T>(host: string, fn: () => Promise<T>, signa
       s.queue.push(grant)
     })
   }
-  s.active += 1
+  // A granted waiter already owns the slot (handed over in finally
+  // below without decrementing), so only fresh entrants increment.
+  // The old decrement-then-grant let a new caller slip in during the
+  // gap and exceed the host concurrency cap.
+  const queued = s.active >= limit.concurrency
+  if (!queued) s.active += 1
   try {
     const wait = s.lastStart + limit.spacingMs - Date.now()
     if (wait > 0) await sleep(wait, signal)
     s.lastStart = Date.now()
     return await fn()
   } finally {
-    s.active -= 1
-    s.queue.shift()?.()
+    const next = s.queue.shift()
+    if (next) next() // hand the slot over; active count unchanged
+    else s.active -= 1
   }
 }
 
@@ -397,15 +403,54 @@ export async function httpJson<T>(url: string, opts: HttpOptions = {}): Promise<
     throw lastErr
   }
 
-  // De-dupe identical in-flight GETs. Signal-bearing calls stay separate
-  // so one caller's abort cannot cancel another caller's request.
-  if ((opts.dedupe ?? true) && !opts.signal) {
+  // De-dupe identical in-flight GETs, including signal-bearing calls
+  // (Home rows pass an AbortSignal, recommendations do not — the old
+  // signal exclusion fired the same catalog URL twice). The shared
+  // request runs without any one caller's signal; a caller that aborts
+  // only rejects its own wait, never the shared fetch others need.
+  if (opts.dedupe ?? true) {
     const dedupeKey = hashKey(url)
-    const existing = inflight.get(dedupeKey)
-    if (existing) return existing as Promise<T>
-    const promise = run().finally(() => inflight.delete(dedupeKey))
-    inflight.set(dedupeKey, promise)
-    return promise as Promise<T>
+    let existing = inflight.get(dedupeKey)
+    if (!existing) {
+      const sharedOpts = { ...opts, signal: undefined }
+      const runShared = async (): Promise<unknown> => {
+        const retries = Math.max(0, Math.min(sharedOpts.retries ?? 1, 3))
+        let lastErr: unknown
+        for (let attempt = 0; attempt <= retries; attempt++) {
+          try {
+            const data = await attemptOnce(url, host, sharedOpts)
+            if (cacheable && data !== null && (sharedOpts.shouldCache?.(data) ?? true)) {
+              writeCache(key, data, sharedOpts.cacheTtlMs as number, sharedOpts.staleTtlMs ?? 0)
+            }
+            return data
+          } catch (e) {
+            lastErr = e
+            const status = e instanceof HttpError ? e.status : 0
+            const retryable = status === 0 || RETRYABLE.has(status)
+            if (!retryable || attempt === retries) break
+            const retryAfterMs = (e as { retryAfterMs?: number }).retryAfterMs
+            const backoff = retryAfterMs ?? Math.min(400 * 2 ** attempt, 3000) + Math.random() * 250
+            await sleep(backoff)
+          }
+        }
+        if (stale) return stale.data
+        recordError('api', `${host} ${lastErr instanceof Error ? lastErr.message : 'request failed'}`)
+        throw lastErr
+      }
+      existing = runShared().finally(() => inflight.delete(dedupeKey))
+      inflight.set(dedupeKey, existing)
+    }
+    if (!opts.signal) return existing as Promise<T>
+    const signal = opts.signal
+    return new Promise<T>((resolve, reject) => {
+      if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+      signal.addEventListener('abort', onAbort, { once: true })
+      existing.then(
+        (v) => { signal.removeEventListener('abort', onAbort); resolve(v as T) },
+        (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
+      )
+    })
   }
   return run() as Promise<T>
 }

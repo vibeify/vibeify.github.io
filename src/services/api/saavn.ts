@@ -1,5 +1,5 @@
 import type { Track } from '../../types'
-import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, rankTracks } from '../../utils/format'
+import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, matchConfidence, rankTracks } from '../../utils/format'
 import { httpJson } from './http'
 import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog } from './catalog'
 
@@ -194,10 +194,10 @@ export async function searchRich(query: string, min = 14, signal?: AbortSignal):
     first = await searchCatalog(query, 0, signal)
   }
   if (first.length >= min) return rankTracks(dedupe(first), query)
+  // Two widening lanes are enough; four doubled the request count of
+  // every thin row on Home for near-identical pools.
   const extra = await Promise.allSettled([
     searchCatalog(`best of ${query}`, 0, signal),
-    searchCatalog(`${query} songs`, 0, signal),
-    searchCatalog(`${query} hits`, 0, signal),
     searchCatalog(query, 1, signal),
   ])
   return rankTracks(dedupe([...first, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))]), query)
@@ -238,9 +238,12 @@ export async function getStreamUrl(
   // and leave the UI buffering with no error for over a minute.
   tries = 3,
   timeoutMs = 10000,
+  // Download/offline pass false: a 30s preview must never be saved
+  // as if it were the full song when no Saavn match exists.
+  allowPreview = true,
 ): Promise<string> {
   if (!id || typeof id !== 'string' || id.length > 512 || /[\s/\\]/.test(id)) throw new Error('Stream unavailable for this track')
-  if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs)
+  if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs, allowPreview)
   if (!force) {
     const hit = streamCache.get(id)
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
@@ -274,7 +277,7 @@ export async function getStreamUrl(
  */
 const resolvedIds = new Map<string, string>()
 async function resolveExternalStream(
-  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000,
+  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
 ): Promise<string> {
   const known = resolvedIds.get(id)
   if (known && !force) return getStreamUrl(known, force, kbps, tries, timeoutMs)
@@ -284,9 +287,14 @@ async function resolveExternalStream(
     for (const q of queries) {
       try {
         const found = await searchSaavn(q)
-        const want = meta.title.toLowerCase()
-        const match =
-          found.find((t) => t.title.toLowerCase().includes(want)) || found[0]
+        // Never silently play a wrong track: the old code fell back
+        // to found[0] when no title matched. Now a candidate must
+        // clear the confidence bar (same song + same version tags);
+        // otherwise the preview / unavailable path is used instead.
+        const match = found
+          .map((t) => ({ t, score: matchConfidence(meta, t) }))
+          .filter((x) => x.score >= 60 && !isExtId(x.t.id))
+          .sort((a, b) => b.score - a.score)[0]?.t
         if (match && !isExtId(match.id)) {
           if (resolvedIds.size > 300) resolvedIds.delete(resolvedIds.keys().next().value as string)
           resolvedIds.set(id, match.id)
@@ -295,7 +303,7 @@ async function resolveExternalStream(
       } catch { /* try next query / preview */ }
     }
   }
-  const preview = previewFor(id)
+  const preview = allowPreview ? previewFor(id) : undefined
   if (preview) return preview
   throw new Error('Stream unavailable for this track')
 }

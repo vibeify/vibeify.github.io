@@ -24,10 +24,33 @@ import { httpJson } from './http'
 // + inflight-shared so Home rows and reco pools reuse one fetch.
 let activeReq = 0
 const reqQueue: (() => void)[] = []
-async function gated<T>(fn: () => Promise<T>): Promise<T> {
-  if (activeReq >= 3) await new Promise<void>((r) => reqQueue.push(r))
-  activeReq++
-  try { return await fn() } finally { activeReq--; reqQueue.shift()?.() }
+async function gated<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  if (activeReq >= 3) {
+    // Slot is handed over directly on release (activeReq unchanged),
+    // so a new caller can never jump in and push past the max-3 cap
+    // in the gap before the waiter resumes. Aborted waiters leave
+    // the queue instead of running a request nobody wants anymore.
+    await new Promise<void>((resolve, reject) => {
+      const grant = () => { signal?.removeEventListener('abort', onAbort); resolve() }
+      const onAbort = () => {
+        const i = reqQueue.indexOf(grant)
+        if (i >= 0) reqQueue.splice(i, 1)
+        reject(new DOMException('Aborted', 'AbortError'))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      reqQueue.push(grant)
+    })
+  } else {
+    activeReq++
+  }
+  try {
+    return await fn()
+  } finally {
+    const next = reqQueue.shift()
+    if (next) next() // hand the slot over; count stays the same
+    else activeReq--
+  }
 }
 const catalogCache = new Map<string, { at: number; data: Track[] }>()
 const catalogInflight = new Map<string, Promise<Track[]>>()
@@ -165,7 +188,7 @@ async function deezerSearch(query: string, limit: number, index: number): Promis
 export async function deezerChart(limit = 50): Promise<Track[]> {
   if (typeof document === 'undefined') return []
   try {
-    return mapDeezer((await deezerJsonp(`chart/0/tracks?limit=${limit}`)).data)
+    return mapDeezer((await gated(() => deezerJsonp(`chart/0/tracks?limit=${limit}`))).data)
   } catch {
     return []
   }
@@ -213,27 +236,58 @@ export async function searchCatalog(
   const hit = catalogCache.get(cacheKey)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
   const flying = catalogInflight.get(cacheKey)
-  if (flying && !signal) return flying
+  if (flying) {
+    // Share across signal/no-signal callers (Home row + reco pool for
+    // the same query used to fetch twice). Aborting only ends this
+    // caller's wait; the shared fetch keeps serving the others.
+    if (!signal) return flying
+    return new Promise<Track[]>((resolve, reject) => {
+      if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+      signal.addEventListener('abort', onAbort, { once: true })
+      flying.then(
+        (v) => { signal.removeEventListener('abort', onAbort); resolve(v) },
+        (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
+      )
+    })
+  }
   const run = (async (): Promise<Track[]> => {
-  const [it, dz, au] = await Promise.allSettled([
-    page === 0 ? gated(() => itunesSearch(q, 30, signal)) : Promise.resolve([] as Track[]),
+  // iTunes + Deezer first (the pools that actually carry this
+  // catalog). Audius/MusicBrainz are thin-result fallbacks only:
+  // firing Audius on every query added ~1/3 more requests to every
+  // Home load (~48 total) for tracks dedupe usually dropped, and its
+  // missing artwork showed as placeholder covers.
+  const [it, dz] = await Promise.allSettled([
+    page === 0 ? gated(() => itunesSearch(q, 30)) : Promise.resolve([] as Track[]),
     gated(() => deezerSearch(q, 30, page * 30)),
-    page === 0 ? gated(() => audiusSearch(q)) : Promise.resolve([] as Track[]),
   ])
   const main = dedupe([
     ...(it.status === 'fulfilled' ? it.value : []),
     ...(dz.status === 'fulfilled' ? dz.value : []),
-    ...(au.status === 'fulfilled' ? au.value : []),
   ])
   let out = main
   if (main.length < 12 && page === 0) {
-    try { out = dedupe([...main, ...(await gated(() => musicBrainzSearch(q)))]) } catch { out = main }
+    const extra = await Promise.allSettled([
+      gated(() => audiusSearch(q)),
+      gated(() => musicBrainzSearch(q)),
+    ])
+    out = dedupe([...main, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))])
   }
   if (out.length) { if (catalogCache.size > 120) catalogCache.clear(); catalogCache.set(cacheKey, { at: Date.now(), data: out }) }
   return out
   })()
-  if (!signal) { catalogInflight.set(cacheKey, run); run.finally(() => catalogInflight.delete(cacheKey)).catch(() => {}) }
-  return run
+  catalogInflight.set(cacheKey, run)
+  run.finally(() => catalogInflight.delete(cacheKey)).catch(() => {})
+  if (!signal) return run
+  return new Promise<Track[]>((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    run.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v) },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
+    )
+  })
 }
 
 const normName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -258,17 +312,17 @@ export async function searchArtistCatalog(name: string, page = 0, signal?: Abort
   if (!q) return []
   const jobs: Promise<Track[]>[] = page === 0
     ? [
-        itunesSearch(q, 200, signal),
-        itunesSearch(`best of ${q}`, 100, signal),
-        deezerSearch(`artist:"${q}"`, 100, 0),
-        deezerSearch(q, 100, 0),
-        deezerSearch(q, 100, 100),
-        audiusSearch(q),
+        gated(() => itunesSearch(q, 200, signal), signal),
+        gated(() => itunesSearch(`best of ${q}`, 100, signal), signal),
+        gated(() => deezerSearch(`artist:"${q}"`, 100, 0), signal),
+        gated(() => deezerSearch(q, 100, 0), signal),
+        gated(() => deezerSearch(q, 100, 100), signal),
+        gated(() => audiusSearch(q), signal),
       ]
     : [
-        deezerSearch(`artist:"${q}"`, 100, page * 100),
-        deezerSearch(q, 100, (page + 1) * 100),
-        itunesSearch(`${q} ${['hits', 'songs', 'romantic', 'new', 'old'][page % 5]}`, 100, signal),
+        gated(() => deezerSearch(`artist:"${q}"`, 100, page * 100), signal),
+        gated(() => deezerSearch(q, 100, (page + 1) * 100), signal),
+        gated(() => itunesSearch(`${q} ${['hits', 'songs', 'romantic', 'new', 'old'][page % 5]}`, 100, signal), signal),
       ]
   const settled = await Promise.allSettled(jobs)
   const pool = dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
