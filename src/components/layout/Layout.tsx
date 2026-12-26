@@ -622,7 +622,11 @@ export function Layout() {
             id="main-scroll" tabIndex={-1}
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
           >
-            <Outlet />
+            {/* Smooth page-enter on every section change (keyed by first
+                path segment so artist->artist doesn't remount/flash). */}
+            <div key={location.pathname.split('/')[1] || 'home'} className="page-enter">
+              <Outlet />
+            </div>
             <footer className="mx-5 mt-16 border-t border-line pb-6 pt-8 md:mx-8 md:pt-10">
               <div className="grid gap-6 sm:gap-10 sm:grid-cols-[1.4fr_1fr]">
                 <div>

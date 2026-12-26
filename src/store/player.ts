@@ -1087,15 +1087,22 @@ onActiveDeck('timeupdate', () => {
 // Smooth progress via rAF (timeupdate alone ticks too coarsely).
 // The loop only runs while playing — no perpetual rAF when paused.
 let progressRaf = 0
-function progressLoop() {
+let lastProgressCheck = 0
+function progressLoop(now = 0) {
   const { playing, progress } = usePlayer.getState()
   if (!playing) {
     progressRaf = 0
     return
   }
-  if (!loadInFlight && engine.audio.src) {
-    const t = engine.audio.currentTime
-    if (Math.abs(t - progress) > 0.9) usePlayer.setState({ progress: t })
+  // Progress state only changes ~1x/sec; checking 60x/sec wasted main-
+  // thread time on phones. 4 checks/sec keeps the bar smooth (the seek
+  // slider interpolates via CSS) at a fraction of the cost.
+  if (now - lastProgressCheck >= 250) {
+    lastProgressCheck = now
+    if (!loadInFlight && engine.audio.src) {
+      const t = engine.audio.currentTime
+      if (Math.abs(t - progress) > 0.9) usePlayer.setState({ progress: t })
+    }
   }
   progressRaf = requestAnimationFrame(progressLoop)
 }

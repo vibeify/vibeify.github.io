@@ -823,3 +823,75 @@ table { max-width: 100%; }
      mini-player right cluster already lg-only. */
   .player-actions { gap: 6px; }
 }
+
+/* --- Lag-free + smooth-everywhere layer (2026-12-26) --- */
+/* Page enter: gentle rise+fade on every section change. Transform/opacity
+   only (compositor), never layout — no overlap, no scroll jump. */
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-enter { animation: page-enter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Cards: artwork breathes on hover, whole card settles on press. */
+@media (hover: hover) {
+  .group:hover .artwork-fade.is-loaded { transform: scale(1.045); }
+}
+.artwork-fade { transition: opacity 0.45s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Nav: active state eases in, bottom-nav icon lifts when active. */
+.sidebar-nav a, .bottom-nav a { transition: background 0.25s ease, color 0.25s ease; }
+.bottom-nav a svg { transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.bottom-nav a.active svg { transform: translateY(-2px) scale(1.12); }
+.sidebar-nav a.active svg { transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); transform: scale(1.1); }
+
+/* Rows/chips/links: colour eases instead of snapping. */
+a, .chip, .btn-glass, .icon-btn, .toggle-btn, .footer-link {
+  transition-property: background-color, border-color, color, opacity, transform;
+  transition-duration: 0.22s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Seek/volume thumb grows smoothly; track fill eases between ticks so
+   the 1s progress updates glide instead of stepping. */
+input[type="range"] { transition: background 0.25s linear; }
+input[type="range"]::-webkit-slider-thumb { transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1); }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.45); }
+
+/* Main scroll: momentum + no scroll-chaining jank into the page behind. */
+#main-scroll { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scroll-behavior: auto; }
+
+/* Hidden tab: freeze all animation work (set from main.tsx). */
+html[data-hidden="true"] *, html[data-hidden="true"] *::before, html[data-hidden="true"] *::after {
+  animation-play-state: paused !important;
+}
+
+/* Weak phones / Data Saver (data-perf=lite from main.tsx): same design,
+   cheaper paint — smaller blurs, no ambient drift, calmer shimmer. */
+html[data-perf="lite"] .lyr-bg-drift { animation: none; filter: blur(42px) saturate(1.4) brightness(0.72); will-change: auto; }
+html[data-perf="lite"] .lyr-art-glow { filter: blur(20px) saturate(1.4); }
+html[data-perf="lite"] .lyr-controls, html[data-perf="lite"] .lyr-sync, html[data-perf="lite"] .lyrics-btn {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+html[data-perf="lite"] .skeleton::after, html[data-perf="lite"] .artwork-placeholder::after { animation-duration: 2.6s; }
+html[data-perf="lite"] .empty-state-icon, html[data-perf="lite"] .lyrics-btn[data-active="true"] .lyrics-btn-icon { animation: none; }
+html[data-perf="lite"] .card-art, html[data-perf="lite"] .group:hover .card-art { box-shadow: none; }
+
+/* Phones: cap the heaviest full-screen blur even on strong devices. */
+@media (max-width: 767px) {
+  .lyr-bg-drift { filter: blur(56px) saturate(1.55) brightness(0.72) contrast(1.05); }
+  .lyr-controls, .lyr-sync { backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); }
+}
+
+/* Reduced motion: page/section/nav motion off too (global rule already
+   flattens durations; this stops transforms entirely). */
+@media (prefers-reduced-motion: reduce) {
+  .page-enter { animation: none; }
+  .bottom-nav a.active svg, .sidebar-nav a.active svg { transform: none; }
+  .group:hover .artwork-fade.is-loaded { transform: none; }
+}
+html[data-reduce-motion="true"] .page-enter { animation: none; }
+html[data-reduce-motion="true"] main section { animation: none; }
+html[data-reduce-motion="true"] .bottom-nav a.active svg,
+html[data-reduce-motion="true"] .sidebar-nav a.active svg { transform: none; }
