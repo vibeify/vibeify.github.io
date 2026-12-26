@@ -777,3 +777,49 @@ html[data-theme="light"] .player-dark [class*="text-[#8fb0ec]"] { color: #8fb0e8
 
 .lyrics-btn{flex:none;white-space:nowrap}
 @media (max-width:767px){.lyrics-btn{min-height:44px;padding:4px 14px 4px 5px;font-size:13px;gap:6px}.lyrics-btn .lyrics-btn-icon{width:32px;height:32px}}
+
+/* --- Copy lock (2026-12-26): words/UI select-copy band, inputs free --- */
+body, body * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, select, [contenteditable="true"], [data-allow-copy], [data-allow-copy] * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+input[type="range"], input[type="checkbox"], input[type="radio"], input[type="file"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+img, a { -webkit-user-drag: none; }
+
+/* --- Overlap final layer (mobile / tablet / desktop) --- */
+/* Flex/grid children may shrink + truncate instead of pushing siblings
+   over each other (long titles, chips, header rows). flex-none rails
+   keep their fixed card widths — shrink:0 already protects them. */
+:where(.flex, .grid, .inline-flex) > * { min-width: 0; }
+:where(.flex-col) > * { min-height: 0; }
+/* Long unbroken words (URLs, emails, codes) wrap inside their box. */
+p, span, a, button, li, td, th, h1, h2, h3, h4 { overflow-wrap: anywhere; }
+.truncate, .line-clamp-1, .line-clamp-2, .line-clamp-3 { overflow-wrap: normal; }
+/* Media/embeds never exceed their column. */
+img, video, canvas, svg, iframe { max-width: 100%; }
+/* Fixed bars/panels stay inside the viewport width. */
+.bottom-nav, .skip-link { max-width: 100vw; }
+/* Chips/buttons with long labels cap at container width, text truncates. */
+.chip, .btn-glass, .btn-primary, .btn-cobalt { max-width: 100%; }
+.chip > span, .btn-glass > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Tables scroll inside their wrapper, never stretch the page. */
+table { max-width: 100%; }
+@media (max-width: 767px) {
+  /* Header icon row + hero buttons: no crowding at 320-360px. */
+  .player-actions { gap: 4px; }
+  .lyrics-btn { padding: 4px 12px 4px 5px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* Tablet: sidebar 212px + content — hero text clears the collage zone,
+     mini-player right cluster already lg-only. */
+  .player-actions { gap: 6px; }
+}

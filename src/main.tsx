@@ -5,9 +5,11 @@ import { ErrorBoundary } from './components/common/ErrorBoundary'
 import './styles/index.css'
 import { installObservability } from './services/observability'
 import { initPwa } from './services/pwa'
+import { installCopyLock } from './services/copyLock'
 
 initPwa()
 installObservability()
+installCopyLock()
 
 // Global image fallback: any artwork/avatar that fails to load hides
 // cleanly instead of showing a broken-image icon (Artwork/ArtistAvatar
