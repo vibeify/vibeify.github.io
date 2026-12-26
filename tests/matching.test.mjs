@@ -73,3 +73,40 @@ test('searchFallbackQueries rescues filler/stretched typos, bounded', () => {
   assert.ok(out.length >= 1 && out.length <= 4)
   assert.ok(out.some((q) => q.toLowerCase().includes('arijit')))
 })
+
+test('rankTracks: live "kesaria" failure — typo title beats obscure exact artist', () => {
+  // Shape of the live result set 2026-12-26: exact-name obscure artist
+  // and a title starting with the typed word ranked above "Kesariya".
+  const tracks = [
+    { id: 'obscure', title: 'It Is What It Is', artist: 'Kesaria', duration: 210, artwork: 'a' },
+    { id: 'balam', title: 'Kesaria Balam', artist: 'Folk Singer', duration: 240, artwork: 'b' },
+    { id: 'filler1', title: 'Chaleya', artist: 'Anirudh Ravichander, Arijit Singh', duration: 200, artwork: 'c' },
+    { id: 'filler2', title: 'Tum Hi Ho', artist: 'Arijit Singh', duration: 262, artwork: 'd' },
+    { id: 'kesariya', title: 'Kesariya (From "Brahmastra")', artist: 'Pritam, Arijit Singh', duration: 268, artwork: 'e' },
+  ]
+  const out = rankTracks(tracks, 'kesaria')
+  assert.equal(out[0].id, 'kesariya')
+  assert.ok(out.findIndex((t) => t.id === 'obscure') > out.findIndex((t) => t.id === 'balam'))
+  // Exact spelling stays first.
+  assert.equal(rankTracks(tracks, 'Kesariya')[0].id, 'kesariya')
+})
+
+test('rankTracks: artist intent unchanged — full name and typo artist', () => {
+  const arijit = Array.from({ length: 8 }, (_, i) => ({
+    id: `a${i}`, title: `Song Number ${i}`, artist: 'Arijit Singh', duration: 240, artwork: 'x',
+  }))
+  const tracks = [
+    { id: 'other', title: 'Arijit Singh Tribute', artist: 'Cover Band', duration: 240, artwork: 'y' },
+    ...arijit,
+    { id: 'unrelated', title: 'Kesariya', artist: 'Pritam', duration: 268, artwork: 'z' },
+  ]
+  // Full artist name: his tracks lead, unrelated title match trails.
+  const byName = rankTracks(tracks, 'Arijit Singh')
+  assert.ok(byName.slice(0, 8).every((t) => t.artist.includes('Arijit Singh') && t.id !== 'other'))
+  // One-word artist name with a page full of his credits stays on top.
+  assert.ok(rankTracks(tracks, 'arijit').slice(0, 8).every((t) => t.id.startsWith('a')))
+  // Typo artist: his tracks rise above unrelated results.
+  const typo = rankTracks(tracks, 'arjit')
+  assert.ok(typo.slice(0, 8).every((t) => t.id.startsWith('a')))
+  assert.ok(typo.findIndex((t) => t.id === 'unrelated') >= 8)
+})
