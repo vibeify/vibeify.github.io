@@ -10,6 +10,10 @@ export interface Toast {
 }
 
 export interface ToastOptions {
+  /** Stable id: re-toasting with the same id updates that toast in
+   *  place (same DOM node, no enter animation replay / flash)
+   *  instead of stacking a new toast per message. */
+  id?: string
   actionLabel?: string
   onAction?: () => void
   duration?: number
@@ -47,12 +51,24 @@ export const useUi = create<UiState>((set, get) => ({
     const text = message.trim().slice(0, 160)
     if (!text) return
     // Dedupe: repeating the same toast refreshes it instead of stacking.
-    const existing = get().toasts.find((t) => t.message === text)
-    const id = existing?.id ?? uid()
-    const toast: Toast = { id, message: text, actionLabel: options?.actionLabel, onAction: options?.onAction }
-    set((s) => ({
-      toasts: [...s.toasts.filter((t) => t.id !== id), toast].slice(-MAX_TOASTS),
-    }))
+    // A caller-supplied stable id (e.g. download progress) updates the
+    // existing toast in place and keeps its position, so the enter
+    // animation never replays and the toast never flashes/reorders.
+    const existing = options?.id
+      ? get().toasts.find((t) => t.id === options.id)
+      : get().toasts.find((t) => t.message === text)
+    const id = options?.id ?? existing?.id ?? uid()
+    if (existing && existing.message === text && !options?.actionLabel) {
+      // Identical update: only refresh the dismiss timer below,
+      // no state write, no re-render.
+    } else {
+      const toast: Toast = { id, message: text, actionLabel: options?.actionLabel, onAction: options?.onAction }
+      set((s) => ({
+        toasts: existing
+          ? s.toasts.map((t) => (t.id === id ? toast : t))
+          : [...s.toasts, toast].slice(-MAX_TOASTS),
+      }))
+    }
     const old = timers.get(id)
     if (old) clearTimeout(old)
     timers.set(

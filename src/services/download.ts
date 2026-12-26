@@ -28,21 +28,31 @@ export async function downloadTrack(track: Track) {
     return
   }
   downloading = true
+  // One stable toast for the whole download: progress, complete and
+  // failed all update this same toast in place, so it never flashes,
+  // stacks or replays its enter animation.
+  const TOAST_ID = 'download-progress'
   try {
-    toast('Downloading… 0%', { duration: 60000 })
+    toast('Downloading… 0%', { id: TOAST_ID, duration: 60000 })
     // Stream URL never in DOM/tab/shown: blob fetch -> object URL save.
     // Strengthened: fresh stream each attempt, quality fallback
     // 320 -> 160 -> 96, chunked read with progress, Range resume of
     // partial bytes when CDN allows (206), restart on 200.
     let blob: Blob | null = null
-    let lastPct = -1
+    let lastPct = 0
+    let lastShownAt = 0
     const progress = (done: number, total: number) => {
       if (!total) return
       const pct = Math.min(99, Math.floor((done / total) * 100))
-      if (pct >= lastPct + 10 || pct === 99) {
-        lastPct = pct
-        toast(`Downloading… ${pct}%`, { duration: 60000 })
-      }
+      // Monotonic + throttled: never go backwards on a retry/route
+      // change, update at most every 500ms and only on a real change,
+      // so the toast text changes smoothly instead of flashing.
+      if (pct <= lastPct) return
+      const now = Date.now()
+      if (pct < 99 && now - lastShownAt < 500) return
+      lastPct = pct
+      lastShownAt = now
+      toast(`Downloading… ${pct}%`, { id: TOAST_ID, duration: 60000 })
     }
     // Root cause of "Download failed": CSP connect-src did not allow
     // the audio CDN (aac.saavncdn.com), so every blob fetch was
@@ -112,11 +122,11 @@ export async function downloadTrack(track: Track) {
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(objectUrl), 4000)
-    toast('Download complete')
+    toast('Download complete', { id: TOAST_ID })
   } catch {
     // No fallback that exposes the stream link: if the blob fetch
     // fails, say so and let the listener retry from this site.
-    toast('Download failed — try again')
+    toast('Download failed — try again', { id: TOAST_ID })
   } finally {
     downloading = false
   }

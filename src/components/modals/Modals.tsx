@@ -207,7 +207,7 @@ export function Toasts() {
             className="pointer-events-auto flex max-w-full items-center gap-2 rounded-3xl border border-line bg-panel2 py-1.5 pl-5 pr-1.5 text-[13px] font-semibold text-cream shadow-2xl shadow-black/70 sm:rounded-full"
             role="status"
           >
-            <span className="line-clamp-2 min-w-0">{t.message}</span>
+            <span className="line-clamp-2 min-w-0 tabular-nums">{t.message}</span>
             {t.actionLabel && t.onAction && (
               <button
                 className="flex min-h-[44px] flex-none items-center rounded-full bg-cobalt px-4 text-[12px] font-bold text-cream transition hover:bg-cobalt-bright"
