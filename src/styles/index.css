@@ -1192,3 +1192,68 @@ html[data-reduce-motion="true"] aside[aria-label="Queue"] {
   .group:hover .card-art, .group:hover .artwork-fade.is-loaded { transform: none !important; }
   .card-art { box-shadow: none !important; }
 }
+
+/* Premium finishing touches (locked UI/buttons untouched): typography
+   balance, quieter scrollbars that respond on hover, softer placeholders,
+   and artwork that never drags/selects like a web page image. */
+body { font-optical-sizing: auto; }
+h1, h2 { text-wrap: balance; }
+p { text-wrap: pretty; }
+img { -webkit-user-drag: none; user-select: none; }
+input::placeholder, textarea::placeholder { color: #7c7d78; opacity: 1; }
+*::-webkit-scrollbar-thumb { transition: background 0.2s ease; }
+*::-webkit-scrollbar-thumb:hover { background: #454642; }
+*::-webkit-scrollbar-corner { background: transparent; }
+
+/* --- Lag/overlap pass (2026-12-26 evening, live audit) --- */
+/* Hero entrance without framer-motion in the Home chunk. */
+@keyframes hero-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+.hero-in { animation: hero-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@media (prefers-reduced-motion: reduce) { .hero-in { animation: none; } }
+html[data-reduce-motion="true"] .hero-in { animation: none; }
+
+/* Stagger only the first screenful of a row: animating all 14 cards in
+   every row (200+ animations on Home) cost main-thread time on mount
+   for cards nobody could see yet. */
+.stagger > *:nth-child(n+9) { animation: none; }
+
+/* Sidebar at ordinary laptop heights (<=1080px): compact nav + bottom
+   block so Liked Songs is never clipped under Download App. The
+   playlists list is the only flexible/scrolling part. */
+@media (max-height: 1080px) {
+  .sidebar-shell { padding-top: 18px; padding-bottom: 16px; }
+  .sidebar-shell .sidebar-nav { margin-top: 22px; }
+  .sidebar-shell .sidebar-nav a { min-height: 42px; }
+  .sidebar-shell .sidebar-nav .ml-\[26px\] a { min-height: 34px; }
+}
+@media (max-height: 820px) {
+  .sidebar-shell .sidebar-nav a { min-height: 38px; }
+  .sidebar-shell .sidebar-nav .ml-\[26px\] a { min-height: 30px; }
+}
+.sidebar-shell { overflow-x: hidden; }
+
+/* Main scroll: anchored content does not jump when rows above settle,
+   and focus/scroll-into-view clears the fixed mobile bars. */
+#main-scroll { scroll-padding-bottom: calc(9.5rem + env(safe-area-inset-bottom)); }
+@media (min-width: 768px) { #main-scroll { scroll-padding-bottom: 7rem; } }
+
+/* Search pill: the pill carries the focus ring; no nested rectangle. */
+#vibeify-search:focus, #vibeify-search:focus-visible { outline: none; }
+
+/* Range fill ends at the thumb centre (thumb is 16px), so a 0 value
+   reads as 0 instead of ~15% along the track. */
+input[type="range"] {
+  background: linear-gradient(to right, #f2f0e9 var(--fill, 0%), #30312e var(--fill, 0%)) 8px center / calc(100% - 16px) 4px no-repeat;
+}
+.lyr-controls input[type="range"] {
+  background: linear-gradient(to right, #ffffff var(--fill, 0%), rgba(242,240,233,0.22) var(--fill, 0%)) 7px center / calc(100% - 14px) 3px no-repeat;
+}
+
+/* Horizontal rows: last card fully reachable with end padding, and a
+   soft edge fade already signals more content. */
+.no-scrollbar { scroll-padding-inline: 20px; }
+@media (min-width: 768px) { .no-scrollbar { scroll-padding-inline: 32px; } }
+
+/* Toasts/modals always above player + bottom nav (z already set in
+   components; this guards stacking-context surprises from transforms). */
+.toast-stack { isolation: isolate; }
