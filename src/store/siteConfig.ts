@@ -20,8 +20,8 @@ import { useAuth } from './auth'
  *                          slots show a VIBEIFY house placeholder
  *
  * Read via RTDB REST (public-read in rules, no auth needed) and
- * polled every 15s while visible, so a toggle reaches open tabs
- * within ~15s (immediately on tab refocus / reconnect). Any fetch
+ * polled every 45s while visible, so a toggle reaches open tabs
+ * within ~45s (immediately on tab refocus / reconnect). Any fetch
  * failure keeps the last known config — and before the first
  * successful fetch the defaults keep the site ON, so a Firebase
  * outage can never take VIBEIFY down by accident.
@@ -151,7 +151,7 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
     void fetchConfig()
     setInterval(() => {
       if (document.visibilityState === 'visible') void fetchConfig()
-    }, 15_000)
+    }, 45_000)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void fetchConfig()
     })
