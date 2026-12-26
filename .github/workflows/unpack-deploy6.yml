@@ -1,0 +1,29 @@
+name: Unpack website deploy
+on:
+  push:
+    paths: ['vibeify-website-deploy.zip']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync website files
+        run: |
+          set -e
+          rm -rf /tmp/z && mkdir -p /tmp/z
+          unzip -q vibeify-website-deploy.zip -d /tmp/z
+          ROOT=/tmp/z
+          if [ ! -d "$ROOT/src" ]; then ROOT=$(dirname "$(find /tmp/z -maxdepth 3 -type d -name src | head -1)"); fi
+          if [ -d "$ROOT/src" ]; then rsync -a --delete --exclude='version.json' --exclude='*.apk' "$ROOT/src/" src/; fi
+          if [ -d "$ROOT/public" ]; then rsync -a --delete --exclude='version.json' --exclude='*.apk' "$ROOT/public/" public/; fi
+          if [ -f "$ROOT/index.html" ]; then cp "$ROOT/index.html" index.html; fi
+          git checkout -- public/version.json 2>/dev/null || true
+          rm -f vibeify-website-deploy.zip .github/workflows/unpack-deploy6.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "No changes" || git commit -m "Strong download with progress on site, no new tab"
+          git push
