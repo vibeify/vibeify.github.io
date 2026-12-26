@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  ChevronDown, ChevronUp, Download, Gauge, GripVertical, Heart, ListMusic, ListPlus,
-  Check, HardDriveDownload, Loader2, Maximize2, Minimize2, Moon, PartyPopper, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
-  AudioLines, Music2, SkipForward, Sparkles, Trash2, Volume2, VolumeX, X,
+  ChevronDown, ChevronUp, Download, GripVertical, Heart, ListMusic, ListPlus,
+  Check, HardDriveDownload, Loader2, Maximize2, Minimize2, PartyPopper, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
+  AudioLines, MoreVertical, Music2, SkipForward, Sparkles, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -736,8 +736,8 @@ export function FullPlayer() {
   const lyricsOpen = usePlayer((s) => s.lyricsOpen)
   const setLyricsOpen = usePlayer((s) => s.setLyricsOpen)
   const [speedOpen, setSpeedOpen] = useState(false)
-  const sleepRef = usePopoverDismiss(sleepOpen, () => setSleepOpen(false))
-  const speedRef = usePopoverDismiss(speedOpen, () => setSpeedOpen(false))
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreRef = usePopoverDismiss(moreOpen, () => setMoreOpen(false))
   // True fullscreen (Fullscreen API) on top of the expanded player.
   // Hidden where unsupported (iPhone Safari has no element fullscreen).
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -760,17 +760,19 @@ export function FullPlayer() {
   }
   // Never reopen the player with a stale popover still up
   // (adjust-state-during-render pattern, as in Layout).
-  if (!expanded && (sleepOpen || speedOpen)) {
+  if (!expanded && (sleepOpen || speedOpen || moreOpen)) {
     setSleepOpen(false)
     setSpeedOpen(false)
+    setMoreOpen(false)
   }
   // Esc closes an open popover first, then the player; Tab is trapped.
   const panelRef = useModalFocus<HTMLDivElement>(
     expanded && !!current,
     () => {
-      if (sleepOpen || speedOpen) {
+      if (sleepOpen || speedOpen || moreOpen) {
         setSleepOpen(false)
         setSpeedOpen(false)
+        setMoreOpen(false)
       } else {
         setExpanded(false)
       }
@@ -796,8 +798,8 @@ export function FullPlayer() {
           <PlayerBackdrop src={current.artwork} trackId={current.id} lyricsOpen={lyricsOpen} />
           <div className="lyr-vignette pointer-events-none fixed inset-0" />
           <div aria-hidden className="lyr-atmosphere pointer-events-none fixed inset-0" />
-          <div aria-hidden className="pointer-events-none fixed -left-32 top-[8%] h-96 w-96 rounded-full bg-cobalt/30 blur-[130px]" />
-          <div aria-hidden className="pointer-events-none fixed -right-24 bottom-[4%] h-80 w-80 rounded-full bg-cobalt-bright/20 blur-[120px]" />
+          <div aria-hidden className="pointer-events-none fixed -left-32 top-[8%] h-96 w-96 rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(52,84,161,0.32), transparent)' }} />
+          <div aria-hidden className="pointer-events-none fixed -right-24 bottom-[4%] h-80 w-80 rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(74,111,196,0.22), transparent)' }} />
           <div
             className={`relative z-10 mx-auto flex w-full flex-col px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pt-[calc(1rem+env(safe-area-inset-top))] transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-10 ${
               lyricsOpen ? 'h-[100dvh] max-h-[100dvh] max-w-7xl overflow-hidden md:px-10 lg:px-14' : 'min-h-[100dvh] max-w-2xl'
@@ -808,65 +810,7 @@ export function FullPlayer() {
                 <ChevronDown size={24} />
               </button>
               <p className="eyebrow min-w-0 flex-1 truncate text-center">{lyricsOpen ? 'Lyrics' : sessionLabel || 'Now Playing'}</p>
-              <div className="flex flex-none items-center gap-1">
-              {fullscreenSupported && (
-                <button
-                  className="icon-btn h-11 w-11"
-                  onClick={toggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
-                  aria-pressed={isFullscreen}
-                  title={isFullscreen ? 'Exit full screen' : 'Full screen'}
-                >
-                  {isFullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
-                </button>
-              )}
-              <div className="relative" ref={sleepRef}>
-                <button
-                  className={`icon-btn h-11 w-11 ${sleepEndsAt || sleepAtTrackEnd ? 'text-cobalt-bright' : ''}`}
-                  onClick={() => { setSleepOpen((v) => !v); setSpeedOpen(false) }}
-                  aria-label={sleepLeftLabel ? `Sleep timer, ${sleepLeftLabel}` : 'Sleep timer'}
-                  aria-haspopup="menu"
-                  aria-expanded={sleepOpen}
-                  title={sleepLeftLabel ? `Sleep timer · ${sleepLeftLabel}` : 'Sleep timer'}
-                >
-                  <Moon size={20} />
-                  {sleepLeftLabel && <span className="badge-one">{sleepAtTrackEnd ? 'End' : `${Math.ceil(sleepLeft / 60000)}m`}</span>}
-                </button>
-                {sleepOpen && (
-                  <div className="absolute right-0 top-full z-10 mt-1 w-56 rounded-2xl border border-line bg-panel2 p-2 shadow-2xl" role="menu" aria-label="Sleep timer">
-                    <p className="px-2 pb-1.5 pt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-fog">
-                      Sleep timer{sleepLeftLabel ? ` · ${sleepLeftLabel}` : ''}
-                    </p>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[5, 10, 15, 30, 45, 60].map((m) => (
-                        <button
-                          key={m}
-                          className="min-h-[44px] rounded-xl bg-white/[0.04] px-2 text-[13px] font-bold text-cream transition hover:bg-cobalt/30 active:scale-95"
-                          onClick={() => { setSleepTimer(m); setSleepOpen(false) }}
-                        >
-                          {m} min
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      className={`mt-1.5 flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold transition hover:bg-white/[0.06] ${sleepAtTrackEnd ? 'text-cobalt-bright' : 'text-cream'}`}
-                      onClick={() => { setSleepAtTrackEnd(true); setSleepOpen(false) }}
-                    >
-                      End of track {sleepAtTrackEnd && <Check size={16} />}
-                    </button>
-                    {(sleepEndsAt || sleepAtTrackEnd) && (
-                      <button
-                        className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-red-300 transition hover:bg-white/[0.06]"
-                        onClick={() => { setSleepTimer(null); setSleepOpen(false) }}
-                      >
-                        Turn off
-                      </button>
-                    )}
-                    <p className="px-2 pb-1 pt-1.5 text-[11px] leading-relaxed text-fog">Music fades out gently at the end.</p>
-                  </div>
-                )}
-              </div>
-              </div>
+              <span className="h-11 w-11 flex-none" aria-hidden />
             </div>
 
             {/* Lyrics mode: song card left, lyrics right (md+).
@@ -947,82 +891,11 @@ export function FullPlayer() {
                 <SkipForward size={30} className="fill-current" />
               </button>
               <RepeatButton large />
-              <button
-                className="icon-btn h-11 w-11 sm:h-[52px] sm:w-[52px]"
-                onClick={() => setQueueOpen(true)}
-                aria-label="Queue"
-              >
-                <ListMusic size={23} />
-              </button>
             </div>
             {/* Action row: lyrics / volume / speed / radio */}
             <div className={`player-actions relative ${lyricsOpen ? 'mt-3' : 'mt-4 sm:mt-5'}`}>
               <LyricsButton onToggle={() => setLyricsOpen(!lyricsOpen)} />
               <VolumeControl full />
-              <button className="toggle-btn lg" aria-label="Share song" title="Share song"
-                onClick={() => current && void shareTrack(current, useUi.getState().toast)}>
-                <Share2 size={20} strokeWidth={2.1} />
-              </button>
-              <div className="relative" ref={speedRef}>
-                <button
-                  className="toggle-btn lg"
-                  data-active={speed !== 1}
-                  aria-label={`Playback speed ${speed}×`}
-                  aria-haspopup="menu"
-                  aria-expanded={speedOpen}
-                  title="Playback speed"
-                  onClick={() => { setSpeedOpen((v) => !v); setSleepOpen(false) }}
-                >
-                  <Gauge size={21} strokeWidth={2.1} />
-                  {speed !== 1 && <span className="badge-one">{speed}×</span>}
-                </button>
-                {speedOpen && (
-                  <div role="menu" aria-label="Playback speed" className="absolute bottom-full right-0 z-10 mb-2 flex max-w-[calc(100vw-2.5rem)] gap-1 overflow-x-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2">
-                    {SPEEDS.map((rate) => (
-                      <button
-                        key={rate}
-                        onClick={() => { setSpeed(rate); setSpeedOpen(false) }}
-                        aria-pressed={speed === rate}
-                        className={`min-h-[44px] min-w-[48px] rounded-xl px-2 text-[13px] font-bold transition active:scale-95 ${
-                          speed === rate ? 'bg-cobalt text-cream' : 'text-fog hover:bg-white/[0.06] hover:text-cream'
-                        }`}
-                      >
-                        {rate}×
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <button
-                className="toggle-btn lg"
-                data-active={sessionLabel?.startsWith('Radio') || false}
-                aria-label="Start radio from this song"
-                title={sessionLabel?.startsWith('Radio') ? sessionLabel : 'Start radio'}
-                onClick={() => void startRadio(current)}
-              >
-                <Radio size={21} strokeWidth={2.1} />
-              </button>
-              {(
-                <button
-                  className="toggle-btn lg"
-                  data-active={offlineSaved}
-                  aria-label={offlineSaved ? 'Remove offline download' : 'Save offline'}
-                  aria-pressed={offlineSaved}
-                  title={offlineSaved ? 'Saved offline — tap to remove' : 'Save offline'}
-                  onClick={() => void (offlineSaved ? removeOffline(current.id) : saveOffline(current))}
-                >
-                  {offlineProgress != null ? (
-                    <Loader2 size={21} strokeWidth={2.1} className="animate-spin" />
-                  ) : offlineSaved ? (
-                    <Check size={21} strokeWidth={2.4} />
-                  ) : (
-                    <HardDriveDownload size={21} strokeWidth={2.1} />
-                  )}
-                  {offlineProgress != null && offlineProgress >= 0 && (
-                    <span className="badge-one">{Math.round(offlineProgress * 100)}%</span>
-                  )}
-                </button>
-              )}
               {canDownload && (
                 <button
                   className="toggle-btn lg"
@@ -1033,6 +906,55 @@ export function FullPlayer() {
                   <Download size={21} strokeWidth={2.1} />
                 </button>
               )}
+              {/* Clean song card: everything else lives in one More menu */}
+              <div className="relative" ref={moreRef}>
+                <button className="toggle-btn lg" aria-label="More options" title="More options"
+                  aria-haspopup="menu" aria-expanded={moreOpen}
+                  onClick={() => { setMoreOpen((v) => !v); setSleepOpen(false); setSpeedOpen(false) }}>
+                  <MoreVertical size={21} strokeWidth={2.1} />
+                </button>
+                {moreOpen && (
+                  <div role="menu" aria-label="More options" className="absolute bottom-full right-0 z-20 mb-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl">
+                    {[
+                      { label: 'Queue', icon: <ListMusic size={18} />, fn: () => setQueueOpen(true) },
+                      { label: 'Share song', icon: <Share2 size={18} />, fn: () => void shareTrack(current, useUi.getState().toast) },
+                      { label: sessionLabel?.startsWith('Radio') ? sessionLabel : 'Start radio', icon: <Radio size={18} />, fn: () => void startRadio(current) },
+                      { label: offlineSaved ? 'Remove offline download' : 'Save offline', icon: offlineProgress != null ? <Loader2 size={18} className="animate-spin" /> : offlineSaved ? <Check size={18} /> : <HardDriveDownload size={18} />, fn: () => void (offlineSaved ? removeOffline(current.id) : saveOffline(current)) },
+                      ...(fullscreenSupported ? [{ label: isFullscreen ? 'Exit full screen' : 'Full screen', icon: isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />, fn: toggleFullscreen }] : []),
+                    ].map((item) => (
+                      <button key={item.label} role="menuitem"
+                        className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-cream transition hover:bg-white/[0.06]"
+                        onClick={() => { setMoreOpen(false); item.fn() }}>
+                        {item.icon}{item.label}
+                      </button>
+                    ))}
+                    <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-[0.18em] text-fog">Playback speed</p>
+                    <div className="flex gap-1 px-1.5 pb-1">
+                      {SPEEDS.map((rate) => (
+                        <button key={rate} onClick={() => setSpeed(rate)} aria-pressed={speed === rate}
+                          className={`min-h-[40px] flex-1 rounded-lg text-[12px] font-bold transition ${speed === rate ? 'bg-cobalt text-cream' : 'text-fog hover:bg-white/[0.06] hover:text-cream'}`}>
+                          {rate}×
+                        </button>
+                      ))}
+                    </div>
+                    <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-[0.18em] text-fog">Sleep timer{sleepLeftLabel ? ` · ${sleepLeftLabel}` : ''}</p>
+                    <div className="grid grid-cols-4 gap-1 px-1.5 pb-1.5">
+                      {[5, 15, 30, 60].map((m) => (
+                        <button key={m} onClick={() => { setSleepTimer(m); setMoreOpen(false) }}
+                          className="min-h-[40px] rounded-lg text-[12px] font-bold text-fog transition hover:bg-white/[0.06] hover:text-cream">
+                          {m}m
+                        </button>
+                      ))}
+                      <button onClick={() => { setSleepAtTrackEnd(true); setMoreOpen(false) }}
+                        className="col-span-2 min-h-[40px] rounded-lg text-[12px] font-bold text-fog transition hover:bg-white/[0.06] hover:text-cream">End of track</button>
+                      {(sleepEndsAt || sleepAtTrackEnd) && (
+                        <button onClick={() => { setSleepTimer(null); setMoreOpen(false) }}
+                          className="col-span-2 min-h-[40px] rounded-lg text-[12px] font-bold text-red-300 transition hover:bg-white/[0.06]">Turn off</button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
             </div>
             </div>
