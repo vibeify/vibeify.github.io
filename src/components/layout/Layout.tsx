@@ -17,7 +17,7 @@ import { isAdOverlayOpen } from '../../services/adGate'
 import { usePwa } from '../../services/pwa'
 import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
 import { useSiteConfig } from '../../store/siteConfig'
-import { safeDecode } from '../../utils/format'
+import { countLabel, safeDecode } from '../../utils/format'
 import { COLLECTIONS } from '../../services/api/saavn'
 import { cvRow } from '../cards/renderHelpers'
 
@@ -164,7 +164,7 @@ const SidebarPlaylists = memo(function SidebarPlaylists() {
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[13px] font-semibold text-cream">Liked Songs</span>
-        <span className="text-[12px] text-fog">{likedCount} songs</span>
+        <span className="text-[12px] text-fog">{countLabel(likedCount, 'song')}</span>
       </span>
     </Link>
     {playlists.map((p) => (
@@ -183,7 +183,7 @@ const SidebarPlaylists = memo(function SidebarPlaylists() {
         </span>
         <span className="min-w-0">
           <span className="block truncate text-[13px] font-semibold text-cream">{p.name}</span>
-          <span className="text-[12px] text-fog">{p.tracks.length} songs</span>
+          <span className="text-[12px] text-fog">{countLabel(p.tracks.length, 'song')}</span>
         </span>
       </Link>
     ))}
