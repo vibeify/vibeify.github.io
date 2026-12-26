@@ -1,0 +1,26 @@
+name: Unpack deploy
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack website zip
+        run: |
+          set -e
+          rm -rf /tmp/web && mkdir -p /tmp/web
+          unzip -q vibeify-website-deploy.zip -d /tmp/web
+          SRC=$(find /tmp/web -type d -name src | head -1)
+          ROOT=$(dirname "$SRC")
+          echo "ROOT=$ROOT"
+          rsync -a --delete "$ROOT/src/" src/
+          cp "$ROOT/index.html" index.html
+          rsync -a --exclude=version.json --exclude=vibeify.apk "$ROOT/public/" public/
+          rm -f vibeify-website-deploy.zip
+          git config user.name vibeify
+          git config user.email vibeify@users.noreply.github.com
+          git add -A -- ':!.github'
+          git diff --cached --quiet || git commit -m "Deploy website overlap fix + original buttons + APIs + lyrics"
+          git push
