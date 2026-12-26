@@ -4,7 +4,7 @@ import { isAdminUser } from '../../services/admin'
 import { useAuth } from '../../store/auth'
 import { useSiteConfig } from '../../store/siteConfig'
 import { usePlayer } from '../../store/player'
-import { registerAdBreakHandler } from '../../services/adGate'
+import { registerAdBreakHandler, setAdOverlayOpen } from '../../services/adGate'
 
 declare global {
   interface Window {
@@ -191,7 +191,7 @@ export function DailyAdModal() {
 
   return (
     <AdBreakCard
-      note="That was today’s one ad — enjoy the rest of the day ad-free 🎵"
+      note="That was today’s one ad — enjoy the rest of the day ad-free"
       onDone={() => setOpen(false)}
     />
   )
@@ -214,6 +214,10 @@ function AdBreakCard({ note, onDone }: { note?: string; onDone: () => void }) {
     doneRef.current = true
     onDone()
   }
+  useEffect(() => {
+    setAdOverlayOpen(true)
+    return () => setAdOverlayOpen(false)
+  }, [])
   useEffect(() => {
     const t0 = Date.now()
     const iv = setInterval(() => {
@@ -265,16 +269,26 @@ export function AdBreakOverlay() {
   const slotId = useSiteConfig((s) => s.adsenseSlotId)
   const [open, setOpen] = useState(false)
   const resolveRef = useRef<((v: boolean) => void) | null>(null)
+  const pendingRef = useRef<Promise<boolean> | null>(null)
   useEffect(() => {
-    registerAdBreakHandler(
-      () =>
-        new Promise<boolean>((resolve) => {
-          if (!publisherId || !slotId) return resolve(false)
-          resolveRef.current = resolve
-          setOpen(true)
-        }),
-    )
-    return () => registerAdBreakHandler(null)
+    registerAdBreakHandler(() => {
+      if (!publisherId || !slotId) return Promise.resolve(false)
+      // Single-flight: a second caller shares the open break instead
+      // of overwriting resolveRef and leaving the first next() hung.
+      if (pendingRef.current) return pendingRef.current
+      pendingRef.current = new Promise<boolean>((resolve) => {
+        resolveRef.current = resolve
+        setOpen(true)
+      })
+      return pendingRef.current
+    })
+    return () => {
+      registerAdBreakHandler(null)
+      // Unmount mid-break must never leave next() awaiting forever.
+      resolveRef.current?.(false)
+      resolveRef.current = null
+      pendingRef.current = null
+    }
   }, [publisherId, slotId])
   if (!open) return null
   return (
@@ -283,6 +297,7 @@ export function AdBreakOverlay() {
         setOpen(false)
         resolveRef.current?.(true)
         resolveRef.current = null
+        pendingRef.current = null
       }}
     />
   )

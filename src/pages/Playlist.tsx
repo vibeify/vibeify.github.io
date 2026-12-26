@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
 import { ConfirmModal } from '../components/modals/Modals'
-import { Breadcrumbs, EmptyState, PageShell } from '../components/common/ui'
+import { Breadcrumbs, EmptyState, InfiniteSentinel, PageShell } from '../components/common/ui'
+import { useInfiniteReveal } from '../hooks/useInfiniteScroll'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
@@ -16,13 +17,18 @@ export default function PlaylistPage() {
   const navigate = useNavigate()
   const playlist = useLibrary((s) => s.playlists.find((p) => p.id === id))
   const library = useLibrary()
-  const player = usePlayer()
+  const playQueue = usePlayer((s) => s.playQueue)
   const toast = useUi((s) => s.toast)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
   const dragFrom = useRef<number | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const reveal = useInfiniteReveal({
+    total: playlist?.tracks.length ?? 0,
+    pageSize: 30,
+    resetKey: `playlist:${id}`,
+  })
 
   if (!playlist) {
     return (
@@ -46,7 +52,7 @@ export default function PlaylistPage() {
         <PlaylistCover
           tracks={playlist.tracks}
           iconSize={56}
-          className="mx-auto w-40 flex-none rounded-[24px] shadow-2xl shadow-black/60 sm:mx-0 sm:w-52 md:w-64"
+          className="mx-auto w-40 max-w-full flex-none rounded-[24px] shadow-2xl shadow-black/60 sm:mx-0 sm:w-52 md:w-64"
         />
         <div className="min-w-0 flex-1">
           <p className="eyebrow">Playlist</p>
@@ -109,7 +115,7 @@ export default function PlaylistPage() {
                 <button
                   className="btn-primary col-span-2 flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm disabled:opacity-50"
                   disabled={!playlist.tracks.length}
-                  onClick={() => void player.playQueue(playlist.tracks)}
+                  onClick={() => void playQueue(playlist.tracks)}
                 >
                   <Play size={18} className="fill-current" /> Play
                 </button>
@@ -117,7 +123,7 @@ export default function PlaylistPage() {
                   className="btn-glass col-span-2 flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50 sm:gap-2.5 sm:px-7 sm:text-sm"
                   disabled={!playlist.tracks.length}
                   onClick={() =>
-                    void player.playQueue(
+                    void playQueue(
                       playlist.tracks,
                       Math.floor(Math.random() * playlist.tracks.length),
                       true,
@@ -170,11 +176,16 @@ export default function PlaylistPage() {
             actionTo="/search"
           />
         ) : (
-          playlist.tracks.map((t, i) => (
+          playlist.tracks.slice(0, reveal.visibleCount).map((t, i) => (
             <div
               key={`${t.id}-${i}`}
               draggable
-              onDragStart={() => { dragFrom.current = i }}
+              onDragStart={(e) => {
+                // Buttons/links inside the row (like, menu, artist) must
+                // stay clickable — only drag from the row itself.
+                if ((e.target as HTMLElement).closest('button, a')) { e.preventDefault(); return }
+                dragFrom.current = i
+              }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => {
                 if (dragFrom.current != null && dragFrom.current !== i) {
@@ -206,6 +217,13 @@ export default function PlaylistPage() {
               />
             </div>
           ))
+        )}
+        {playlist.tracks.length > 30 && (
+          <InfiniteSentinel
+            sentinelRef={reveal.sentinelRef}
+            exhausted={reveal.exhausted}
+            total={playlist.tracks.length}
+          />
         )}
       </div>
       <ConfirmModal

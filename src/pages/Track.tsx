@@ -10,7 +10,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import type { Track } from '../types'
-import { fmtTime } from '../utils/format'
+import { cleanTitle, displayArtist, fmtTime } from '../utils/format'
 import { shareTrack } from '../utils/share'
 
 /** Shared-song landing page (#/track/<id>?t=&a=&art=). Tries to start
@@ -19,13 +19,18 @@ import { shareTrack } from '../utils/share'
 export default function TrackPage() {
   const { id = '' } = useParams()
   const [params] = useSearchParams()
-  const player = usePlayer()
+  const currentId = usePlayer((s) => s.current?.id)
+  const playerPlaying = usePlayer((s) => s.playing)
+  const toggle = usePlayer((s) => s.toggle)
+  const playTrack = usePlayer((s) => s.playTrack)
   const library = useLibrary()
   const toast = useUi((s) => s.toast)
   const started = useRef('')
 
   const track: Track | null = useMemo(() => {
-    if (!id) return null
+    // Catalog ids are short alphanumeric tokens; anything else is a
+    // broken or tampered link — never auto-play it.
+    if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) return null
     const art = params.get('art') || ''
     // Only artwork hosts the CSP allows — anything else would be blocked
     // by the browser and render as a broken image.
@@ -62,7 +67,7 @@ export default function TrackPage() {
       document.querySelector(sel)?.setAttribute('content', value)
     setMeta('meta[property="og:title"]', `${track.title} — ${track.artist} on VIBEIFY`)
     setMeta('meta[name="twitter:title"]', `${track.title} — ${track.artist} on VIBEIFY`)
-    setMeta('meta[name="description"]', `Listen to ${track.title} by ${track.artist} on VIBEIFY — free streaming in up to 320 kbps.`)
+    setMeta('meta[name="description"]', `Listen to ${track.title} by ${track.artist} on VIBEIFY — free streaming in HD.`)
     if (track.artwork) {
       setMeta('meta[property="og:image"]', track.artwork)
       setMeta('meta[name="twitter:image"]', track.artwork)
@@ -78,28 +83,39 @@ export default function TrackPage() {
       <PageShell>
         <div className="px-5 pt-10 md:px-8">
           <h1 className="font-display text-4xl font-semibold text-cream">Song not found</h1>
-          <Link to="/" className="btn-cobalt mt-6 inline-flex min-h-[48px] items-center rounded-full px-6 text-sm font-bold">
-            Go home
-          </Link>
+          <p className="mt-3 max-w-md text-[15px] leading-relaxed text-fog">
+            This link looks broken or the song is no longer available.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link to="/" className="btn-cobalt inline-flex min-h-[48px] items-center rounded-full px-6 text-sm font-bold">
+              Go home
+            </Link>
+            <Link to="/search" className="btn-glass inline-flex min-h-[48px] items-center rounded-full px-6 text-sm font-bold text-cream">
+              Search songs
+            </Link>
+            <Link to="/explore" className="btn-glass inline-flex min-h-[48px] items-center rounded-full px-6 text-sm font-bold text-cream">
+              Explore music
+            </Link>
+          </div>
         </div>
       </PageShell>
     )
   }
 
-  const isCurrent = player.current?.id === track.id
-  const playing = isCurrent && player.playing
+  const isCurrent = currentId === track.id
+  const playing = isCurrent && playerPlaying
   const liked = library.isLiked(track)
 
   return (
     <PageShell>
-      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: track.title }]} />
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: cleanTitle(track.title) }]} />
       <div className="relative overflow-hidden px-5 pb-10 pt-6 md:px-8">
         {track.artwork && (
           <img
             src={track.artwork}
             alt=""
             aria-hidden
-            className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-3xl"
+            decoding="async" fetchPriority="low" className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-3xl"
           />
         )}
         <div className="relative flex flex-col items-center text-center">
@@ -116,7 +132,7 @@ export default function TrackPage() {
             </div>
           )}
           <h1 className="mt-6 max-w-2xl break-words font-display text-[30px] font-semibold leading-[1.08] text-cream sm:mt-7 sm:text-[46px]">
-            {track.title}
+            {cleanTitle(track.title)}
           </h1>
           <p className="mt-2 text-[15px] text-fog">
             {track.artist !== 'VIBEIFY' ? (
@@ -124,7 +140,7 @@ export default function TrackPage() {
                 to={`/artist/${encodeURIComponent(track.artist)}`}
                 className="-my-2 inline-flex min-h-[44px] items-center font-semibold text-silver transition hover:text-[#8fb0e8]"
               >
-                {track.artist}
+                {displayArtist(track.artist)}
               </Link>
             ) : (
               track.artist
@@ -135,7 +151,7 @@ export default function TrackPage() {
             <button
               className="btn-primary flex min-h-[54px] items-center gap-2.5 rounded-full px-8 text-sm font-bold"
               onClick={() =>
-                playing ? player.toggle() : isCurrent ? player.toggle() : void player.playTrack(track, [track])
+                playing || isCurrent ? toggle() : void playTrack(track, [track])
               }
             >
               {playing ? <Pause size={19} className="fill-current" /> : <Play size={19} className="fill-current" />}

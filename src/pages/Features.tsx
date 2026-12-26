@@ -1,5 +1,5 @@
 import {
-  ArrowRight, AudioLines, BarChart3, Compass, Download, Keyboard, ListMusic, Mic, Mic2, Palette, Settings2, Sparkles,
+  ArrowRight, BarChart3, Compass, Download, Gauge, Keyboard, ListMusic, Mic, Mic2, Palette, Settings2, Sparkles, Waves,
 } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -29,7 +29,7 @@ export default function Features() {
 
   const more = [
     {
-      icon: AudioLines,
+      icon: Waves,
       title: 'Crossfade & Gapless',
       text: 'Songs blend into each other DJ-style, with no silent gap between tracks.',
       action: 'Open settings',
@@ -73,7 +73,21 @@ export default function Features() {
     {
       icon: Palette,
       title: 'Accent Themes & HD Audio',
-      text: 'Five accent colours, HD streaming quality, playback speed and lyrics animation styles.',
+      text: 'Five accent colours, HD streaming quality, playback speed and six lyrics animation styles with live previews in Settings.',
+      action: 'Open settings',
+      onClick: () => setSettingsOpen(true),
+    },
+    {
+      icon: Sparkles,
+      title: 'Smart Queue',
+      text: 'Near the end of your queue, similar songs are added automatically so the music never stops.',
+      action: 'Open settings',
+      onClick: () => setSettingsOpen(true),
+    },
+    {
+      icon: Gauge,
+      title: 'Data Saver',
+      text: 'One tap for mobile data: light stream quality, smaller artwork and no background prefetch.',
       action: 'Open settings',
       onClick: () => setSettingsOpen(true),
     },

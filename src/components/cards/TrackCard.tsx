@@ -1,40 +1,47 @@
-import { ArrowDown, ArrowUp, Disc3, Download, Heart, ListPlus, Mic2, MoreHorizontal, Pause, Play, Plus, Radio, Share2, SkipForward, Trash2 } from 'lucide-react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Ban, Check, Disc3, Download, HardDriveDownload, Heart, Loader2, ListPlus, Mic2, MoreHorizontal, Pause, Play, Plus, Radio, Share2, SkipForward, Trash2 } from 'lucide-react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Track } from '../../types'
 import { albumTitleOf, cleanTitle, creditLine, fmtTime, leadArtist } from '../../utils/format'
 import { shareTrack } from '../../utils/share'
 import { useLibrary } from '../../store/library'
+import { useRecommendation } from '../../store/recommendation'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
 import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
 import { downloadTrack } from '../../services/download'
+import { removeOffline, saveOffline, useOffline } from '../../services/offline'
 import { useSiteConfig } from '../../store/siteConfig'
 import { Artwork } from '../common/Artwork'
 import { prefetchArtist, prefetchStream } from '../../utils/prefetch'
-import { EqBars } from '../common/ui'
 
 export function TrackMenu({
-  track, queue, onRemove, removeLabel, onMoveUp, onMoveDown,
+  track, queue, onRemove, removeLabel = 'Remove from playlist', onMoveUp, onMoveDown,
 }: {
   track: Track
   queue?: Track[]
-  onRemove?: () => void; removeLabel?: string
+  onRemove?: () => void
+  removeLabel?: string
   onMoveUp?: () => void
   onMoveDown?: () => void
 }) {
-  void removeLabel; const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<{ top: number; bottom: number; right: number } | null>(null)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
   const player = usePlayer.getState()
   const library = useLibrary.getState()
   const ui = useUi.getState()
   const liked = useLibrary((st) => st.isLiked(track))
+  const notInterested = useRecommendation((st) => st.isNotInterested(track))
   const isAdmin = useAuth((s) => isAdminUser(s.user))
   const downloadForAll = useSiteConfig((s) => s.downloadForAll)
   const canDownload = isAdmin || downloadForAll
+  const offlineSaved = useOffline((st) => Boolean(st.items[track.id]))
+  const offlineProgress = useOffline((st) => st.downloading[track.id])
 
   useEffect(() => {
     if (!open) return
@@ -50,12 +57,31 @@ export function TrackMenu({
       ref.current?.querySelector('button')?.focus()
     }
     document.addEventListener('keydown', onKey)
+    const onResize = () => setOpen(false)
+    window.addEventListener('resize', onResize)
     return () => {
       document.removeEventListener('mousedown', close)
       window.removeEventListener('scroll', onScroll, true)
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', onResize)
     }
   }, [open])
+
+  // Measure the real menu (items vary: download/move/remove rows) and
+  // clamp it fully inside the viewport before paint — the old fixed
+  // 470px estimate left bottom items off-screen on phones (~640px real).
+  useLayoutEffect(() => {
+    if (!open || !menuRef.current || !anchorRef.current) return
+    const a = anchorRef.current
+    const h = menuRef.current.offsetHeight
+    const w = menuRef.current.offsetWidth
+    const up = a.top > h + 14 && window.innerHeight - a.bottom < h + 14
+    const y = up
+      ? Math.max(8, a.top - h - 6)
+      : Math.min(a.bottom + 6, Math.max(8, window.innerHeight - h - 8))
+    const x = Math.min(Math.max(a.right, w + 8), window.innerWidth - 8)
+    setPos((p) => (p && Math.abs(p.x - x) < 1 && Math.abs(p.y - y) < 1 && p.up === up ? p : { x, y, up }))
+  }, [open, canDownload, onRemove, onMoveUp, onMoveDown])
 
   const item =
     'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-cream transition hover:bg-white/[0.06] min-h-[44px]'
@@ -70,9 +96,10 @@ export function TrackMenu({
         onClick={(e) => {
           e.stopPropagation()
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-          // Clamp inside the viewport (menu is 224px wide, ~470px tall):
-          // open upward only when there is room, never off-screen on mobile.
-          const menuH = Math.min(470, window.innerHeight - 16)
+          anchorRef.current = { top: r.top, bottom: r.bottom, right: r.right }
+          // First-paint estimate only; useLayoutEffect then measures the
+          // real menu height and clamps it inside the viewport.
+          const menuH = Math.min(640, window.innerHeight - 16)
           const up = r.top > menuH && window.innerHeight - r.bottom < menuH
           const top = up
             ? Math.max(8, r.top - menuH - 6)
@@ -89,6 +116,7 @@ export function TrackMenu({
       </button>
       {open && (
         <div
+          ref={menuRef}
           role="menu"
           aria-label={`Options for ${cleanTitle(track.title)}`}
           className={`fixed z-[95] max-h-[calc(100dvh-1rem)] w-[min(14rem,calc(100vw-1rem))] -translate-x-full overflow-y-auto rounded-2xl border border-line bg-panel2 p-1.5 shadow-2xl shadow-black/70 ${
@@ -125,6 +153,34 @@ export function TrackMenu({
           >
             <Radio size={16} /> Start radio
           </button>
+          <button
+            role="menuitem"
+            className={item}
+            aria-pressed={notInterested}
+            onClick={() => {
+              const hidden = useRecommendation.getState().toggleNotInterested(track)
+              ui.toast(hidden ? 'Not interested — we will show less like this' : 'Restored — this can be recommended again')
+              setOpen(false)
+            }}
+          >
+            <Ban size={16} className={notInterested ? 'text-cobalt-bright' : ''} />
+            {notInterested ? 'Undo not interested' : 'Not interested'}
+          </button>
+          {(
+            <button
+              role="menuitem"
+              className={item}
+              onClick={() => { setOpen(false); void (offlineSaved ? removeOffline(track.id) : saveOffline(track)) }}
+            >
+              {offlineProgress != null ? (
+                <><Loader2 size={16} className="animate-spin" /> Saving offline{offlineProgress >= 0 ? ` · ${Math.round(offlineProgress * 100)}%` : '…'}</>
+              ) : offlineSaved ? (
+                <><Check size={16} className="text-cobalt-bright" /> Saved offline · Remove</>
+              ) : (
+                <><HardDriveDownload size={16} /> Save offline</>
+              )}
+            </button>
+          )}
           {canDownload && (
             <button
               className={item}
@@ -148,7 +204,7 @@ export function TrackMenu({
               )}
               {onRemove && (
                 <button role="menuitem" className={item} onClick={() => { onRemove(); setOpen(false) }}>
-                  <Trash2 size={16} /> Remove from playlist
+                  <Trash2 size={16} /> {removeLabel}
                 </button>
               )}
             </>
@@ -192,7 +248,8 @@ export const TrackCard = memo(function TrackCard({ track, queue, reason }: { tra
   const playing = usePlayer((st) => st.current?.id === track.id && st.playing)
   const togglePlay = () => {
     const p = usePlayer.getState()
-    isCurrent ? void p.toggle() : void p.playTrack(track, queue)
+    if (isCurrent) void p.toggle()
+    else void p.playTrack(track, queue)
   }
   return (
     <article onMouseEnter={() => prefetchStream(track)} className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
@@ -219,8 +276,8 @@ export const TrackCard = memo(function TrackCard({ track, queue, reason }: { tra
           {playing ? <Pause size={20} className="fill-current" /> : <Play size={20} className="ml-0.5 fill-current" />}
         </span>
         {playing && (
-          <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1.5">
-            <EqBars />
+          <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#f2f0e9]">
+            Playing
           </span>
         )}
       </div>
@@ -259,7 +316,8 @@ export const TrackRow = memo(function TrackRow({
   track: Track
   queue?: Track[]
   index?: number
-  onRemove?: () => void; removeLabel?: string
+  onRemove?: () => void
+  removeLabel?: string
   onMoveUp?: () => void
   onMoveDown?: () => void
   reason?: string
@@ -269,7 +327,8 @@ export const TrackRow = memo(function TrackRow({
   const liked = useLibrary((st) => st.isLiked(track))
   const togglePlay = () => {
     const p = usePlayer.getState()
-    isCurrent ? void p.toggle() : void p.playTrack(track, queue)
+    if (isCurrent) void p.toggle()
+    else void p.playTrack(track, queue)
   }
   return (
     <div
@@ -278,7 +337,7 @@ export const TrackRow = memo(function TrackRow({
     >
       {index != null && (
         <span className="hidden w-6 flex-none text-center text-[13px] font-medium text-fog sm:block">
-          {playing ? <EqBars /> : index + 1}
+          {playing ? <Pause size={14} className="mx-auto fill-current text-cobalt-bright" /> : index + 1}
         </span>
       )}
       <button
@@ -334,7 +393,8 @@ export const TrackRow = memo(function TrackRow({
       <TrackMenu
         track={track}
         queue={queue}
-        onRemove={onRemove} removeLabel={removeLabel}
+        onRemove={onRemove}
+        removeLabel={removeLabel}
         onMoveUp={onMoveUp}
         onMoveDown={onMoveDown}
       />

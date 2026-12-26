@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom'
 import { AlbumCard, ArtistCard, MoodCard } from '../components/cards/CollectionCards'
 import { TrackCard } from '../components/cards/TrackCard'
-import { CardSkeletons, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
+import { CardSkeletons, EmptyState, ErrorState, InfiniteSentinel, PageShell, RowScroller, Section } from '../components/common/ui'
+import { useInfiniteReveal, useMoreTracks } from '../hooks/useInfiniteScroll'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS } from '../services/api/saavn'
-import { deriveAlbums, deriveArtists, preferFullLength } from '../utils/format'
+import { dedupe, deriveAlbums, deriveArtists, preferFullLength, withoutSongs } from '../utils/format'
 
 const GENRES = [
   'romantic', 'sad', 'party', 'workout', 'chill', 'indie',
@@ -14,11 +15,50 @@ const GENRES = [
 export default function Explore() {
   const trendingRaw = useTracks(COLLECTIONS.trending.query)
   const freshRaw = useTracks(COLLECTIONS['new-releases'].query)
-  const trending = { ...trendingRaw, tracks: preferFullLength(trendingRaw.tracks) }
-  const fresh = { ...freshRaw, tracks: preferFullLength(freshRaw.tracks) }
+  const trendingTracks = dedupe(preferFullLength(trendingRaw.tracks)).slice(0, 14)
+  const trending = { ...trendingRaw, tracks: trendingTracks }
+  // Cross-row dedupe: New Music never repeats a Trending song, and
+  // Keep Exploring never repeats either row above it.
+  const freshTracks = withoutSongs(preferFullLength(freshRaw.tracks), trendingTracks).slice(0, 14)
+  const fresh = { ...freshRaw, tracks: freshTracks }
   // Derived from tracks already fetched — no extra API calls.
   const artists = deriveArtists([...trending.tracks, ...fresh.tracks]).slice(0, 12)
-  const albums = deriveAlbums([...fresh.tracks, ...trending.tracks]).slice(0, 12)
+  // Album cards never repeat a poster already shown in the song rows
+  // above (swap to another of the album's covers, else skip the album).
+  const shownArtwork = new Set(
+    [...trendingTracks, ...freshTracks].map((t) => t.artwork).filter(Boolean),
+  )
+  const albums = deriveAlbums([...fresh.tracks, ...trending.tracks])
+    .flatMap((a) => {
+      const covers = [...new Set(
+        [a.artwork, ...a.tracks.flatMap((t) => [t.albumArtwork, t.artwork])].filter(Boolean) as string[],
+      )]
+      const cover = covers.find((c) => !shownArtwork.has(c))
+      if (covers.length && !cover) return []
+      if (cover) shownArtwork.add(cover)
+      return [{ ...a, artwork: cover || '' }]
+    })
+    .slice(0, 12)
+  // Infinite "Keep Exploring" feed: starts from songs already fetched
+  // (no extra calls), then pulls further catalog rounds on scroll.
+  const shownAbove = dedupe([...trendingTracks, ...freshTracks])
+  const feed = useMoreTracks({
+    base: [],
+    exclude: shownAbove,
+    queries: [
+      'bollywood hits', 'punjabi hits', 'romantic hindi songs',
+      'party hits hindi', 'sad hindi songs', 'english pop hits',
+    ],
+    resetKey: 'explore',
+    enabled: shownAbove.length > 0,
+  })
+  const feedReveal = useInfiniteReveal({
+    total: feed.tracks.length,
+    pageSize: 12,
+    resetKey: 'explore',
+    canLoadMore: feed.canLoadMore,
+    onLoadMore: feed.loadMore,
+  })
   return (
     <PageShell>
       <div className="px-5 pt-2 md:px-8">
@@ -37,7 +77,7 @@ export default function Explore() {
           <EmptyState title="No trending songs right now" hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={trending.retry} />
         ) : (
           <RowScroller>
-            {trending.tracks.slice(0, 14).map((t) => (
+            {trending.tracks.map((t) => (
               <TrackCard key={t.id} track={t} queue={trending.tracks} />
             ))}
           </RowScroller>
@@ -53,7 +93,7 @@ export default function Explore() {
           <EmptyState title="No new music right now" hint="The catalog returned nothing — try again in a moment." actionLabel="Try again" onAction={fresh.retry} />
         ) : (
           <RowScroller>
-            {fresh.tracks.slice(0, 14).map((t) => (
+            {fresh.tracks.map((t) => (
               <TrackCard key={t.id} track={t} queue={fresh.tracks} />
             ))}
           </RowScroller>
@@ -111,6 +151,22 @@ export default function Explore() {
           </Link>
         </div>
       </Section>
+
+      {feed.tracks.length > 0 && (
+        <Section eyebrow="More for you" title="Keep Exploring">
+          <div className="grid grid-cols-2 gap-4 px-5 sm:flex sm:flex-wrap md:px-8 [&>*]:w-full sm:[&>*]:w-[160px] md:[&>*]:w-[190px]">
+            {feed.tracks.slice(0, feedReveal.visibleCount).map((t) => (
+              <TrackCard key={t.id} track={t} queue={feed.tracks} />
+            ))}
+          </div>
+          <InfiniteSentinel
+            sentinelRef={feedReveal.sentinelRef}
+            loadingMore={feed.loadingMore}
+            exhausted={feedReveal.exhausted}
+            total={feed.tracks.length}
+          />
+        </Section>
+      )}
     </PageShell>
   )
 }

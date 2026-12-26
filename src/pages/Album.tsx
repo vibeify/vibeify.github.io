@@ -9,14 +9,14 @@ import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
-import { albumTitleOf, deriveAlbums, fmtTime } from '../utils/format'
+import { albumTitleOf, cleanTitle, deriveAlbums, displayArtist, fmtTime } from '../utils/format'
 
 export default function AlbumPage() {
   const { title = '' } = useParams()
   // useParams already URL-decodes; decoding again throws on literal % in names.
   const decoded = title.trim()
   const { tracks, loading, error, retry } = useTracks(decoded, 18)
-  const player = usePlayer()
+  const playQueue = usePlayer((s) => s.playQueue)
   const library = useLibrary()
   const toast = useUi((s) => s.toast)
 
@@ -33,7 +33,7 @@ export default function AlbumPage() {
 
   return (
     <PageShell>
-      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Explore', to: '/explore' }, { label: decoded }]} />
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Explore', to: '/explore' }, { label: cleanTitle(decoded) }]} />
       <div className="flex flex-col gap-5 px-5 pt-4 sm:flex-row sm:items-end sm:gap-6 md:px-8">
         <div className="mx-auto aspect-square w-40 flex-none overflow-hidden rounded-[24px] bg-panel shadow-2xl shadow-black/60 sm:mx-0 sm:w-52 md:w-64">
           {album?.artwork ? (
@@ -47,7 +47,7 @@ export default function AlbumPage() {
         <div className="min-w-0">
           <p className="eyebrow">Album</p>
           <h1 className="mt-2 break-words font-display text-[34px] font-semibold sm:text-[40px] leading-[1.05] text-cream md:text-[60px]">
-            {album?.title || decoded}
+            {cleanTitle(album?.title || decoded)}
           </h1>
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-silver">
             {album?.artist && (
@@ -56,7 +56,7 @@ export default function AlbumPage() {
                 className="-my-2 flex min-h-[44px] items-center gap-2 font-semibold text-cream transition hover:text-[#8fb0e8]"
               >
                 <ArtistAvatar name={album.artist} className="h-7 w-7" />
-                {album.artist}
+                {displayArtist(album.artist)}
               </Link>
             )}
             {list.length > 0 && (
@@ -69,14 +69,14 @@ export default function AlbumPage() {
             <button
               className="btn-primary flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm disabled:opacity-50"
               disabled={!list.length}
-              onClick={() => void player.playQueue(list)}
+              onClick={() => void playQueue(list)}
             >
               <Play size={18} className="fill-current" /> Play album
             </button>
             <button
               className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream transition hover:border-cobalt-bright disabled:opacity-50"
               disabled={!list.length}
-              onClick={() => void player.playQueue(list, Math.floor(Math.random() * list.length), true)}
+              onClick={() => void playQueue(list, Math.floor(Math.random() * list.length), true)}
             >
               <Shuffle size={17} /> Shuffle
             </button>

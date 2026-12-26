@@ -130,7 +130,16 @@ function pick<T>(local: T[], remote: T[], localAt: number, remoteAt: number, uni
 
 let applyingRemote = false
 let pushTimer: ReturnType<typeof setTimeout> | null = null
-let lastPushed = ''
+let pushDueAt = 0
+// Ref fingerprint of the last successful push: library actions are
+// immutable, so identical collection refs = identical content. This
+// replaces JSON.stringify-ing the whole library on every push just
+// to dedupe it.
+let lastPushedRefs: unknown[] | null = null
+const refsOf = () => {
+  const s = useLibrary.getState()
+  return [s.liked, s.playlists, s.followedArtists, s.savedAlbums, s.recent, s.meta]
+}
 let syncErrorNotified = false
 let onSyncError: ((message: string) => void) | null = null
 let activeUid: string | null = null
@@ -143,16 +152,16 @@ async function pushNow(uid: string) {
   // Account switched / logged out while a push was queued: never write
   // this device's library into the previous account.
   if (activeUid !== uid) return
+  const refs = refsOf()
+  if (lastPushedRefs && refs.every((r, i) => r === lastPushedRefs![i])) return
   const data = snapshot()
-  const json = JSON.stringify({ ...data, updatedAt: 0 })
-  if (json === lastPushed) return
   try {
     const [{ db }, { ref, set }] = await Promise.all([
       loadFirebase(),
       import('firebase/database'),
     ])
     await set(ref(db, `users/${uid}/library`), data)
-    lastPushed = json
+    lastPushedRefs = refs
     syncErrorNotified = false
   } catch {
     if (!syncErrorNotified) {
@@ -213,11 +222,12 @@ export async function pullAndMerge(uid: string): Promise<void> {
   } finally {
     applyingRemote = false
   }
-  lastPushed = '' // force push of merged state
+  lastPushedRefs = null // force push of merged state
   await pushNow(uid)
 }
 
 let unsubscribe: (() => void) | null = null
+let flushHandler: (() => void) | null = null
 
 /** Start debounced push-on-change for this user. Returns a stop function. */
 export function startSync(uid: string): () => void {
@@ -233,18 +243,46 @@ export function startSync(uid: string): () => void {
       state.recent === prev.recent
     )
       return
+    // Explicit edits (like/playlist/follow/album) push after 1.2s.
+    // Recent-only churn (every song start) coalesces for 8s — it
+    // used to upload the ENTIRE library 1.2s after every play.
+    const explicit =
+      state.liked !== prev.liked ||
+      state.playlists !== prev.playlists ||
+      state.followedArtists !== prev.followedArtists ||
+      state.savedAlbums !== prev.savedAlbums
+    const dueAt = Date.now() + (explicit ? 1200 : 8000)
+    // Never let a later recent-only change postpone an explicit push.
+    if (pushTimer && pushDueAt <= dueAt) return
     if (pushTimer) clearTimeout(pushTimer)
-    pushTimer = setTimeout(() => void pushNow(uid), 1200)
+    pushDueAt = dueAt
+    pushTimer = setTimeout(() => {
+      pushTimer = null
+      void pushNow(uid)
+    }, Math.max(0, dueAt - Date.now()))
   })
+  // Best-effort flush when the tab is hidden/closed inside the
+  // coalesce window (Firebase queues the write; not guaranteed).
+  const flushOnHide = () => {
+    if (document.visibilityState !== 'hidden' || !pushTimer) return
+    clearTimeout(pushTimer)
+    pushTimer = null
+    void pushNow(uid)
+  }
+  flushHandler = flushOnHide
+  document.addEventListener('visibilitychange', flushOnHide)
   return stopSync
 }
 
 export function stopSync() {
   if (pushTimer) clearTimeout(pushTimer)
   pushTimer = null
+  pushDueAt = 0
   unsubscribe?.()
   unsubscribe = null
-  lastPushed = ''
+  if (flushHandler) document.removeEventListener('visibilitychange', flushHandler)
+  flushHandler = null
+  lastPushedRefs = null
   activeUid = null
 }
 

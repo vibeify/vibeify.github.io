@@ -126,6 +126,8 @@ export function Layout() {
   useKeyboardShortcuts()
   const isDesktop = useIsDesktop()
   const authUser = useAuth((s) => s.user)
+  const cachedUser = useAuth((s) => s.cachedUser)
+  const sessionLikely = useAuth((s) => s.sessionLikely)
   const initAuth = useAuth((s) => s.init)
   const setAuthOpen = useUi((s) => s.setAuthOpen)
   useEffect(() => {
@@ -185,7 +187,13 @@ export function Layout() {
   const initSiteConfig = useSiteConfig((s) => s.init)
   const authLoading = useAuth((s) => s.loading)
   const isAdmin = isAdminUser(authUser)
-  const maintenance = !siteEnabled && !isAdmin
+  // While Firebase restores the session after a refresh, show the last
+  // known profile (or a skeleton) instead of flashing "Log in".
+  // Display only: admin/download/sync still wait for the verified user.
+  const displayUser = authUser ?? (authLoading ? cachedUser : null)
+  const authResolving = authLoading && !authUser && sessionLikely
+  const maintenance =
+    !siteEnabled && !isAdmin && !(authResolving && isAdminUser(cachedUser))
   useEffect(() => {
     initSiteConfig()
   }, [initSiteConfig])
@@ -475,34 +483,43 @@ export function Layout() {
             <button
               onClick={() => setAuthOpen(true)}
               className="mt-2 flex min-h-[52px] flex-none items-center gap-3 rounded-xl border border-line bg-panel px-3 text-left transition hover:border-cobalt-bright"
-              aria-label={authUser ? 'Your account' : 'Log in to sync your library'}
+              aria-label={displayUser ? 'Your account' : authResolving ? 'Restoring your session' : 'Log in to sync your library'}
             >
-              {authUser?.photoURL ? (
+              {displayUser?.photoURL ? (
                 <img
-                  src={authUser.photoURL}
+                  src={displayUser.photoURL}
                   alt=""
                   referrerPolicy="no-referrer" decoding="async"
                   className="h-9 w-9 flex-none rounded-full object-cover ring-2 ring-cobalt/60"
                 />
               ) : (
-                <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-cobalt text-cream">
-                  {authUser ? (
+                <span className={`grid h-9 w-9 flex-none place-items-center rounded-full bg-cobalt text-cream ${authResolving && !displayUser ? 'animate-pulse' : ''}`}>
+                  {displayUser ? (
                     <span className="font-display text-[14px] font-bold">
-                      {authUser.displayName.charAt(0).toUpperCase()}
+                      {displayUser.displayName.charAt(0).toUpperCase()}
                     </span>
-                  ) : (
+                  ) : authResolving ? null : (
                     <User size={16} />
                   )}
                 </span>
               )}
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold text-cream">
-                  {authUser ? authUser.displayName : 'Log in'}
-                </span>
-                <span className="flex items-center gap-1 text-[11px] text-fog">
-                  <Cloud size={11} className="text-cobalt-bright" />
-                  {authUser ? 'Library synced' : 'Sync your library'}
-                </span>
+                {authResolving && !displayUser ? (
+                  <>
+                    <span className="block h-3.5 w-24 animate-pulse rounded-full bg-white/[0.08]" />
+                    <span className="mt-1.5 block h-2.5 w-16 animate-pulse rounded-full bg-white/[0.06]" />
+                  </>
+                ) : (
+                  <>
+                    <span className="block truncate text-[13px] font-semibold text-cream">
+                      {displayUser ? displayUser.displayName : 'Log in'}
+                    </span>
+                    <span className="flex items-center gap-1 text-[11px] text-fog">
+                      <Cloud size={11} className="text-cobalt-bright" />
+                      {displayUser ? 'Library synced' : 'Sync your library'}
+                    </span>
+                  </>
+                )}
               </span>
             </button>
             <div className="flex flex-none items-center gap-1 px-2 pt-4">
@@ -579,19 +596,21 @@ export function Layout() {
             <button
               className="grid h-11 w-11 flex-none place-items-center rounded-full border border-line bg-panel text-fog transition hover:border-cobalt-bright hover:text-cream"
               onClick={() => setAuthOpen(true)}
-              aria-label={authUser ? 'Your account' : 'Log in to sync your library'}
+              aria-label={displayUser ? 'Your account' : authResolving ? 'Restoring your session' : 'Log in to sync your library'}
             >
-              {authUser?.photoURL ? (
+              {displayUser?.photoURL ? (
                 <img
-                  src={authUser.photoURL}
+                  src={displayUser.photoURL}
                   alt=""
                   referrerPolicy="no-referrer" decoding="async"
                   className="h-8 w-8 rounded-full object-cover ring-2 ring-cobalt/60"
                 />
-              ) : authUser ? (
+              ) : displayUser ? (
                 <span className="grid h-8 w-8 place-items-center rounded-full bg-cobalt font-display text-[13px] font-bold text-cream">
-                  {authUser.displayName.charAt(0).toUpperCase()}
+                  {displayUser.displayName.charAt(0).toUpperCase()}
                 </span>
+              ) : authResolving ? (
+                <span className="h-8 w-8 animate-pulse rounded-full bg-white/[0.08]" />
               ) : (
                 <User size={19} />
               )}

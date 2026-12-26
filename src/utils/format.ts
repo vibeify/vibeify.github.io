@@ -32,21 +32,36 @@ export const hiResArtwork = (url?: string, size: 150 | 250 | 500 = 500) =>
 
 const asText = (v: unknown): string => (typeof v === 'string' ? v : '')
 
-export const cleanTitle = (t: string) =>
-  asText(t).replace(/\s*\(From\s+"[^"]+"\)\s*/gi, '').replace(/\s*\(From\s+[^)]+\)\s*/gi, '').trim()
+/** Acronyms that stay uppercase when an all-caps title is title-cased. */
+const KEEP_CAPS = new Set(['DJ', 'HD', 'KK', 'AP', 'BTS', 'EDM', 'OST', 'DNA', 'USA', 'UK', 'AC', 'DC', 'II', 'III', 'IV'])
 
+/** Minor words that stay lowercase inside a title ("Shape of You"). */
+const MINOR_WORDS = new Set(['a', 'an', 'the', 'of', 'and', 'or', 'in', 'on', 'to', 'for', 'with', 'at', 'by'])
 
-export function withoutSongs<T extends { id: string }>(items: T[], excluded: Iterable<string> | T[]): T[] {
-  const excludedIds = new Set<string>()
-  for (const item of excluded as Iterable<unknown>) {
-    if (typeof item === 'string') excludedIds.add(item)
-    else if (item && typeof item === 'object' && 'id' in item) excludedIds.add(String((item as { id: unknown }).id))
-  }
-  const seen = new Set<string>()
-  return items.filter((item) => {
-    if (excludedIds.has(item.id) || seen.has(item.id)) return false
-    seen.add(item.id)
-    return true
+/**
+ * Display title: strips the "(From …)" suffix and normalises catalog
+ * casing to consistent title case — shouting all-caps ("PERFECT",
+ * "TUM HI HO") and all-lowercase ("levitating") both become title
+ * case ("Perfect", "Levitating") so a grid reads consistently beside
+ * "Shape of You". Mixed-case words and known acronyms are untouched.
+ */
+export const cleanTitle = (t: string) => {
+  const stripped = asText(t)
+    .replace(/\s*\(From\s+"[^"]+"\)\s*/gi, '')
+    .replace(/\s*\(From\s+[^)]+\)\s*/gi, '')
+    .trim()
+  let first = true
+  return stripped.replace(/[A-Za-z][A-Za-z']*/g, (word) => {
+    const isFirst = first
+    first = false
+    if (KEEP_CAPS.has(word.toUpperCase()) && (word === word.toUpperCase() || word === word.toLowerCase()))
+      return word.toUpperCase()
+    const lower = word.toLowerCase()
+    if (!isFirst && MINOR_WORDS.has(lower) && (word === lower || word === word.toUpperCase()))
+      return lower
+    if (word === word.toUpperCase() || word === lower)
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+    return word
   })
 }
 
@@ -91,7 +106,7 @@ export const sanitizeTracks = (v: unknown): Track[] =>
 
 export const albumTitleOf = (t: Track) => {
   const m = t.title.match(/\(From\s+"([^"]+)"\)/i) || t.title.match(/\(From\s+([^)]+)\)/i)
-  return m ? m[1].trim() : cleanTitle(t.title)
+  return m ? cleanTitle(m[1].trim()) : cleanTitle(t.title)
 }
 
 export const primaryArtist = (artist: string) => asText(artist).split(',')[0]?.trim() || asText(artist) || 'Unknown artist'
@@ -107,7 +122,9 @@ export const displayArtist = (artist: string, query = '') => {
       parts.unshift(hit)
     }
   }
-  return parts.slice(0, 2).join(', ')
+  // Display casing only (routing/lookup keep the raw credit): an
+  // all-caps or lowercase credit reads consistently beside titles.
+  return parts.slice(0, 2).map((p) => cleanTitle(p)).join(', ')
 }
 
 /** Credit line honouring the artist the track was surfaced for. */
@@ -134,6 +151,10 @@ const SUFFIXES = [
   'official audio', 'official video', 'lyrical video', 'lyric video', 'full song', 'full video',
   'with lyrics', 'lyrics', 'lyrical', 'official', 'audio', 'video', 'song', 'hd', '4k', 'cv',
   'male version', 'female version', 'duet version', 'new song', 'latest song',
+  // "Pogaru Title Track" vs "Pogaru (Title Track)": the parenthesised
+  // copy normalises to just "pogaru", so strip the bare suffix too or
+  // both copies slip past dedupe as different songs.
+  'title track',
 ]
 
 export const normTitle = (t: string) => {
@@ -220,6 +241,13 @@ export function dedupe(tracks: Track[]): Track[] {
     if (t.id) seenIds.add(t.id)
   }
   return out
+}
+
+/** Tracks with every song already shown elsewhere removed (same-song
+ *  test, so remix/cover copies of a shown song go too), deduped. */
+export function withoutSongs(tracks: Track[], exclude: Track[]): Track[] {
+  if (!exclude.length) return dedupe(tracks)
+  return dedupe(tracks).filter((t) => !exclude.some((x) => sameSong(x, t)))
 }
 
 export function dedupeTitles(tracks: Track[]): Track[] {
@@ -371,10 +399,13 @@ export function deriveAlbums(tracks: Track[]): Album[] {
   return [...map.values()]
 }
 
+const NON_ARTIST_CREDIT =
+  /^(various artists?|unknown artist|t-?series|zee music( company)?|saregama|tips( music)?|venus|lahari music|aditya music|sony music( india)?|universal music( india)?|warner music( india)?|jio ?saavn|gaana)$/i
+
 export function deriveArtists(tracks: Track[]): Artist[] {
   const map = new Map<string, Artist>()
   for (const t of tracks) {
-    for (const name of asText(t.artist).split(',').map((p) => p.trim()).filter(Boolean).slice(0, 3)) {
+    for (const name of asText(t.artist).split(',').map((p) => p.trim()).filter((p) => p && !NON_ARTIST_CREDIT.test(p)).slice(0, 3)) {
       const existing = map.get(name.toLowerCase())
       if (existing) {
         if (!existing.tracks.some((x) => x.id === t.id)) existing.tracks.push(t)

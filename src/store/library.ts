@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import type { Album, Playlist, Track } from '../types'
 import { normTitle, sanitizeTrack, sanitizeTracks, uid } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
+import { useRecommendation } from './recommendation'
 
 const GENERIC_NAME_WORDS = new Set([
   'singh', 'kumar', 'khan', 'sharma', 'verma', 'yadav', 'ali', 'das', 'roy',
@@ -71,7 +72,8 @@ interface LibraryState {
   removeFromPlaylist: (id: string, trackId: string) => void
   reorderPlaylist: (id: string, from: number, to: number) => void
   pushRecent: (t: Track) => void
-  removeRecent: (id: string) => void; clearRecent: () => void
+  clearRecent: () => void
+  removeRecent: (id: string) => void
   pushSearch: (q: string) => void
   removeSearch: (q: string) => void
   clearSearchHistory: () => void
@@ -91,6 +93,8 @@ export const useLibrary = create<LibraryState>()(
       toggleLike: (t) => {
         if (!sanitizeTrack(t)) return false
         const exists = get().isLiked(t)
+        // Liking overrides an earlier "Not interested" for this song.
+        if (!exists) useRecommendation.getState().removeNotInterested(t)
         set((s) => ({
           liked: exists
             ? s.liked.filter((x) => !sameSong(x, t))
@@ -166,6 +170,7 @@ export const useLibrary = create<LibraryState>()(
         const p = get().playlists.find((x) => x.id === id)
         if (!p || !sanitizeTrack(t) || p.tracks.length >= LIBRARY_CAPS.playlistTracks) return false
         if (p.tracks.some((x) => sameSong(x, t))) return false
+        useRecommendation.getState().removeNotInterested(t)
         set((s) => ({
           playlists: s.playlists.map((x) =>
             x.id === id ? { ...x, tracks: [...x.tracks, t] } : x,
@@ -203,7 +208,12 @@ export const useLibrary = create<LibraryState>()(
           meta: { ...s.meta, recent: Date.now() },
         }))
       },
-      removeRecent: (id) => set((s) => ({ recent: s.recent.filter((t) => t.id !== id), meta: { ...s.meta, recent: Date.now() } })),      clearRecent: () => set((s) => ({ recent: [], meta: { ...s.meta, recent: Date.now() } })),
+      clearRecent: () => set((s) => ({ recent: [], meta: { ...s.meta, recent: Date.now() } })),
+      removeRecent: (id) =>
+        set((s) => ({
+          recent: s.recent.filter((t) => t.id !== id),
+          meta: { ...s.meta, recent: Date.now() },
+        })),
       pushSearch: (q) => {
         const v = q.trim().slice(0, 120)
         if (!v) return

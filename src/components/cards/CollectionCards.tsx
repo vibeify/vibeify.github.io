@@ -1,10 +1,11 @@
 import { memo } from 'react'
-import { ListMusic, Pause, Play } from 'lucide-react'
+import { AudioLines, Clapperboard, Dumbbell, Flame, Globe, Guitar, Heart, Leaf, ListMusic, Mic2, Music2, PartyPopper, Pause, Piano, Play, Sparkles, Zap, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Album, Artist, Track } from '../../types'
 import { usePlayer } from '../../store/player'
 import { ArtistAvatar } from '../common/ArtistAvatar'
 import { Artwork } from '../common/Artwork'
+import { cleanTitle, displayArtist } from '../../utils/format'
 import { prefetchAlbum, prefetchArtist } from '../../utils/prefetch'
 
 export const AlbumCard = memo(function AlbumCard({ album }: { album: Album }) {
@@ -39,9 +40,9 @@ export const AlbumCard = memo(function AlbumCard({ album }: { album: Album }) {
         </button>
       </div>
       <Link to={`/album/${encodeURIComponent(album.title)}`} className="mt-2 block truncate py-1 text-[14px] font-semibold text-cream">
-        {album.title}
+        {cleanTitle(album.title)}
       </Link>
-      <p className="truncate text-[13px] text-fog">{album.artist}</p>
+      <p className="truncate text-[13px] text-fog">{displayArtist(album.artist)}</p>
     </article>
   )
 })
@@ -54,30 +55,57 @@ export const ArtistCard = memo(function ArtistCard({ artist }: { artist: Artist 
         className="card-art mx-auto aspect-square w-full"
         imgClassName="transition duration-700 group-hover:scale-[1.07]"
       />
-      <p className="mt-3 truncate text-[14px] font-semibold text-cream">{artist.name}</p>
+      <p className="mt-3 truncate text-[14px] font-semibold text-cream">{cleanTitle(artist.name)}</p>
       <p className="text-[12px] uppercase tracking-[0.18em] text-fog">Artist</p>
     </Link>
   )
 })
 
-const MOOD_TONES: Record<string, string> = {
-  happy: '#3d4a2a', sad: '#2c3444', romantic: '#4a2e35', energetic: '#54401f',
-  relaxed: '#2a4038', focus: '#2e3a4a', 'late-night': '#26263a', nostalgic: '#4a3a28',
+/**
+ * Distinct two-stop gradient + icon per collection, so Popular
+ * Playlists / Language & Genre cards read as rich, tappable artwork
+ * (like the album cards below them) instead of flat dark-grey tiles
+ * with a faint watermark. Every slug Home/Explore renders is listed;
+ * the fallback is still a coloured gradient, never plain grey.
+ */
+const MOOD_THEMES: Record<string, { from: string; to: string; icon: LucideIcon }> = {
+  trending: { from: '#c2410c', to: '#431407', icon: Flame },
+  'new-releases': { from: '#0e7490', to: '#083344', icon: Sparkles },
+  romantic: { from: '#be123c', to: '#4c0519', icon: Heart },
+  sad: { from: '#3b5bdb', to: '#172554', icon: Music2 },
+  party: { from: '#b45309', to: '#451a03', icon: PartyPopper },
+  workout: { from: '#b91c1c', to: '#450a0a', icon: Dumbbell },
+  chill: { from: '#047857', to: '#022c22', icon: Leaf },
+  indie: { from: '#7c3aed', to: '#2e1065', icon: Guitar },
+  bollywood: { from: '#a21caf', to: '#4a044e', icon: Clapperboard },
+  bhojpuri: { from: '#a16207', to: '#422006', icon: Mic2 },
+  punjabi: { from: '#15803d', to: '#052e16', icon: Zap },
+  english: { from: '#2563eb', to: '#172554', icon: Globe },
+  instrumental: { from: '#5b5bd6', to: '#1e1b4b', icon: Piano },
+  happy: { from: '#65a30d', to: '#1a2e05', icon: Sparkles },
+  energetic: { from: '#db2777', to: '#500724', icon: Zap },
+  relaxed: { from: '#0f766e', to: '#042f2e', icon: Leaf },
+  focus: { from: '#0369a1', to: '#082f49', icon: AudioLines },
+  'late-night': { from: '#6d28d9', to: '#2e1065', icon: Music2 },
+  nostalgic: { from: '#92400e', to: '#3b1d02', icon: Music2 },
 }
 
 export const MoodCard = memo(function MoodCard({ slug, title, blurb }: { slug: string; title: string; blurb: string }) {
+  const theme = MOOD_THEMES[slug] || { from: '#3454a1', to: '#16213d', icon: Music2 }
+  const Icon = theme.icon
   return (
     <Link
       to={`/collection/${slug}`}
-      className="group relative h-[118px] overflow-hidden rounded-2xl border border-line p-4 transition sm:h-[132px] sm:p-5 hover:-translate-y-1 hover:shadow-2xl hover:shadow-black/60"
-      style={{ background: `linear-gradient(140deg, ${MOOD_TONES[slug] || '#2c3444'}, #20211f 78%)` }}
+      className="group relative h-[118px] overflow-hidden rounded-2xl border border-cream/20 p-4 transition sm:h-[132px] sm:p-5 hover:-translate-y-1 hover:border-cream/25 hover:shadow-2xl hover:shadow-black/60"
+      style={{ background: `radial-gradient(420px 200px at 88% -20%, rgba(255,255,255,0.28), transparent 62%), linear-gradient(140deg, ${theme.from}, ${theme.to} 86%)` }}
     >
-      <span aria-hidden="true" className="absolute -right-5 -top-8 font-display text-[110px] italic leading-none text-cream/[0.07] transition group-hover:scale-110">
-        {title.charAt(0)}
+      <span aria-hidden="true" className="absolute -bottom-10 -left-6 h-28 w-28 rounded-full bg-cream/10 blur-2xl transition group-hover:bg-cream/[0.16]" />
+      <span aria-hidden="true" className="relative mb-2 grid h-8 w-8 place-items-center rounded-xl bg-cream/15 text-[#f2f0e9] ring-1 ring-cream/20 sm:mb-2.5 sm:h-9 sm:w-9">
+        <Icon size={17} />
       </span>
-      <span className="relative block font-display text-[21px] font-semibold leading-tight text-cream sm:text-[24px]">{title}</span>
-      <span className="relative mt-1 line-clamp-2 block text-[12px] leading-snug text-silver sm:text-[13px]">{blurb}</span>
-      <span aria-hidden="true" className="play-fab absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-cream text-ink opacity-0 transition group-hover:opacity-100">
+      <span className="relative block font-display text-[21px] font-semibold leading-tight text-[#f2f0e9] sm:text-[24px]">{title}</span>
+      <span className="relative mt-1 line-clamp-1 block text-[12px] leading-snug text-[#d8d5cc] sm:text-[13px]">{blurb}</span>
+      <span aria-hidden="true" className="play-fab absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-[#f2f0e9] text-[#171817] opacity-0 transition group-hover:opacity-100">
         <Play size={16} className="ml-0.5 fill-current" />
       </span>
     </Link>
@@ -109,7 +137,7 @@ export function PlaylistCover({
           <Artwork
             key={c}
             src={c}
-            className={`h-full min-h-0 w-full object-cover ${
+            className={`h-full min-h-0 w-full min-w-0 ${
               covers.length === 3 && i === 0 ? 'row-span-2' : ''
             }`}
           />

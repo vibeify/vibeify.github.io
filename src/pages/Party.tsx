@@ -5,7 +5,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Artwork } from '../components/common/Artwork'
-import { EmptyState, EqBars, PageShell } from '../components/common/ui'
+import { EmptyState, PageShell } from '../components/common/ui'
 import { searchTracks } from '../services/api/saavn'
 import {
   normalizePartyCode, PARTY_GUEST_ID, partyShareUrl, sortedPartyItems, useParty,
@@ -239,7 +239,7 @@ export default function Party() {
                   <p className="mt-1 truncate text-[16px] font-bold text-cream">{cleanTitle(nowPlaying.track.title)}</p>
                   <p className="truncate text-[13px] text-fog">{creditLine(nowPlaying.track)}</p>
                 </div>
-                {nowPlaying.playing && <EqBars />}
+                {nowPlaying.playing && <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-cobalt-bright" />}
               </>
             ) : (
               <div className="min-w-0 flex-1">
@@ -370,7 +370,7 @@ export default function Party() {
                         {creditLine(item.track)} · added by {item.addedBy}
                       </span>
                     </span>
-                    {isCurrent && nowPlaying?.playing && <EqBars />}
+                    {isCurrent && nowPlaying?.playing && <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-cobalt-bright" />}
                     <button
                       onClick={() => void toggleVote(item.id)}
                       aria-label={`Vote for ${cleanTitle(item.track.title)}`}

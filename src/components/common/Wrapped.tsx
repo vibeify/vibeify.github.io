@@ -3,6 +3,7 @@ import { Crown, Music2, Share2, Sparkles, X } from 'lucide-react'
 import { useModalFocus } from '../../hooks/useModalFocus'
 import { fmtListening, topArtists, topTracks, useStats } from '../../store/stats'
 import { useUi } from '../../store/ui'
+import { cleanTitle, displayArtist } from '../../utils/format'
 import { shareWrappedCard } from '../../utils/share'
 import { Artwork } from './Artwork'
 
@@ -36,7 +37,7 @@ export function WrappedModal({ open, onClose }: { open: boolean; onClose: () => 
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 32, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="modal-scroll relative max-h-[calc(100dvh-0.5rem)] w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-[28px] border border-line bg-[linear-gradient(165deg,#26355c,#171817_62%)] p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl shadow-black/70 sm:max-h-[calc(100dvh-2rem)] sm:rounded-[28px]"
+            className="modal-scroll relative max-h-[calc(100dvh-0.5rem)] w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-[28px] border player-dark border-line bg-[linear-gradient(165deg,#26355c,#171817_62%)] p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl shadow-black/70 sm:max-h-[calc(100dvh-2rem)] sm:rounded-[28px]"
             onClick={(e) => e.stopPropagation()}
           >
             <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-cobalt-bright/30 blur-[90px]" />
@@ -89,8 +90,8 @@ export function WrappedModal({ open, onClose }: { open: boolean; onClose: () => 
                           <span className="grid h-11 w-11 flex-none place-items-center rounded-lg bg-ink font-display text-fog">V</span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-semibold text-cream">{t.title}</span>
-                          <span className="block truncate text-[12px] text-fog">{t.artist}</span>
+                          <span className="block truncate text-[14px] font-semibold text-cream">{cleanTitle(t.title)}</span>
+                          <span className="block truncate text-[12px] text-fog">{displayArtist(t.artist)}</span>
                         </span>
                         <span className="flex-none text-[12px] font-semibold tabular-nums text-fog">
                           {t.plays} {t.plays === 1 ? 'play' : 'plays'}
@@ -103,7 +104,7 @@ export function WrappedModal({ open, onClose }: { open: boolean; onClose: () => 
 
               {topTrack && (
                 <p className="mt-5 text-center text-[13px] leading-relaxed text-fog">
-                  On repeat: <span className="font-semibold text-cream">“{topTrack.title}”</span>
+                  On repeat: <span className="font-semibold text-cream">“{cleanTitle(topTrack.title)}”</span>
                 </p>
               )}
 

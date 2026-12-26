@@ -374,7 +374,10 @@ export default function Home() {
   const liked = useLibrary((s) => s.liked)
   const savedAlbums = useLibrary((s) => s.savedAlbums)
   const followedArtists = useLibrary((s) => s.followedArtists)
-  const user = useAuth((s) => s.user)
+  const verifiedUser = useAuth((s) => s.user)
+  const cachedUser = useAuth((s) => s.cachedUser)
+  const authLoading = useAuth((s) => s.loading)
+  const user = verifiedUser ?? (authLoading ? cachedUser : null)
   const playQueue = usePlayer((s) => s.playQueue)
   const playTrack = usePlayer((s) => s.playTrack)
   const { bundle: reco, loading: recoLoading } = useRecommendations()
@@ -390,7 +393,7 @@ export default function Home() {
     [trendingTracks],
   )
   const artists = useMemo(
-    () => deriveArtists([...trendingTracks, ...daily]).slice(0, 12),
+    () => deriveArtists([...trendingTracks, ...daily]).slice(0, 18),
     [trendingTracks, daily],
   )
   const madeForYou = useMemo(() => reco?.madeForYou || [], [reco])
@@ -428,7 +431,6 @@ export default function Home() {
     }
     return out.slice(0, 8)
   }, [followedArtists, recent, liked])
-  const hasJumpBack = jumpAlbums.length > 0 || jumpArtists.length > 0
 
   // Quick Picks: interleave recent, liked and trending so the grid feels
   // personal first, fresh second. The candidate pool is deliberately
@@ -474,6 +476,10 @@ export default function Home() {
     // otherwise the track is skipped and the next candidate fills the
     // slot, so no two cards on screen share identical artwork.
     const claimedArtwork = new Set<string>()
+    // Hero poster + tilted collage are on screen above every row, so
+    // their artwork is claimed first — no card below repeats it.
+    if (hero?.artwork) claimedArtwork.add(hero.artwork)
+    for (const art of collage) claimedArtwork.add(art)
     const resolveArtwork = (track: Track): Track | null => {
       if (!track.artwork || !claimedArtwork.has(track.artwork)) {
         if (track.artwork) claimedArtwork.add(track.artwork)
@@ -519,15 +525,57 @@ export default function Home() {
     // desktop, so 5-7 tiles would leave an empty cell — trim to 4
     // (the trimmed songs stay unclaimed and can appear in rows below).
     const quick = quickAll.length > 4 && quickAll.length < 8 ? quickAll.slice(0, 4) : quickAll
+    // Trimmed tiles are not shown: release their artwork claims so the
+    // songs can still appear (with their poster) in a row below.
+    for (const pick of quickAll.slice(quick.length)) {
+      if (pick.track.artwork) claimedArtwork.delete(pick.track.artwork)
+    }
     claimed.push(...quick.map((pick) => pick.track))
+    // Your Mixes sits above Picked for You: its collage covers claim
+    // artwork from the same pool, so no mix cover repeats a song card
+    // (or another mix) anywhere on Home.
+    const mixCards = [reco?.discoverWeekly, reco?.releaseRadar, ...(reco?.dailyMixes || []), reco?.onRepeat]
+      .filter((m): m is RecoMix => !!m)
+      .map((mix) => {
+        const covers: string[] = []
+        for (const r of mix.tracks) {
+          const art = r.track.artwork
+          if (!art || claimedArtwork.has(art)) continue
+          claimedArtwork.add(art)
+          covers.push(art)
+          if (covers.length >= 4) break
+        }
+        return { mix, covers }
+      })
     const picked = takeReco(madeForYou)
     const heavy = takeReco(reco?.heavyRotation || [])
     const because = (reco?.becauseRows || [])
-      .map((row) => ({ ...row, tracks: takeReco(row.tracks) }))
+      .map((row) => {
+        // The seed is the row heading; it must not reappear as a card
+        // in its own row or any row below.
+        if (!claimed.some((x) => sameSong(x, row.seed))) claimed.push(row.seed)
+        return { ...row, tracks: takeReco(row.tracks) }
+      })
       .filter((row) => row.tracks.length > 0)
     const moreLike = takeReco(reco?.moreLikeFavourites || [])
     const gems = takeReco(reco?.hiddenGems || [])
     const continueRow = take(recent, 12)
+    // Jump Back In albums claim title + artwork like every other row:
+    // an album already shown as a song above is dropped, a poster
+    // already on screen swaps to another of the album's covers, and
+    // Popular Albums below can never repeat a Jump album.
+    const jumpAlbumsRow = jumpAlbums.flatMap((a) => {
+      if (claimed.some((t) => sameSong(t, { title: a.title, artist: a.artist }))) return []
+      const covers = [...new Set(
+        [a.artwork, ...a.tracks.flatMap((t) => [t.albumArtwork, t.artwork])].filter(Boolean) as string[],
+      )]
+      const cover = covers.find((c) => !claimedArtwork.has(c))
+      if (covers.length && !cover) return []
+      if (cover) claimedArtwork.add(cover)
+      claimed.push({ id: `jump-album:${a.key}`, title: a.title, artist: a.artist, duration: 0, artwork: cover || '' })
+      return [{ ...a, artwork: cover || '' }]
+    })
+    const jumpArtistsRow = jumpArtists
     const trendingRow = take(trendingTracks)
     const newRow = take(preferFullLength(newReleases.tracks))
     // Album covers join the same artwork claim as song cards: an album
@@ -547,47 +595,41 @@ export default function Home() {
         return [{ ...a, artwork: cover }]
       })
       .slice(0, 12)
+    for (const a of albums) {
+      claimed.push({ id: `album:${a.key}`, title: a.title, artist: a.artist, duration: 0, artwork: a.artwork })
+    }
+    // Popular Artists never repeats a Jump Back In artist.
+    const jumpArtistNames = new Set(jumpArtistsRow.map((a) => a.name.toLowerCase()))
+    const popularArtists = artists
+      .filter((a) => !jumpArtistNames.has(a.name.toLowerCase()))
+      .slice(0, 12)
     const punjabiRow = take(preferFullLength(punjabi.tracks))
     const romanticRow = take(preferFullLength(romantic.tracks))
     const englishRow = take(english.tracks)
     const likedRow = take(liked)
-    // Mix covers: no artwork repeated across mix cards.
-    const usedCovers = new Set<string>()
-    const mixCards = [reco?.discoverWeekly, reco?.releaseRadar, ...(reco?.dailyMixes || []), reco?.onRepeat]
-      .filter((m): m is RecoMix => !!m)
-      .map((mix) => {
-        const covers: string[] = []
-        for (const r of mix.tracks) {
-          const art = r.track.artwork
-          if (!art || usedCovers.has(art)) continue
-          usedCovers.add(art)
-          covers.push(art)
-          if (covers.length >= 4) break
-        }
-        return { mix, covers }
-      })
     // Mood tile backgrounds: one unique artwork per tile, never reused
     // across tiles and never a poster already shown in a song row.
     // Pool is wide (every fetched row + history) so all 8 tiles can
     // get their own image; a tile with no unique artwork left falls
     // back to its distinct gradient tone instead of repeating one.
-    const claimedArt = new Set(claimed.map((t) => t.artwork).filter(Boolean))
     const moodArt = [...new Set(
       [...punjabi.tracks, ...romantic.tracks, ...newReleases.tracks, ...daily,
        ...trendingTracks, ...english.tracks, ...recent, ...liked]
         .map((t) => t.artwork)
-        .filter((art) => art && !claimedArt.has(art)),
+        .filter((art) => art && !claimedArtwork.has(art)),
     )].slice(0, MOODS.length)
     return {
       quick, picked, heavy, because, moreLike, gems, continueRow, trendingRow,
       newRow, albums, punjabiRow, romanticRow, englishRow, likedRow,
-      mixCards, moodArt,
+      mixCards, moodArt, jumpAlbumsRow, jumpArtistsRow, popularArtists,
     }
     // english.tracks identity changes only when its fetch settles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hero, quickPicks, madeForYou, reco, recent, trendingTracks,
-      newReleases.tracks, punjabi.tracks, romantic.tracks, english.tracks, liked, daily])
+  }, [hero, collage, quickPicks, madeForYou, reco, recent, trendingTracks,
+      newReleases.tracks, punjabi.tracks, romantic.tracks, english.tracks, liked, daily,
+      jumpAlbums, jumpArtists, artists])
 
+  const hasJumpBack = rows.jumpAlbumsRow.length > 0 || rows.jumpArtistsRow.length > 0
   const [hour] = useState(() => new Date().getHours())
   const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const firstName = user?.displayName?.trim().split(/\s+/)[0]
@@ -864,28 +906,28 @@ export default function Home() {
             to="/library"
           >
             <div>
-              {jumpAlbums.length > 0 && (
+              {rows.jumpAlbumsRow.length > 0 && (
                 <>
                   <p className="flex items-center gap-1.5 px-5 text-[11px] font-bold uppercase tracking-[0.18em] text-fog md:px-8">
                     <RotateCcw size={12} className="text-cobalt-bright" /> Albums
                   </p>
                   <div className="mt-3">
                     <RowScroller>
-                      {jumpAlbums.map((a) => (
+                      {rows.jumpAlbumsRow.map((a) => (
                         <AlbumCard key={a.key} album={a} />
                       ))}
                     </RowScroller>
                   </div>
                 </>
               )}
-              {jumpArtists.length > 0 && (
+              {rows.jumpArtistsRow.length > 0 && (
                 <>
                   <p className="mt-6 flex items-center gap-1.5 px-5 text-[11px] font-bold uppercase tracking-[0.18em] text-fog md:px-8">
                     <RotateCcw size={12} className="text-cobalt-bright" /> Artists
                   </p>
                   <div className="mt-3">
                     <RowScroller>
-                      {jumpArtists.map((a) => (
+                      {rows.jumpArtistsRow.map((a) => (
                         <ArtistCard key={a.name} artist={a} />
                       ))}
                     </RowScroller>
@@ -954,12 +996,12 @@ export default function Home() {
         </Reveal>
       )}
 
-      {(artists.length > 0 || trending.loading) && (
+      {(rows.popularArtists.length > 0 || trending.loading) && (
         <Reveal>
           <Section eyebrow="Voices" title="Popular Artists" subtitle="The voices behind the hits" to="/explore">
-            {artists.length ? (
+            {rows.popularArtists.length ? (
               <RowScroller>
-                {artists.map((a) => (
+                {rows.popularArtists.map((a) => (
                   <ArtistCard key={a.name} artist={a} />
                 ))}
               </RowScroller>

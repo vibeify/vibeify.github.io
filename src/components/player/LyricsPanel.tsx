@@ -1,10 +1,10 @@
 import { motion } from 'framer-motion'
-import { Mic2, Minus, Plus, RotateCcw, Share2 } from 'lucide-react'
+import { Mic2, Minus, Plus, RotateCcw, Share2, Sparkles } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../../services/audio/engine'
 import { getLyrics, peekLyrics, type LyricLine, type Lyrics } from '../../services/lyrics'
 import { usePlayer } from '../../store/player'
-import { useSettings } from '../../store/settings'
+import { LYRICS_FLASH_STYLES, useSettings } from '../../store/settings'
 import type { Track } from '../../types'
 import { FlashWord } from './lyricsFlash'
 import { cleanTitle } from '../../utils/format'
@@ -222,6 +222,7 @@ export function LyricsPanel({ track }: { track: Track }) {
   const globalOffset = useSettings((s) => s.lyricsSyncOffsetSec)
   const songOffset = useSettings((s) => s.lyricsSyncBySong[track.id] ?? 0)
   const setSongOffset = useSettings((s) => s.setLyricsSyncForSong)
+  const setFlashStyle = useSettings((s) => s.setLyricsFlashStyle)
   // + offset = lyrics shown earlier (fixes lyrics that feel late).
   const offset = globalOffset + songOffset
   const offsetRef = useRef(offset)
@@ -258,6 +259,8 @@ export function LyricsPanel({ track }: { track: Track }) {
   const positionedRef = useRef(false)
   const programmaticRef = useRef(false) // our own scroll must not trigger manual-hold
   const nowWordRef = useRef<HTMLSpanElement | null>(null) // active word el (karaoke fill vars)
+  const fillShownRef = useRef(0) // smoothed fill actually painted
+  const fillWordRef = useRef('') // line:word the smoothed fill belongs to
   const registerRef = useCallback((i: number, el: HTMLButtonElement | null) => {
     lineRefs.current[i] = el
   }, [])
@@ -390,11 +393,20 @@ export function LyricsPanel({ track }: { track: Track }) {
   useEffect(() => {
     if (!synced) return
     let raf = 0
+    let lastClock = Number.NaN
+    let lastFullAt = 0
     const tick = () => {
       raf = requestAnimationFrame(tick)
       if (document.hidden) return // no work while tab is backgrounded
       const t = engine.audio.currentTime
       const off = offsetRef.current
+      // Paused (clock frozen): full tick at 2fps is plenty for
+      // resize/hold-expiry recovery; playing changes t every frame.
+      const clock = t + off
+      const nowMs = performance.now()
+      if (clock === lastClock && nowMs - lastFullAt < 500) return
+      lastClock = clock
+      lastFullAt = nowMs
       const idx = activeAt(synced, t, off)
       if (idx !== activeRef.current) {
         activeRef.current = idx
@@ -437,7 +449,17 @@ export function LyricsPanel({ track }: { track: Track }) {
       if (el && idx >= 0 && word >= 0) {
         const w = wordTimings[idx]?.[word]
         if (w) {
-          const p = Math.min(1, Math.max(0, (t + LEAD + off - w.start) / Math.max(0.05, w.end - w.start)))
+          const raw = Math.min(1, Math.max(0, (t + LEAD + off - w.start) / Math.max(0.05, w.end - w.start)))
+          // Ease the tail so the fill glides into 100% and holds there
+          // (last word especially) instead of snapping/blinking at the
+          // end. Smoothing only ever lags the target, never runs ahead
+          // of the vocal; a new word snaps to its own true progress.
+          const key = `${idx}:${word}`
+          if (fillWordRef.current !== key) { fillWordRef.current = key; fillShownRef.current = raw }
+          const target = raw >= 1 ? 1 : raw - 0.05 * Math.sin(Math.PI * raw)
+          const shown = fillShownRef.current + (target - fillShownRef.current) * 0.35
+          fillShownRef.current = Math.abs(target - shown) < 0.002 ? target : shown
+          const p = fillShownRef.current
           el.style.setProperty('--fill-pct', `${(p * 100).toFixed(1)}%`)
           el.style.setProperty('--fill-num', p.toFixed(3))
         }
@@ -646,6 +668,19 @@ export function LyricsPanel({ track }: { track: Track }) {
             </button>
           )}
         </div>
+        <button
+          onClick={() => {
+            const i = LYRICS_FLASH_STYLES.findIndex((x) => x.id === flashStyle)
+            const next = LYRICS_FLASH_STYLES[(i + 1) % LYRICS_FLASH_STYLES.length]
+            setFlashStyle(next.id)
+            useUi.getState().toast(`Lyrics animation: ${next.label}`)
+          }}
+          className="lyr-sync flex min-h-[44px] flex-none items-center gap-2 rounded-full px-4 text-[12px] font-bold text-cream transition hover:bg-white/10 active:scale-95"
+          aria-label={`Lyrics animation: ${LYRICS_FLASH_STYLES.find((x) => x.id === flashStyle)?.label}. Tap for next style`}
+          title="Change lyrics animation style"
+        >
+          <Sparkles size={15} /> {LYRICS_FLASH_STYLES.find((x) => x.id === flashStyle)?.label}
+        </button>
         <button
           onClick={() => {
             const start = Math.max(0, activeIndex)

@@ -10,7 +10,10 @@
  * header (verified 2026-12-23), so a browser fetch() is CORS-blocked.
  * Deezer's supported JSONP mode (output=jsonp&callback=…) bypasses that;
  * fetch is kept as a fallback. The image CDN itself serves ACAO: *.
+ * Both transports run under the centralized client's per-host rate
+ * limit (services/api/http) so a grid of avatars cannot burst.
  */
+import { httpJson, withRateLimit } from './api/http'
 
 interface DeezerArtist {
   name?: string
@@ -26,7 +29,12 @@ interface CacheEntry {
   expires: number
 }
 
-const STORAGE_KEY = 'vibeify:artist-images:v1'
+// v3: v1/v2 persisted 3-day "no photo" negatives from periods when the
+// CSP blocked Deezer JSONP (including a subset deploy where the photo
+// code shipped without the CSP allowance), pinning real artists to
+// initials. Bumping the key drops those stale negatives so photos
+// resolve on next visit once CSP + code ship together.
+const STORAGE_KEY = 'vibeify:artist-images:v3'
 const POSITIVE_TTL = 30 * 24 * 60 * 60 * 1000 // 30 days
 const NEGATIVE_TTL = 3 * 24 * 60 * 60 * 1000 // 3 days (no exact match)
 const ERROR_TTL = 5 * 60 * 1000 // 5 min, memory-only (network failure)
@@ -37,6 +45,13 @@ const memory = new Map<string, CacheEntry>()
 const inflight = new Map<string, Promise<string | null>>()
 let stored: Record<string, CacheEntry> | null = null
 
+/** Settings → Clear cache: drop memory + persisted artist-photo cache. */
+export function clearArtistImageCache(): void {
+  memory.clear()
+  stored = {}
+  try { localStorage.removeItem(STORAGE_KEY) } catch { /* private mode */ }
+}
+
 /** "Arijit  Singh!" / "arijit singh" / "Beyoncé" compare equal where sensible. */
 export const normalizeArtistName = (name: string) =>
   (typeof name === 'string' ? name : '')
@@ -46,7 +61,12 @@ export const normalizeArtistName = (name: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
 
-const cleanName = (name: string) => (typeof name === 'string' ? name : '').replace(/\s+/g, ' ').trim()
+const cleanName = (name: string) =>
+  (typeof name === 'string' ? name : '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+(feat\.?|ft\.?|featuring)\s+.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 
 function loadStored(): Record<string, CacheEntry> {
   if (stored) return stored
@@ -74,7 +94,22 @@ function loadStored(): Record<string, CacheEntry> {
   return stored
 }
 
+let persistTimer: ReturnType<typeof setTimeout> | null = null
+let persistFlushBound = false
+/** Coalesce bursts (a Home grid resolving 20 artists at once used to
+ *  sort + stringify the whole 300-entry cache per artist). */
 function persist() {
+  if (persistTimer) return
+  if (!persistFlushBound && typeof window !== 'undefined') {
+    persistFlushBound = true
+    window.addEventListener('pagehide', () => {
+      if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; persistNow() }
+    })
+  }
+  persistTimer = setTimeout(() => { persistTimer = null; persistNow() }, 600)
+}
+
+function persistNow() {
   try {
     const all = loadStored()
     const now = Date.now()
@@ -115,7 +150,7 @@ function writeCache(key: string, url: string | null, ttl: number, toDisk: boolea
  * string = photo URL, null = known no-photo, undefined = not resolved yet.
  */
 export function peekArtistImage(name: string): string | null | undefined {
-  const key = normalizeArtistName(name)
+  const key = normalizeArtistName(cleanName(name || ''))
   if (!key) return null
   return readCache(key)?.url
 }
@@ -124,6 +159,7 @@ const isUsablePicture = (url?: string): url is string =>
   typeof url === 'string' &&
   /^https:\/\//i.test(url) &&
   !url.includes('/artist//') &&
+  !/placeholder/i.test(url) &&
   !/\/0{32}\//.test(url)
 
 /** Credit names Deezer files under a different name. Search + match use
@@ -139,6 +175,16 @@ const ARTIST_ALIASES: Record<string, string> = {
   'mohammed rafi': 'Mohammed Rafi',
   'kr na': 'Kr$na',
   'emiway': 'Emiway Bantai',
+  // Duos/trios Deezer files hyphenated; credits often arrive spaced.
+  'vishal shekhar': 'Vishal-Shekhar',
+  'sachin jigar': 'Sachin-Jigar',
+  'salim sulaiman': 'Salim-Sulaiman',
+  'shankar ehsaan loy': 'Shankar-Ehsaan-Loy',
+  'ajay atul': 'Ajay-Atul',
+  'jatin lalit': 'Jatin-Lalit',
+  'anand milind': 'Anand-Milind',
+  'pritam chakraborty': 'Pritam',
+  'mohammad rafi': 'Mohammed Rafi',
 }
 export const deezerNameFor = (name: string) =>
   ARTIST_ALIASES[normalizeArtistName(name)] || name
@@ -159,20 +205,9 @@ function pickPicture(artists: DeezerArtist[], name: string): string | null {
 
 let callbackSeq = 0
 
-// Cap parallel Deezer lookups: a grid of 30 avatars must not fire 30
-// JSONP scripts at once (slow networks + API politeness).
-let activeLookups = 0
-const lookupQueue: (() => void)[] = []
-async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (activeLookups >= 4) await new Promise<void>((r) => lookupQueue.push(r))
-  activeLookups++
-  try {
-    return await fn()
-  } finally {
-    activeLookups--
-    lookupQueue.shift()?.()
-  }
-}
+// Cap parallel Deezer lookups via the centralized rate limiter: a grid
+// of 30 avatars must not fire 30 JSONP scripts at once.
+const withSlot = <T,>(fn: () => Promise<T>): Promise<T> => withRateLimit('api.deezer.com', fn)
 
 function deezerJsonp(name: string): Promise<DeezerArtist[]> {
   return new Promise((resolve, reject) => {
@@ -208,19 +243,14 @@ function deezerJsonp(name: string): Promise<DeezerArtist[]> {
 }
 
 async function deezerFetch(name: string): Promise<DeezerArtist[]> {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
-  try {
-    const res = await fetch(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=10`,
-      { signal: ctrl.signal, referrerPolicy: 'no-referrer' },
-    )
-    if (!res.ok) throw new Error(`Deezer ${res.status}`)
-    const json = (await res.json()) as { data?: DeezerArtist[] }
-    return Array.isArray(json.data) ? json.data : []
-  } finally {
-    clearTimeout(timer)
-  }
+  // Already inside withSlot at the call site; httpJson's own limiter
+  // would double-count the slot, so this path relies on that wrapper
+  // plus the client's timeout/retry. (JSONP is the primary transport.)
+  const json = await httpJson<{ data?: DeezerArtist[] }>(
+    `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=10`,
+    { timeoutMs: TIMEOUT_MS, retries: 0, skipRateLimit: true },
+  )
+  return Array.isArray(json.data) ? json.data : []
 }
 
 /**
@@ -241,15 +271,36 @@ export function getArtistImage(rawName: string): Promise<string | null> {
   const request = (async () => {
     try {
       const searchName = deezerNameFor(name)
-      let artists: DeezerArtist[]
-      try {
-        artists = await withSlot(() =>
-          typeof document !== 'undefined' ? deezerJsonp(searchName) : deezerFetch(searchName),
-        )
-      } catch {
-        artists = await withSlot(() => deezerFetch(searchName))
+      // Broader fallback queries (punctuation-free, first two words):
+      // Deezer search sometimes misses the exact credit spelling, but
+      // pickPicture still only accepts an exact-name match, so a wider
+      // query can never surface the wrong person's photo. A negative is
+      // persisted only after every variant answered with no exact match.
+      const variants = [
+        searchName,
+        searchName.replace(/\./g, ''),
+        searchName.split(/\s+/).slice(0, 2).join(' '),
+      ].filter((v, i, all) => v && all.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i)
+      let url: string | null = null
+      let answered = false
+      for (const variant of variants) {
+        let artists: DeezerArtist[]
+        try {
+          try {
+            artists = await withSlot(() =>
+              typeof document !== 'undefined' ? deezerJsonp(variant) : deezerFetch(variant),
+            )
+          } catch {
+            artists = await withSlot(() => deezerFetch(variant))
+          }
+        } catch {
+          continue // transport failure on this variant; try the next
+        }
+        answered = true
+        url = pickPicture(artists, name)
+        if (url) break
       }
-      const url = pickPicture(artists, name)
+      if (!answered) throw new Error('Deezer lookup failed')
       writeCache(key, url, url ? POSITIVE_TTL : NEGATIVE_TTL, true)
       return url
     } catch {

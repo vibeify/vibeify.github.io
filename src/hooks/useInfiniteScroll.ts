@@ -1,84 +1,197 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { searchTracks } from '../services/api/saavn'
 import type { Track } from '../types'
-import { dedupeTracks } from '../utils/tracks'
+import { searchTracks } from '../services/api/saavn'
+import { dedupe, sameSong } from '../utils/format'
 
-type RevealOptions = {
+/**
+ * Infinite scroll primitives.
+ *
+ * `useInfiniteReveal` progressively reveals an already-loaded list via
+ * an IntersectionObserver sentinel (rendering 100 rows at once is the
+ * real cost on phones), and asks for more data once everything loaded
+ * is visible. `useMoreTracks` fetches those extra rounds from related
+ * catalog queries, de-duplicated against what is already on screen and
+ * capped so a page can never loop requests forever.
+ */
+
+export function useInfiniteReveal({
+  total,
+  pageSize = 18,
+  resetKey,
+  canLoadMore = false,
+  onLoadMore,
+}: {
   total: number
   pageSize?: number
-  resetKey?: unknown
+  resetKey: string
   canLoadMore?: boolean
   onLoadMore?: () => void
-}
-
-export function useInfiniteReveal(options: RevealOptions): { visibleCount: number; sentinelRef: React.RefObject<HTMLDivElement | null>; hasMore: boolean; exhausted: boolean }
-export function useInfiniteReveal(total: number, pageSize?: number, resetKey?: unknown): { visibleCount: number; sentinelRef: React.RefObject<HTMLDivElement | null>; hasMore: boolean; exhausted: boolean }
-export function useInfiniteReveal(arg: number | RevealOptions, pageSizeArg = 30, resetKeyArg: unknown = '') {
-  const total = typeof arg === 'number' ? arg : arg.total
-  const pageSize = typeof arg === 'number' ? pageSizeArg : (arg.pageSize ?? 30)
-  const resetKey = typeof arg === 'number' ? resetKeyArg : (arg.resetKey ?? '')
-  const canLoadMore = typeof arg === 'number' ? false : !!arg.canLoadMore
-  const onLoadMore = typeof arg === 'number' ? undefined : arg.onLoadMore
+}) {
+  const [state, setState] = useState({ key: resetKey, count: pageSize })
+  const count = state.key === resetKey ? state.count : pageSize
+  const visibleCount = Math.min(count, total)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
-  const [visibleCount, setVisibleCount] = useState(pageSize)
-  const loadRef = useRef(onLoadMore)
-  loadRef.current = onLoadMore
-  useEffect(() => { setVisibleCount(pageSize) }, [resetKey, pageSize])
+  const loadMoreRef = useRef(onLoadMore)
+  const canRef = useRef(canLoadMore)
+  const totalRef = useRef(total)
+  useEffect(() => {
+    loadMoreRef.current = onLoadMore
+    canRef.current = canLoadMore
+    totalRef.current = total
+  })
+
+  const reveal = useCallback(() => {
+    setState((prev) => {
+      const current = prev.key === resetKey ? prev.count : pageSize
+      if (current < totalRef.current) return { key: resetKey, count: current + pageSize }
+      if (canRef.current) loadMoreRef.current?.()
+      return prev
+    })
+  }, [pageSize, resetKey])
+
   useEffect(() => {
     const el = sentinelRef.current
     if (!el || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return
-      setVisibleCount((value) => {
-        if (value < total) return Math.min(total, value + pageSize)
-        if (canLoadMore) loadRef.current?.()
-        return value
-      })
-    }, { rootMargin: '600px' })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [pageSize, total, canLoadMore])
-  const shown = Math.min(visibleCount, total)
-  return { visibleCount: shown, sentinelRef, hasMore: shown < total || canLoadMore, exhausted: shown >= total && !canLoadMore }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) reveal()
+      },
+      { rootMargin: '600px 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [reveal, visibleCount, total])
+
+  return {
+    visibleCount,
+    sentinelRef,
+    /** Everything loaded is on screen and no more can be fetched. */
+    exhausted: visibleCount >= total && !canLoadMore,
+    hasMore: visibleCount < total || canLoadMore,
+  }
 }
 
-export function useInfiniteScroll<T>(items: T[], pageSize = 30, resetKey: unknown = '') {
-  const { visibleCount, sentinelRef, hasMore, exhausted } = useInfiniteReveal(items.length, pageSize, resetKey)
-  return { visible: items.slice(0, visibleCount), visibleCount, sentinelRef, hasMore, exhausted }
+interface MoreState {
+  key: string
+  extra: Track[]
+  round: number
+  loading: boolean
+  exhausted: boolean
 }
 
-export function relatedQueries(query: string, songs: Track[] = [], albums: { artist?: string }[] = []): string[] {
-  const base = query.trim()
-  if (!base) return []
-  const artists = [...new Set([...songs, ...albums].map((item) => item.artist).filter((artist): artist is string => !!artist))].slice(0, 4)
-  const candidates = [`${base} songs`, `${base} new songs`, `${base} hits`, `${base} remix`, ...artists.map((artist) => `${artist} songs`)]
-  return [...new Set(candidates.map((item) => item.trim()).filter((item) => item.toLowerCase() !== base.toLowerCase()))]
-}
+/**
+ * Extra catalog rounds for infinite scroll. Each round tries the next
+ * related query; a round that adds almost nothing automatically tries
+ * one more (bounded), so the sentinel never dead-ends on duplicates.
+ * Hard caps: 4 rounds / 160 tracks per page.
+ */
+export function useMoreTracks({
+  base,
+  queries,
+  resetKey,
+  enabled = true,
+  exclude = [],
+}: {
+  base: Track[]
+  queries: string[]
+  resetKey: string
+  enabled?: boolean
+  /** Songs already shown in rows above this feed: extra rounds are
+   *  deduped against them and they are never re-shown in the feed. */
+  exclude?: Track[]
+}) {
+  const [state, setState] = useState<MoreState>({
+    key: resetKey, extra: [], round: 0, loading: false, exhausted: false,
+  })
+  const current: MoreState =
+    state.key === resetKey
+      ? state
+      : { key: resetKey, extra: [], round: 0, loading: false, exhausted: false }
+  const seq = useRef(0)
+  const baseRef = useRef(base)
+  const queriesRef = useRef(queries)
+  const excludeRef = useRef(exclude)
+  useEffect(() => {
+    baseRef.current = base
+    queriesRef.current = queries
+    excludeRef.current = exclude
+  })
 
-type MoreOptions = { base?: Track[]; queries?: string[]; resetKey?: unknown; enabled?: boolean }
+  useEffect(() => () => { seq.current += 1 }, [resetKey])
 
-export function useMoreTracks(options: MoreOptions): { tracks: Track[]; loadingMore: boolean; canLoadMore: boolean; loadMore: () => void }
-export function useMoreTracks(seedQueries: string[], initial: Track[], enabled?: boolean): { tracks: Track[]; loadingMore: boolean; canLoadMore: boolean; loadMore: () => void }
-export function useMoreTracks(arg: string[] | MoreOptions, initial: Track[] = [], enabledArg = true) {
-  const queries = Array.isArray(arg) ? arg : (arg.queries ?? [])
-  const base = Array.isArray(arg) ? initial : (arg.base ?? [])
-  const enabled = Array.isArray(arg) ? enabledArg : (arg.enabled ?? true)
-  const resetKey = Array.isArray(arg) ? queries.join('|') : (arg.resetKey ?? queries.join('|'))
-  const [extra, setExtra] = useState<Track[]>([])
-  const [round, setRound] = useState(0)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const busy = useRef(false)
-  useEffect(() => { setExtra([]); setRound(0); busy.current = false }, [resetKey])
-  const canLoadMore = enabled && round < queries.length
+  const stateRef = useRef(current)
+  useEffect(() => {
+    stateRef.current = current
+  })
+
   const loadMore = useCallback(() => {
-    if (!enabled || busy.current || round >= queries.length) return
-    busy.current = true
-    setLoadingMore(true)
-    const query = queries[round]
-    searchTracks(query)
-      .then((found) => { setExtra((prev) => dedupeTracks([...prev, ...found])); setRound((value) => value + 1) })
-      .catch(() => { setRound((value) => value + 1) })
-      .finally(() => { busy.current = false; setLoadingMore(false) })
-  }, [enabled, queries, round])
-  return { tracks: dedupeTracks([...base, ...extra]), loadingMore, canLoadMore, loadMore }
+    const cur = stateRef.current
+    if (!enabled || cur.loading || cur.exhausted || cur.round >= queriesRef.current.length) return
+    const mySeq = ++seq.current
+    setState({ ...cur, loading: true })
+    void (async () => {
+      let round = cur.round
+      let extra = cur.extra
+      // At most two catalog queries per scroll trigger.
+      for (let tries = 0; tries < 2 && round < queriesRef.current.length; tries++) {
+        const query = queriesRef.current[round]
+        round += 1
+        try {
+          const found = await searchTracks(query)
+          if (seq.current !== mySeq) return
+          const seed = dedupe([...excludeRef.current, ...baseRef.current])
+          const merged = dedupe([...seed, ...extra, ...found])
+          const added = merged.length - seed.length - extra.length
+          extra = merged.slice(seed.length)
+          if (added >= 4) break
+        } catch {
+          if (seq.current !== mySeq) return
+          // A failed round is not fatal: the next scroll trigger
+          // retries with the following query instead of erroring.
+          break
+        }
+      }
+      if (seq.current !== mySeq) return
+      const total = baseRef.current.length + extra.length
+      setState({
+        key: resetKey,
+        extra,
+        round,
+        loading: false,
+        exhausted: round >= queriesRef.current.length || total >= 160,
+      })
+    })()
+  }, [enabled, resetKey])
+
+  const tracks = current.extra.length
+    ? dedupe([...base, ...current.extra]).filter(
+        (t) => !exclude.some((x) => sameSong(x, t)),
+      )
+    : base
+  return {
+    tracks,
+    loadMore,
+    loadingMore: current.loading,
+    canLoadMore:
+      enabled && !current.exhausted && current.round < queries.length && tracks.length < 160,
+  }
+}
+
+/** Related-query ladder for a seed query, de-duplicated and capped. */
+export function relatedQueries(seed: string): string[] {
+  const q = seed.trim()
+  if (!q) return []
+  const candidates = [
+    `${q} songs`,
+    `best of ${q}`,
+    `${q} hits`,
+    `${q} new songs`,
+  ]
+  const seen = new Set([q.toLowerCase()])
+  return candidates.filter((c) => {
+    const k = c.toLowerCase()
+    if (seen.has(k) || c.length > 120) return false
+    seen.add(k)
+    return true
+  })
 }

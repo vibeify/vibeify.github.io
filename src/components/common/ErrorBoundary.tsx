@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { Disc3, Home, RotateCcw } from 'lucide-react'
+import { recordError } from '../../services/observability'
 
 interface State {
   failed: boolean
@@ -17,9 +18,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     return { failed: true }
   }
 
-  componentDidCatch() {
-    // Never log/surface the raw error — it can embed user data or
-    // internal paths. The recovery UI below is all anyone sees.
+  componentDidCatch(error: Error) {
+    // Sanitized, on-device only (admin Diagnostics); the raw error is
+    // never surfaced — it can embed user data or internal paths.
+    recordError('render', error)
   }
 
   render() {

@@ -25,10 +25,10 @@ interface FlashWordProps {
 }
 
 // Stable word box: weight/spacing NEVER change with state (a bold switch
-// reflows the whole line and every following word khisak jata hai).
+// reflows the whole line and every following word shifts sideways).
 // Emphasis is paint-only (colour / glow / fill) — zero geometry change.
 const BASE =
-  'lyr-word relative inline-block rounded-lg transition-[opacity,color] duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+  'lyr-word relative inline-block rounded-lg transition-[opacity,text-shadow] duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 /** Grapheme clusters, so Devanagari conjuncts/matras never split apart. */
 function graphemes(word: string): string[] {
@@ -61,6 +61,31 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
 ) {
   const durMs = Math.max(160, duration * 1000)
 
+  // Sweep/karaoke keep the SAME gradient paint in every state (next=0%,
+  // sung=100%). Switching gradient->flat colour at the last word's end
+  // was the visible blink; now the fill simply arrives and holds.
+  if ((style === 'light-sweep' || style === 'karaoke') && !preview) {
+    const pct = state === 'sung' ? '100%' : state === 'next' ? '0%' : undefined
+    return (
+      <span
+        ref={ref}
+        onClick={onClick}
+        className={`${BASE} ${className} ${style === 'light-sweep' ? 'lyr-sweep' : ''}`}
+        style={{
+          ...(pct ? { ['--fill-pct' as string]: pct } : {}),
+          backgroundImage: style === 'light-sweep'
+            ? 'linear-gradient(90deg,#ffffff 0%,#ffffff calc(var(--fill-pct,0%) - 1%),rgba(255,255,255,0.38) calc(var(--fill-pct,0%) + 1%))'
+            : 'linear-gradient(90deg,var(--color-cobalt-bright) 0%,var(--color-cobalt-bright) calc(var(--fill-pct,0%) - 2%),#ffffff var(--fill-pct,0%),rgba(242,240,233,0.32) calc(var(--fill-pct,0%) + 2%))',
+          WebkitBackgroundClip: 'text',
+          backgroundClip: 'text',
+          color: 'transparent',
+        }}
+      >
+        {word}
+      </span>
+    )
+  }
+
   if (state !== 'now') {
     const sung = state === 'sung'
     return (
@@ -69,9 +94,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
         onClick={onClick}
         className={`${BASE} ${className} ${
           sung
-            ? style === 'light-sweep' || style === 'karaoke' || style === 'letter'
-              ? 'text-white'
-              : 'text-white/90'
+            ? 'text-white'
             : 'text-white/[0.38]'
         }`}
       >
@@ -151,8 +174,10 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
           {letters(
             word,
             'lyr-letter',
-            (i) => (i / Math.max(1, word.length)) * durMs,
-            Math.max(320, durMs * 0.6),
+            // Stagger + letter duration stay inside the word span so
+            // the flash never runs ahead into the next word/line.
+            (i) => (i / Math.max(1, word.length)) * durMs * 0.55,
+            Math.max(120, durMs * 0.45),
           )}
         </span>
       )
@@ -177,7 +202,7 @@ export const FlashWord = forwardRef<HTMLSpanElement, FlashWordProps>(function Fl
 export function FlashPreview({ style }: { style: LyricsFlashStyle }) {
   const [cycle, setCycle] = useState(0)
   useEffect(() => {
-    const id = setInterval(() => setCycle((c) => c + 1), 2300)
+    const id = setInterval(() => { if (!document.hidden) setCycle((c) => c + 1) }, 2300)
     return () => clearInterval(id)
   }, [])
   return (

@@ -11,7 +11,9 @@
 function makeDeck(): HTMLAudioElement {
   const a = new Audio()
   a.preload = 'auto'
-
+  // Never set crossOrigin: the stream CDN sends no CORS headers, so a
+  // CORS-mode media request is blocked and playback never starts.
+  // Plain (no-CORS) playback works; we never read samples from decks.
   return a
 }
 

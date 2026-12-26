@@ -10,18 +10,23 @@ import { useUi } from '../../store/ui'
 
 function useSleepRemaining() {
   const sleepEndsAt = usePlayer((s) => s.sleepEndsAt)
+  const sleepStartedAt = usePlayer((s) => s.sleepStartedAt)
   const sleepAtTrackEnd = usePlayer((s) => s.sleepAtTrackEnd)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!sleepEndsAt) return
-    const t = setInterval(() => setNow(Date.now()), 1000)
+    const t = setInterval(() => setNow(Date.now()), 1000) // label is m:ss
     return () => clearInterval(t)
   }, [sleepEndsAt])
   if (sleepAtTrackEnd) return 'Stops at end of track'
   if (!sleepEndsAt) return null
-  const left = Math.max(0, sleepEndsAt - now)
-  const m = Math.floor(left / 60000)
-  const s = Math.floor((left % 60000) / 1000)
+  // Cap at set duration (stale clock read 15:20 for a 15 min timer).
+  const leftSec = Math.max(0, Math.min(
+    Math.ceil((sleepEndsAt - now) / 1000),
+    sleepStartedAt ? Math.ceil((sleepEndsAt - sleepStartedAt) / 1000) : Number.POSITIVE_INFINITY,
+  ))
+  const m = Math.floor(leftSec / 60)
+  const s = leftSec % 60
   return `Stops in ${m}:${String(s).padStart(2, '0')}`
 }
 
@@ -116,13 +121,13 @@ export function FeatureHub() {
           <div aria-hidden className="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full bg-amber-400/15 blur-[70px]" />
           <div className="relative">
             <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-amber-300">
-              <PartyPopper size={14} /> Party Mode
+              <PartyPopper size={14} /> Party Mode · Listen Together
             </p>
             <h3 className="mt-2 font-display text-[24px] font-semibold leading-tight text-cream">
               One queue. Everyone adds.
             </h3>
             <p className="mt-1.5 text-[13px] leading-relaxed text-fog">
-              Share a link, friends add songs and vote — the most loved play first, live.
+              Listen together: share a link, friends add songs and vote — the most loved play first, live.
             </p>
             {partyCode && (
               <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-amber-400/15 px-3 py-1.5 text-[12px] font-bold text-amber-200">

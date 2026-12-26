@@ -123,7 +123,9 @@ export const useStats = create<StatsState>()(
     }),
     {
       name: 'vibeify-stats',
-      storage: safeJSONStorage(),
+      // Seconds flush every ~5s while playing; coalesce the (large)
+      // stats serialization to 15s, flushed on pagehide/tab-hidden.
+      storage: safeJSONStorage({ throttleMs: 15_000 }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<StatsState>
         const num = (v: unknown) => (Number.isFinite(v) && (v as number) >= 0 ? (v as number) : 0)

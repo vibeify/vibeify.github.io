@@ -212,9 +212,26 @@ function adBreakPending(): boolean {
 }
 
 let preloadedId = ''
+let warmedNextId = ''
 function preloadNext() {
-  const { crossfadeSec, gapless } = useSettings.getState()
-  if (crossfadeSec <= 0 && !gapless) return
+  const { crossfadeSec, gapless, dataSaver } = useSettings.getState()
+  if (crossfadeSec <= 0 && !gapless) {
+    // No standby-deck preload: still warm the next track's stream URL
+    // (one small API call, no audio bytes) so the handover is instant.
+    if (dataSaver) return
+    const { queue, current } = usePlayer.getState()
+    const ni = plannedNextIndex()
+    const nextTrack = ni >= 0 ? queue[ni] : undefined
+    if (!nextTrack || nextTrack.id === current?.id || nextTrack.id === warmedNextId) return
+    if (useOffline.getState().items[nextTrack.id]) return
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (conn?.saveData) return
+    warmedNextId = nextTrack.id
+    void getStreamUrl(nextTrack.id).catch(() => {
+      if (warmedNextId === nextTrack.id) warmedNextId = ''
+    })
+    return
+  }
   if (transitioning) return // standby deck is busy fading the old song out
   const { queue, current } = usePlayer.getState()
   const ni = plannedNextIndex()
@@ -1267,6 +1284,15 @@ const savePosition = () => {
   }
 }
 window.addEventListener('pagehide', savePosition)
+// Network recovery: if playback stalled while offline, reload the
+// stream in place the moment connectivity returns instead of waiting
+// for the 15s stall watchdog.
+window.addEventListener('online', () => {
+  const s = usePlayer.getState()
+  if (s.playing && s.buffering && s.current && !loadInFlight) {
+    void loadAndPlay(s.current, true, s.progress)
+  }
+})
 window.addEventListener('beforeunload', savePosition)
 onActiveDeck('ended', () => {
   clearStallTimer()

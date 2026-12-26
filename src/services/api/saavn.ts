@@ -1,5 +1,6 @@
 import type { Track } from '../../types'
 import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, rankTracks } from '../../utils/format'
+import { httpJson } from './http'
 
 /**
  * VIBEIFY API service.
@@ -28,6 +29,12 @@ const cache = new Map<string, { at: number; data: Track[] }>()
 const inflight = new Map<string, Promise<Track[]>>()
 const streamCache = new Map<string, { at: number; url: string }>()
 const STREAM_TTL = 30 * 60 * 1000 // CDN URLs expire; never serve stale ones
+
+/** Settings → Clear cache: drop in-memory catalog + stream-URL caches. */
+export function clearCatalogCache(): void {
+  cache.clear()
+  streamCache.clear()
+}
 const TTL = 5 * 60 * 1000
 
 /** True for user/navigation aborts — these must never surface as errors. */
@@ -41,32 +48,35 @@ export function friendlyApiError(_e: unknown, fallback = 'Could not load songs. 
   return fallback
 }
 
-async function fetchJSON(url: string, signal?: AbortSignal, timeoutMs = 10000): Promise<unknown> {
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  const ctrl = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    ctrl.abort()
-  }, timeoutMs)
-  const onAbort = () => ctrl.abort()
-  signal?.addEventListener('abort', onAbort, { once: true })
-  try {
-    const res = await fetch(url, { signal: ctrl.signal, referrerPolicy: 'no-referrer' })
-    if (!res.ok) throw new Error(`API ${res.status}`)
-    return await res.json()
-  } catch (e) {
-    // Our own timeout abort used to leak to the UI as
-    // "signal is aborted without reason". Translate it; a caller abort
-    // stays an AbortError so callers can silently ignore it.
-    if (timedOut && !signal?.aborted) {
-      throw new Error('Request timed out. Check your connection and try again.')
-    }
-    throw e
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener('abort', onAbort)
-  }
+/**
+ * All transport goes through the centralized client (rate limit,
+ * timeout, retry, TTL cache — see ./http). Search results are cached
+ * fresh for 10 min and served stale for a day if the network/provider
+ * is down; empty lists are never cached (cold-worker quirk below).
+ * Stream URLs are never persisted — they expire.
+ */
+async function fetchJSON(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs = 10000,
+  cacheSearch = false,
+): Promise<unknown> {
+  // Retry policy lives with the callers that already loop (search x2,
+  // stream x3, player) so retries never stack multiplicatively.
+  return httpJson(url, {
+    signal,
+    timeoutMs,
+    retries: 0,
+    ...(cacheSearch
+      ? {
+          cacheTtlMs: 10 * 60 * 1000,
+          staleTtlMs: 24 * 60 * 60 * 1000,
+          shouldCache: (d: unknown) =>
+            Array.isArray((d as { tracks?: unknown[] })?.tracks) &&
+            ((d as { tracks: unknown[] }).tracks.length > 0),
+        }
+      : {}),
+  })
 }
 
 const normalize = (raw: unknown): Track[] => {
@@ -98,7 +108,7 @@ const normalize = (raw: unknown): Track[] => {
   }
   return tracks.map((t) =>
     t.artwork &&
-    (counts.get(t.artwork) || 0) > 2 &&
+    (counts.get(t.artwork) || 0) >= 2 &&
     (albumsByArt.get(t.artwork)?.size || 0) > 1 &&
     t.albumArtwork &&
     t.albumArtwork !== t.artwork
@@ -107,7 +117,10 @@ const normalize = (raw: unknown): Track[] => {
   )
 }
 
-export async function searchTracks(query: string, signal?: AbortSignal): Promise<Track[]> {
+export async function searchTracks(rawQuery: string, signal?: AbortSignal): Promise<Track[]> {
+  // Input cap at the service boundary too (UI already caps at 120):
+  // no caller can push an unbounded query into the catalog API.
+  const query = typeof rawQuery === 'string' ? rawQuery.slice(0, 120) : ''
   const q = query.trim().toLowerCase()
   if (!q) return []
   const hit = cache.get(q)
@@ -122,6 +135,8 @@ export async function searchTracks(query: string, signal?: AbortSignal): Promise
         const data = (await fetchJSON(
           `${BASE}/api/search?q=${encodeURIComponent(query)}`,
           signal,
+          10000,
+          true,
         )) as { tracks?: RawTrack[] }
         const tracks = dedupe(normalize(data.tracks || []))
         // The catalog occasionally answers 200 with an empty list on the
@@ -207,14 +222,23 @@ export function applyQuality(url: string, kbps?: number): string {
   return url.replace(/_(\d+)(\.(?:mp4|m4a))(\?.*)?$/i, `_${kbps}$2$3`)
 }
 
-export async function getStreamUrl(id: string, force = false, kbps?: number, maxAttempts = 3, timeoutMs = 10000): Promise<string> {
-  if (!id) throw new Error('Stream unavailable for this track')
+export async function getStreamUrl(
+  id: string,
+  force = false,
+  kbps?: number,
+  // Player path passes tries=1 + a shorter timeout: loadAndPlay owns
+  // the retry loop there, so internal retries would stack 3x3 fetches
+  // and leave the UI buffering with no error for over a minute.
+  tries = 3,
+  timeoutMs = 10000,
+): Promise<string> {
+  if (!id || typeof id !== 'string' || id.length > 128 || /[\s/\\]/.test(id)) throw new Error('Stream unavailable for this track')
   if (!force) {
     const hit = streamCache.get(id)
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
   }
   let lastErr: unknown
-  for (let attempt = 0; attempt < Math.max(1, maxAttempts); attempt++) {
+  for (let attempt = 0; attempt < tries; attempt++) {
     try {
       const data = (await fetchJSON(`${BASE}/api/stream?id=${encodeURIComponent(id)}`, undefined, timeoutMs)) as {
         url?: string
@@ -228,7 +252,7 @@ export async function getStreamUrl(id: string, force = false, kbps?: number, max
       return applyQuality(data.url, kbps)
     } catch (e) {
       lastErr = e
-      if (attempt + 1 < Math.max(1, maxAttempts)) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+      if (attempt < tries - 1) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
     }
   }
   throw new Error(friendlyApiError(lastErr, 'Stream unavailable for this track'))

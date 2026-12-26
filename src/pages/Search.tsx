@@ -242,14 +242,6 @@ export default function SearchPage() {
     enabled: !!query && !searching && !error && tracks.length > 0,
   })
   const allTracks = more.tracks
-  const reveal = useInfiniteReveal({
-    total: allTracks.length,
-    pageSize: 18,
-    resetKey: searchKey,
-    canLoadMore: more.canLoadMore,
-    onLoadMore: more.loadMore,
-  })
-
   // Playlists tab: the catalog API has no playlist search, so match the
   // user's own playlists plus VIBEIFY's curated collections — real
   // results only, never invented playlist names.
@@ -280,6 +272,14 @@ export default function SearchPage() {
     else if (sort === 'longest') list = [...list].sort((a, b) => (b.duration || 0) - (a.duration || 0))
     return list
   }, [allTracks, sort, durationFilter])
+
+  const reveal = useInfiniteReveal({
+    total: filteredTracks.length,
+    pageSize: 18,
+    resetKey: `${searchKey}:${sort}:${durationFilter}`,
+    canLoadMore: more.canLoadMore,
+    onLoadMore: more.loadMore,
+  })
 
   // Live suggestions while typing (before results settle): recent
   // searches, trending searches and collection names that match.
@@ -317,7 +317,7 @@ export default function SearchPage() {
         </h1>
 
         <form
-          className="sticky top-2 z-30 mt-6 flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel/95 px-4 py-1.5 shadow-lg shadow-black/40 transition focus-within:border-cobalt-bright sm:mt-7 sm:gap-3 sm:px-5"
+          className="sticky top-2 z-30 mt-6 flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel px-4 py-1.5 shadow-lg shadow-black/40 transition focus-within:border-cobalt-bright sm:mt-7 sm:gap-3 sm:px-5"
           onSubmit={(e) => {
             e.preventDefault()
             submit(input)
@@ -529,8 +529,8 @@ export default function SearchPage() {
             {searching
               ? `Searching for “${query}”…`
               : corrected?.key === searchKey
-                ? `Few matches for “${query}” — showing results for “${corrected.used}” too (${tracks.length} songs)`
-                : `Results for “${query}” — ${allTracks.length} songs`}
+                ? `Also showing results for “${corrected.used}” (${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'})`
+                : `Results for “${query}” — ${allTracks.length} ${allTracks.length === 1 ? 'song' : 'songs'}`}
           </p>
 
           {tab === 'songs' && !searching && tracks.length > 0 && (
@@ -570,11 +570,30 @@ export default function SearchPage() {
           {/* Keep previous results visible (dimmed) while typing — no flicker. */}
           <div className={`mt-4 px-2 transition-opacity duration-300 md:px-5 ${searching && tracks.length ? 'pointer-events-none opacity-45' : ''}`}>
             {searching && !tracks.length ? (
-              <div className="space-y-2 px-3">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="skeleton h-16 rounded-xl" />
-                ))}
-              </div>
+              tab === 'songs' ? (
+                <div className="space-y-1 px-3" role="status" aria-label="Loading songs">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 sm:gap-3 sm:px-3" aria-hidden="true">
+                      <div className="skeleton h-12 w-12 flex-none rounded-lg" />
+                      <div className="min-w-0 flex-1">
+                        <div className="skeleton h-4 w-2/5 rounded" />
+                        <div className="skeleton mt-2 h-3 w-1/4 rounded" />
+                      </div>
+                      <div className="skeleton hidden h-3 w-10 flex-none rounded sm:block" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-4 px-3 sm:flex sm:flex-wrap" role="status" aria-label="Loading results">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="w-full sm:w-[160px] md:w-[190px]" aria-hidden="true">
+                      <div className={`skeleton aspect-square ${tab === 'artists' ? 'rounded-full' : 'rounded-2xl'}`} />
+                      <div className="mt-3 flex h-[24px] items-center"><div className="skeleton h-4 w-3/4 rounded" /></div>
+                      <div className="flex h-[26px] items-center"><div className="skeleton h-3 w-1/2 rounded" /></div>
+                    </div>
+                  ))}
+                </div>
+              )
             ) : error ? (
               <ErrorState message={error} onRetry={() => setNonce((n) => n + 1)} />
             ) : tab === 'playlists' ? (
@@ -681,7 +700,7 @@ export default function SearchPage() {
                   sentinelRef={reveal.sentinelRef}
                   loadingMore={more.loadingMore}
                   exhausted={reveal.exhausted}
-                  total={allTracks.length}
+                  total={filteredTracks.length}
                 />
               </>
             ) : tab === 'albums' ? (

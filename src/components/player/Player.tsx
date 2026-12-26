@@ -1,19 +1,18 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  AudioLines, ChevronDown, ChevronUp, Download, Gauge, GripVertical, Heart, ListMusic, ListPlus,
-  Check, HardDriveDownload, Loader2, Maximize2, Moon, PartyPopper, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
-  SkipForward, Trash2, Volume2, VolumeX, X,
+  ChevronDown, ChevronUp, Download, Gauge, GripVertical, Heart, ListMusic, ListPlus,
+  Check, HardDriveDownload, Loader2, Maximize2, Minimize2, Moon, PartyPopper, Pause, Play, Radio, Repeat, Repeat1, Share2, Shuffle, SkipBack,
+  Mic2, SkipForward, Sparkles, Trash2, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
-import { QUALITY_KBPS, SPEEDS, useSettings } from '../../store/settings'
+import { AUDIO_QUALITIES, SPEEDS, useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
 import { cleanTitle, creditLine, fmtTime, fmtTotal } from '../../utils/format'
 import { shareTrack } from '../../utils/share'
 import { Artwork } from '../common/Artwork'
-import { EqBars } from '../common/ui'
 import { LyricsPanel } from './LyricsPanel'
 import { useAuth } from '../../store/auth'
 import { isAdminUser } from '../../services/admin'
@@ -135,6 +134,10 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
   const playing = usePlayer((s) => s.playing)
   // Repaint once on seek-while-paused (no rAF loop runs then).
   const pausedProgress = usePlayer((s) => (s.playing ? 0 : s.progress))
+  // While buffering a new track the deck may still hold the previous
+  // song's src/clock — paint the store position (reset to the new
+  // track's start) instead of the stale deck time.
+  const bufferingProgress = usePlayer((s) => (s.buffering ? s.progress : null))
   const duration = usePlayer((s) => s.duration)
   const seek = usePlayer((s) => s.seek)
   const currentId = usePlayer((s) => s.current?.id)
@@ -154,7 +157,8 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
     const paint = () => {
       const el = inputRef.current
       if (el && dragRef.current == null) {
-        const t = engine.audio.currentTime || 0
+        const t =
+          bufferingProgress ?? (playing ? engine.audio.currentTime || 0 : pausedProgress)
         el.value = String(Math.min(t, duration || 0))
         el.style.setProperty('--fill', `${duration > 0 ? Math.min(100, (t / duration) * 100) : 0}%`)
         if (timeRef.current) timeRef.current.textContent = fmtTime(t)
@@ -168,12 +172,12 @@ function SeekBar({ compact = false }: { compact?: boolean }) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [duration, currentId, playing, pausedProgress])
+  }, [duration, currentId, playing, pausedProgress, bufferingProgress])
   const setDrag = (v: number | null) => {
     dragRef.current = v
     setDragState(v == null ? null : { id: currentId, value: v })
   }
-  const value = drag ?? engine.audio.currentTime ?? 0
+  const value = drag ?? bufferingProgress ?? (playing ? engine.audio.currentTime : pausedProgress) ?? 0
   return (
     <div className="flex w-full items-center gap-2.5">
       {!compact && <span ref={timeRef} className="w-9 flex-none text-right text-[11px] tabular-nums text-fog sm:w-10">{fmtTime(value)}</span>}
@@ -203,11 +207,16 @@ function MobileProgress() {
   const playing = usePlayer((s) => s.playing)
   const currentId = usePlayer((s) => s.current?.id)
   const progress = usePlayer((s) => (s.playing ? 0 : s.progress))
+  const bufferingProgress = usePlayer((s) => (s.buffering ? s.progress : null))
+  const storeDuration = usePlayer((s) => s.duration)
   useEffect(() => {
     let raf = 0
     const paint = () => {
-      const d = engine.audio.duration
-      const pct = Number.isFinite(d) && d > 0 ? engine.audio.currentTime / d : 0
+      // Buffering/paused: store position, not a stale deck clock.
+      const d = bufferingProgress != null || !playing ? storeDuration : engine.audio.duration
+      const t =
+        bufferingProgress ?? (playing ? engine.audio.currentTime : progress)
+      const pct = Number.isFinite(d) && d > 0 ? t / d : 0
       if (ref.current) ref.current.style.transform = `scaleX(${Math.min(1, Math.max(0, pct))})`
     }
     paint()
@@ -218,7 +227,7 @@ function MobileProgress() {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing, currentId, progress])
+  }, [playing, currentId, progress, bufferingProgress, storeDuration])
   return <div ref={ref} className="absolute left-0 top-0 h-[3px] w-full origin-left bg-cobalt-bright md:hidden" style={{ transform: 'scaleX(0)' }} />
 }
 
@@ -282,7 +291,7 @@ export function LyricsButton({ compact = false, onToggle }: { compact?: boolean;
       }}
     >
       <span className="lyrics-btn-icon">
-        <AudioLines size={compact ? 17 : 19} strokeWidth={2.3} />
+        <Mic2 size={compact ? 17 : 19} strokeWidth={2.3} />
       </span>
       Lyrics
     </button>
@@ -342,9 +351,9 @@ export function PlayerBar() {
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-50 px-2 md:bottom-0 md:px-0">
+    <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-50 px-2 md:static md:z-auto md:flex-none md:px-0">
       <div
-        className="group relative overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl shadow-black/70 transition-shadow duration-300 md:rounded-none md:border-x-0 md:border-b-0 md:hover:shadow-[0_-12px_44px_rgba(52,84,161,0.28)]"
+        className="group relative overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl shadow-black/70 transition-shadow duration-300 md:rounded-none md:border-x-0 md:border-b-0 md:hover:shadow-[0_-12px_44px_rgba(52,84,161,0.28)]"
         style={{
           transform: drag.x || drag.y ? `translate(${drag.x}px, ${drag.y}px)` : undefined,
           transition: drag.x || drag.y ? 'none' : 'transform 0.28s cubic-bezier(0.22,1,0.36,1)',
@@ -393,7 +402,7 @@ export function PlayerBar() {
               </span>
               <span className="block truncate text-[12px] text-fog">{creditLine(current)}</span>
             </span>
-            {playing && <span className="hidden sm:block"><EqBars /></span>}
+            {playing && <span className="hidden sm:block"><span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-cobalt-bright" /></span>}
           </button>
 
           <div className="flex flex-none items-center gap-1 md:flex-1 md:flex-col md:gap-1.5">
@@ -455,10 +464,14 @@ export function FullPlayer() {
   const sessionLabel = usePlayer((s) => s.sessionLabel)
   const [sleepNow, setSleepNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!sleepEndsAt) return
-    const t = setInterval(() => setSleepNow(Date.now()), 250)
-    return () => clearInterval(t)
-  }, [sleepEndsAt])
+    // FullPlayer stays mounted while collapsed: only tick (1s, the
+    // label's precision) while it is actually on screen. The 0ms
+    // refresh makes the label exact on reopen, not up to 1s stale.
+    if (!sleepEndsAt || !expanded) return
+    const first = setTimeout(() => setSleepNow(Date.now()), 0)
+    const t = setInterval(() => setSleepNow(Date.now()), 1000)
+    return () => { clearTimeout(first); clearInterval(t) }
+  }, [sleepEndsAt, expanded])
   // Cap at the set duration: a stale mount-time clock made a fresh
   // 15 min timer read 15:20 until the first tick.
   const sleepLeftSec = sleepEndsAt
@@ -486,6 +499,26 @@ export function FullPlayer() {
   const [speedOpen, setSpeedOpen] = useState(false)
   const sleepRef = usePopoverDismiss(sleepOpen, () => setSleepOpen(false))
   const speedRef = usePopoverDismiss(speedOpen, () => setSpeedOpen(false))
+  // True fullscreen (Fullscreen API) on top of the expanded player.
+  // Hidden where unsupported (iPhone Safari has no element fullscreen).
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const fullscreenSupported =
+    typeof document !== 'undefined' && !!document.documentElement.requestFullscreen
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+  // Closing the player must not leave the app stuck in fullscreen.
+  useEffect(() => {
+    if (!expanded && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {})
+    }
+  }, [expanded])
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    else void panelRef.current?.requestFullscreen().catch(() => {})
+  }
   // Never reopen the player with a stale popover still up
   // (adjust-state-during-render pattern, as in Layout).
   if (!expanded && (sleepOpen || speedOpen)) {
@@ -516,7 +549,7 @@ export function FullPlayer() {
           animate={{ y: 0 }}
           exit={{ y: '100%' }}
           transition={{ type: 'spring', damping: 32, stiffness: 260 }}
-          className={`fixed inset-0 z-[80] bg-ink outline-none ${lyricsOpen ? 'overflow-hidden' : 'overflow-y-auto'}`}
+          className={`player-dark fixed inset-0 z-[80] bg-ink outline-none ${lyricsOpen ? 'overflow-hidden' : 'overflow-y-auto'}`}
           role="dialog"
           aria-modal="true"
           aria-label="Now playing"
@@ -542,6 +575,18 @@ export function FullPlayer() {
                 <ChevronDown size={24} />
               </button>
               <p className="eyebrow max-w-[55vw] truncate">{lyricsOpen ? 'Lyrics' : sessionLabel || 'Now Playing'}</p>
+              <div className="flex items-center gap-1">
+              {fullscreenSupported && (
+                <button
+                  className="icon-btn h-11 w-11"
+                  onClick={toggleFullscreen}
+                  aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+                  aria-pressed={isFullscreen}
+                  title={isFullscreen ? 'Exit full screen' : 'Full screen'}
+                >
+                  {isFullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+                </button>
+              )}
               <div className="relative" ref={sleepRef}>
                 <button
                   className={`icon-btn h-11 w-11 ${sleepEndsAt || sleepAtTrackEnd ? 'text-cobalt-bright' : ''}`}
@@ -587,6 +632,7 @@ export function FullPlayer() {
                     <p className="px-2 pb-1 pt-1.5 text-[11px] leading-relaxed text-fog">Music fades out gently at the end.</p>
                   </div>
                 )}
+              </div>
               </div>
             </div>
 
@@ -769,7 +815,7 @@ export function FullPlayer() {
             </div>
             </div>
             <p className="mt-4 hidden text-center text-[11px] tracking-[0.3em] text-fog [@media(min-height:681px)]:block">
-              VIBEIFY · {audioQuality === 'high' ? 'HD' : `${QUALITY_KBPS[audioQuality]} KBPS`}{offlineSaved ? ' · OFFLINE' : ''}
+              VIBEIFY · {audioQuality === 'high' ? 'HD' : AUDIO_QUALITIES.find((q) => q.id === audioQuality)?.label}{offlineSaved ? ' · OFFLINE' : ''}
             </p>
             {!lyricsOpen && <AdSlot placement="player" className="mt-5 text-left" />}
           </div>
@@ -790,6 +836,8 @@ export function QueueDrawer() {
   const removeFromQueue = usePlayer((s) => s.removeFromQueue)
   const reorderQueue = usePlayer((s) => s.reorderQueue)
   const clearQueue = usePlayer((s) => s.clearQueue)
+  const smartQueue = useSettings((s) => s.autoplaySimilar)
+  const setSmartQueue = useSettings((s) => s.setAutoplaySimilar)
   const saveQueueAsPlaylist = usePlayer((s) => s.saveQueueAsPlaylist)
   const dragFrom = useRef<number | null>(null)
   const [dragOver, setDragOver] = useState<number | null>(null)
@@ -896,7 +944,7 @@ export function QueueDrawer() {
           </span>
           <span className="block truncate text-[12px] text-fog">{creditLine(t)}</span>
         </span>
-        {isCurrent && <EqBars />}
+        {isCurrent && <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-cobalt-bright" />}
       </button>
       <span className="hidden text-[12px] tabular-nums text-fog sm:block">{fmtTime(t.duration)}</span>
       {!isCurrent && (
@@ -971,6 +1019,13 @@ export function QueueDrawer() {
                   })()}
                 </p>
                 <p className="mt-1 text-[11px] text-fog/80">Drag or use arrows to reorder · swipe left to remove</p>
+                <button
+                  onClick={() => { setSmartQueue(!smartQueue); toast(!smartQueue ? 'Smart Queue on — similar songs will be added' : 'Smart Queue off') }}
+                  aria-pressed={smartQueue}
+                  className={`mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition active:scale-[0.97] ${smartQueue ? 'bg-cobalt text-cream' : 'border border-line bg-ink text-fog hover:text-cream'}`}
+                >
+                  <Sparkles size={13} /> Smart Queue {smartQueue ? 'On' : 'Off'}
+                </button>
               </div>
               <button className="icon-btn h-11 w-11" onClick={() => setOpen(false)} aria-label="Close queue">
                 <X size={20} />
@@ -988,7 +1043,7 @@ export function QueueDrawer() {
                   onClick={() => { setOpen(false); navigate('/party') }}
                   className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/10 px-2 text-[12px] font-bold text-amber-200 transition active:scale-[0.97] sm:px-4 sm:text-[13px]"
                 >
-                  <PartyPopper size={16} /> Party
+                  <PartyPopper size={16} /> Listen Together
                 </button>
                 <button
                   onClick={clearQueue}

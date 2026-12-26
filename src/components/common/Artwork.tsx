@@ -1,5 +1,6 @@
 import { Music2 } from 'lucide-react'
 import { useState } from 'react'
+import { useSettings } from '../../store/settings'
 import { hiResArtwork } from '../../utils/format'
 
 /**
@@ -32,8 +33,17 @@ export function Artwork({
     )
   const setFailed = (fn: (f: number) => number) =>
     setState({ src, loaded: false, failed: fn(failed) })
-  const hiRes = src ? hiResArtwork(src, eager ? 500 : 250) : ''
+  const dataSaver = useSettings((s) => s.dataSaver)
+  const hiRes = src ? hiResArtwork(src, eager && !dataSaver ? 500 : dataSaver ? 150 : 250) : ''
   const current = failed === 0 ? hiRes : src
+  // Responsive variants: phones on 1x displays download the 250px CDN
+  // file, retina/large tiles get 500px — same artwork, less data.
+  const srcSet =
+    failed === 0 && src && hiResArtwork(src, 250) !== src
+      ? dataSaver
+        ? `${hiResArtwork(src, 150)} 150w, ${hiResArtwork(src, 250)} 250w`
+        : `${hiResArtwork(src, 250)} 250w, ${hiResArtwork(src, 500)} 500w`
+      : undefined
   return (
     <span className={`artwork-wrap ${className}`} aria-hidden={alt ? undefined : true}>
       <span className="artwork-placeholder" aria-hidden="true">
@@ -42,6 +52,8 @@ export function Artwork({
       {src && failed < 2 && (
         <img
           src={current}
+          srcSet={srcSet}
+          sizes={srcSet ? (eager ? '(max-width: 640px) 80vw, 400px' : '(max-width: 640px) 45vw, 200px') : undefined}
           alt={alt}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"

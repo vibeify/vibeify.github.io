@@ -13,16 +13,16 @@ export function TrackShareRow({ track }: { track: Track }) {
   return (
     <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5" aria-label="Share this song">
       <button className={chip} onClick={() => shareTrackToChannel(track, 'whatsapp')}>
-        <MessageCircle size={16} className="text-[#25d366]" /> WhatsApp
+        <MessageCircle size={16} /> WhatsApp
       </button>
       <button className={chip} onClick={() => shareTrackToChannel(track, 'telegram')}>
-        <Send size={16} className="text-[#37aee2]" /> Telegram
+        <Send size={16} /> Telegram
       </button>
       <button className={chip} onClick={() => shareTrackToChannel(track, 'x')}>
         <Share2 size={16} /> Post
       </button>
       <button className={chip} onClick={() => void shareTrackCard(track, toast)}>
-        <ImageDown size={16} className="text-cobalt-bright" /> Share card
+        <ImageDown size={16} /> Share card
       </button>
     </div>
   )
@@ -48,24 +48,26 @@ export function InviteCard() {
             Good music is better with friends
           </h2>
           <p className="mx-auto mt-2 max-w-md text-[13.5px] leading-relaxed text-fog">
-            Invite your friends to VIBEIFY — free streaming in up to 320 kbps, synced lyrics and smart mixes. No sign-up needed to listen.
+            Invite your friends to VIBEIFY — free streaming in HD, synced lyrics and smart mixes. No sign-up needed to listen.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
             <button className={chip} onClick={() => shareAppToChannel('whatsapp')}>
-              <MessageCircle size={16} className="text-[#25d366]" /> WhatsApp
+              <MessageCircle size={16} /> WhatsApp
             </button>
             <button className={chip} onClick={() => shareAppToChannel('telegram')}>
-              <Send size={16} className="text-[#37aee2]" /> Telegram
+              <Send size={16} /> Telegram
             </button>
             <button className={chip} onClick={() => shareAppToChannel('x')}>
               <Share2 size={16} /> Post
             </button>
+            {/* All share actions share one pill treatment: identical
+                border, padding and icon size, no mixed fills. */}
             <button className={chip} onClick={() => void shareApp(toast)}>
-              <Link2 size={16} className="text-cobalt-bright" /> Copy invite link
+              <Link2 size={16} /> Copy invite link
             </button>
             {!installed && installEvent && (
               <button
-                className="btn-primary flex min-h-[44px] items-center gap-2 rounded-full px-5 text-[13px] font-bold"
+                className={chip}
                 onClick={() => void promptInstall()}
               >
                 <Download size={16} /> Install app

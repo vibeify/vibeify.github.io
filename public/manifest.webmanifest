@@ -4,7 +4,7 @@
     "music",
     "entertainment"
   ],
-  "description": "VIBEIFY \u2014 Feel the Music. Free music streaming: Bollywood, Punjabi and English songs in up to 320 kbps with synced lyrics, smart recommendations and playlists.",
+  "description": "VIBEIFY \u2014 Feel the Music. Free music streaming: Bollywood, Punjabi and English songs in HD with synced lyrics, smart recommendations and playlists.",
   "dir": "ltr",
   "display": "standalone",
   "display_override": [
@@ -98,5 +98,14 @@
     }
   ],
   "start_url": "/",
-  "theme_color": "#171817"
+  "theme_color": "#171817",
+  "screenshots": [
+    {
+      "src": "og-cover.png",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "VIBEIFY \u2014 Feel the Music. Free music streaming."
+    }
+  ]
 }

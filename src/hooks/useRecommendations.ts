@@ -6,6 +6,7 @@ import {
   type RecoBundle,
 } from '../services/recommend'
 import { useLibrary } from '../store/library'
+import { useRecommendation } from '../store/recommendation'
 import { useStats } from '../store/stats'
 
 /**
@@ -22,22 +23,41 @@ export function useRecommendations() {
   const searchHistory = useLibrary((s) => s.searchHistory)
   const byArtist = useStats((s) => s.byArtist)
   const byTrack = useStats((s) => s.byTrack)
+  const personalized = useRecommendation((s) => s.personalized)
+  const notInterested = useRecommendation((s) => s.notInterested)
+  const tasteArtists = useRecommendation((s) => s.tasteArtists)
 
   const profile = useMemo(
     () =>
-      buildTasteProfile({
-        liked,
-        recent,
-        followedArtists,
-        playlists,
-        savedAlbums,
-        searchHistory,
-        artistStats: Object.values(byArtist),
-        trackPlays: Object.fromEntries(
-          Object.values(byTrack).map((t) => [t.id, t.plays]),
-        ),
-      }),
-    [liked, recent, followedArtists, playlists, savedAlbums, searchHistory, byArtist, byTrack],
+      // Personalization off (Settings): history is not used at all —
+      // trending-only guest profile. Explicit "Not interested" hides
+      // still apply, because that is a direct instruction, not tracking.
+      buildTasteProfile(
+        personalized
+          ? {
+              liked,
+              recent,
+              followedArtists,
+              playlists,
+              savedAlbums,
+              searchHistory,
+              notInterested,
+              tasteArtists,
+              artistStats: Object.values(byArtist),
+              trackPlays: Object.fromEntries(
+                Object.values(byTrack).map((t) => [t.id, t.plays]),
+              ),
+              trackStats: Object.fromEntries(
+                Object.values(byTrack).map((t) => [t.id, { plays: t.plays, seconds: t.seconds }]),
+              ),
+            }
+          : {
+              liked: [], recent: [], followedArtists: [], playlists: [],
+              savedAlbums: [], searchHistory: [], notInterested,
+              artistStats: [], trackPlays: {}, trackStats: {},
+            },
+      ),
+    [liked, recent, followedArtists, playlists, savedAlbums, searchHistory, byArtist, byTrack, personalized, notInterested, tasteArtists],
   )
 
   const fingerprint = profile.fingerprint

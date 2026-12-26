@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex" />
+    <title>VIBEIFY — Feel the Music</title>
+    <script>
+      // Broken-link handling: VIBEIFY is a hash-routed app on GitHub
+      // Pages, so a shared link without the hash (vibeify.github.io/search,
+      // /track/<id>, /party/<code>) lands here instead of the app.
+      // Rewrite it to the equivalent hash route, keeping query + hash.
+      // Known static pages (privacy/, terms/, landing pages) are real
+      // files and never reach this page. Anything else unknown still
+      // goes to the app, whose own 404 page handles it gracefully.
+      (function () {
+        var path = window.location.pathname.replace(/^\/+/, '').replace(/\/+$/, '');
+        var target = path
+          ? '/#/' + path + window.location.search + window.location.hash
+          : '/';
+        window.location.replace(target);
+      })();
+    </script>
+  </head>
+  <body style="background:#171817;color:#f4f3ee;font-family:system-ui,sans-serif">
+    <p style="padding:2rem">Opening VIBEIFY… <a href="/" style="color:#8fb0e8">Tap here if nothing happens</a>.</p>
+  </body>
+</html>

@@ -26,9 +26,13 @@ function Loading() {
       <span className="sr-only">Loading…</span>
       <div className="skeleton h-56 rounded-[28px]" />
       <div className="skeleton h-8 w-64 rounded" />
-      <div className="flex gap-4">
+      <div className="flex gap-3.5 overflow-hidden md:gap-4">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="skeleton aspect-square w-44 flex-none rounded-2xl" />
+          <div key={i} className="w-[148px] flex-none sm:w-[160px] md:w-[190px]">
+            <div className="skeleton aspect-square rounded-2xl" />
+            <div className="mt-3 flex h-[24px] items-center"><div className="skeleton h-4 w-3/4 rounded" /></div>
+            <div className="flex h-[26px] items-center"><div className="skeleton h-3 w-1/2 rounded" /></div>
+          </div>
         ))}
       </div>
     </div>

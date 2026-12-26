@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { AlertCircle, ChevronRight, Music2, RotateCcw } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useRef } from 'react'; import type { ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 export function Section({
@@ -53,8 +53,10 @@ export function CardSkeletons({ count = 6 }: { count?: number }) {
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="w-[148px] flex-none sm:w-[160px] md:w-[190px]">
           <div className="skeleton aspect-square rounded-2xl" />
-          <div className="skeleton mt-3 h-4 w-3/4 rounded" />
-          <div className="skeleton mt-2 h-3 w-1/2 rounded" />
+          {/* Match TrackCard title (24px) + artist (26px) so rows do
+              not jump when real cards replace the skeletons. */}
+          <div className="mt-3 flex h-[24px] items-center"><div className="skeleton h-4 w-3/4 rounded" /></div>
+          <div className="flex h-[26px] items-center"><div className="skeleton h-3 w-1/2 rounded" /></div>
         </div>
       ))}
     </RowScroller>
@@ -128,15 +130,47 @@ export function TrackRowSkeletons({ count = 6 }: { count?: number }) {
   return (
     <div className="space-y-1 px-5 md:px-8" aria-label="Loading songs" role="status">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="flex items-center gap-3.5 rounded-xl px-3 py-2.5">
+        <div key={i} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 sm:gap-3 sm:px-3">
           <div className="skeleton h-12 w-12 flex-none rounded-lg" />
           <div className="min-w-0 flex-1">
             <div className="skeleton h-4 w-2/5 rounded" />
             <div className="skeleton mt-2 h-3 w-1/4 rounded" />
           </div>
-          <div className="skeleton h-3 w-10 flex-none rounded" />
+          <div className="skeleton hidden h-3 w-10 flex-none rounded sm:block" />
         </div>
       ))}
+    </div>
+  )
+}
+
+/**
+ * Infinite-scroll sentinel + status. The sentinel div is observed by
+ * useInfiniteReveal; the visible line is a quiet loading/end state
+ * (also announced politely to screen readers).
+ */
+export function InfiniteSentinel({
+  sentinelRef, loadingMore, exhausted, total,
+}: {
+  sentinelRef: React.RefObject<HTMLDivElement | null>
+  loadingMore?: boolean
+  exhausted?: boolean
+  total?: number
+}) {
+  return (
+    <div ref={sentinelRef} className="px-5 pb-2 pt-4 md:px-8" aria-live="polite">
+      {loadingMore ? (
+        <div className="space-y-2" role="status" aria-label="Loading more songs">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="skeleton h-[68px] rounded-xl" aria-hidden="true" />
+          ))}
+        </div>
+      ) : exhausted && total ? (
+        <p className="py-3 text-center text-[13px] text-fog">
+          That is everything — {total} songs.
+        </p>
+      ) : (
+        <span className="sr-only">Scroll for more songs</span>
+      )}
     </div>
   )
 }
@@ -154,25 +188,3 @@ export function PageShell({ children }: { children: ReactNode }) {
   )
 }
 
-export function EqBars() {
-  return (
-    <span className="eq" aria-hidden="true">
-      <span /><span /><span />
-    </span>
-  )
-}
-
-export function InfiniteSentinel({ sentinelRef, hasMore, onVisible, active = true, loading = false, loadingMore = false, exhausted = false, total, visibleCount, label = 'Loading more…' }: { sentinelRef?: React.RefObject<HTMLDivElement | null>; hasMore?: boolean; onVisible?: () => void; active?: boolean; loading?: boolean; loadingMore?: boolean; exhausted?: boolean; total?: number; visibleCount?: number; label?: string }) {
-  const innerRef = useRef<HTMLDivElement | null>(null)
-  const ref = sentinelRef ?? innerRef
-  useEffect(() => {
-    if (!active || !onVisible || !ref.current || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) onVisible() }, { rootMargin: '600px' })
-    observer.observe(ref.current)
-    return () => observer.disconnect()
-  }, [active, onVisible, ref])
-  const show = active && !exhausted && (hasMore ?? true)
-  if (!show) return null
-  const countLabel = typeof total === 'number' && typeof visibleCount === 'number' ? ` (${visibleCount}/${total})` : ''
-  return <div ref={ref} className="flex justify-center py-8 text-[13px] text-fog" aria-live="polite">{loading || loadingMore ? label : `Scroll for more${countLabel}`}</div>
-}

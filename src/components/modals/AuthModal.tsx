@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { BadgeCheck, Cloud, Download, Loader2, LogOut, MailWarning, Pencil, Trash2, X } from 'lucide-react'
+import { BadgeCheck, Cloud, Download, Eye, EyeOff, Loader2, LogOut, MailWarning, Pencil, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { friendlyAuthError, useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
@@ -45,12 +45,16 @@ export function AuthModal() {
   const [newName, setNewName] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deletePassword, setDeletePassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showDeletePassword, setShowDeletePassword] = useState(false)
 
   const close = () => {
     setError('')
     setNotice('')
     setPassword('')
     setDeletePassword('')
+    setShowPassword(false)
+    setShowDeletePassword(false)
     setEditingName(false)
     setOpen(false)
   }
@@ -78,7 +82,7 @@ export function AuthModal() {
       },
       stats: { totalPlays: stats.totalPlays, totalSeconds: stats.totalSeconds, byTrack: stats.byTrack, byArtist: stats.byArtist, byDay: stats.byDay },
       settings: {
-        autoplaySimilar: settings.autoplaySimilar, crossfadeSec: settings.crossfadeSec,
+        autoplaySimilar: settings.autoplaySimilar, crossfadeSec: settings.crossfadeSec, gapless: settings.gapless,
         speed: settings.speed, audioQuality: settings.audioQuality,
         accentTheme: settings.accentTheme, lyricsFlashStyle: settings.lyricsFlashStyle,
       },
@@ -303,15 +307,20 @@ export function AuthModal() {
                   }}
                 >
                   {user.provider === 'email' && (
-                    <input
-                      type="password"
-                      value={deletePassword}
-                      onChange={(e) => setDeletePassword(e.target.value)}
-                      placeholder="Current password"
-                      autoComplete="current-password"
-                      aria-label="Current password"
-                      className={`${inputCls} mt-4`}
-                    />
+                    <div className="relative mt-4">
+                      <input
+                        type={showDeletePassword ? 'text' : 'password'}
+                        value={deletePassword}
+                        onChange={(e) => setDeletePassword(e.target.value)}
+                        placeholder="Current password"
+                        autoComplete="current-password"
+                        aria-label="Current password"
+                        className={`${inputCls} pr-14`}
+                      />
+                      <button type="button" onClick={() => setShowDeletePassword((v) => !v)} aria-label={showDeletePassword ? 'Hide password' : 'Show password'} aria-pressed={showDeletePassword} title={showDeletePassword ? 'Hide password' : 'Show password'} className="icon-btn absolute right-1.5 top-1/2 h-11 w-11 -translate-y-1/2">
+                        {showDeletePassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
                   )}
                 </ConfirmModal>
               </div>
@@ -360,6 +369,7 @@ export function AuthModal() {
                       onClick={() => {
                         setMode(m)
                         setError('')
+                        setShowPassword(false)
                       }}
                       className={`min-h-[44px] rounded-full text-sm font-bold transition ${
                         mode === m ? 'bg-cobalt text-cream' : 'text-fog hover:text-cream'
@@ -392,18 +402,23 @@ export function AuthModal() {
                     className={inputCls}
                     aria-label="Email"
                   />
-                  <input
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password"
-                    type="password"
-                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                    required
-                    minLength={6}
-                    maxLength={128}
-                    className={inputCls}
-                    aria-label="Password"
-                  />
+                  <div className="relative">
+                    <input
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      required
+                      minLength={6}
+                      maxLength={128}
+                      className={`${inputCls} pr-14`}
+                      aria-label="Password"
+                    />
+                    <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} title={showPassword ? 'Hide password' : 'Show password'} className="icon-btn absolute right-1.5 top-1/2 h-11 w-11 -translate-y-1/2">
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                   {mode === 'login' && (
                     <div className="flex justify-end">
                       <button
@@ -429,6 +444,12 @@ export function AuthModal() {
                   <p className="pt-1 text-center text-[12px] leading-relaxed text-fog">
                     No account? VIBEIFY works fully without one — your library
                     stays on this device.
+                  </p>
+                  <p className="text-center text-[12px] leading-relaxed text-fog">
+                    By continuing, you agree to our{' '}
+                    <a className="font-semibold text-cobalt-bright underline-offset-4 hover:underline" href="/terms/" target="_blank" rel="noopener noreferrer">Terms</a>
+                    {' '}and{' '}
+                    <a className="font-semibold text-cobalt-bright underline-offset-4 hover:underline" href="/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
                   </p>
                 </form>
               </>

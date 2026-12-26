@@ -1,11 +1,17 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { AudioLines, Check, Download, Gauge, History, Mic2, Palette, Radio, RefreshCw, RotateCcw, Timer, Trash2, UserRound, X, Zap } from 'lucide-react'
-import { useState } from 'react'
+import { Ban, Check, Download, Gauge, History, Mic2, MonitorSmartphone, Moon, Palette, Sparkles, Sun, Radio, RefreshCw, RotateCcw, Timer, Trash2, UserRound, Waves, X, Zap } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { clearHttpCache } from '../../services/api/http'
+import { clearCatalogCache } from '../../services/api/saavn'
+import { clearLyricsCache } from '../../services/lyrics'
+import { clearArtistImageCache } from '../../services/artistImage'
+import { fmtMB } from '../../services/offline'
 import { usePwa } from '../../services/pwa'
-import { ACCENT_THEMES, AUDIO_QUALITIES, LYRICS_FLASH_STYLES, SPEEDS, useSettings } from '../../store/settings'
+import { ACCENT_THEMES, AUDIO_QUALITIES, LYRICS_FLASH_STYLES, SPEEDS, THEME_MODES, useSettings } from '../../store/settings'
 import { FlashPreview } from '../player/lyricsFlash'
 import { useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
+import { useRecommendation } from '../../store/recommendation'
 import { useStats } from '../../store/stats'
 import { useUi } from '../../store/ui'
 import { exportUserData } from '../../services/playlistIO'
@@ -75,11 +81,58 @@ export function SettingsModal() {
   const promptInstall = usePwa((s) => s.promptInstall)
   const updateAvailable = usePwa((s) => s.updateAvailable)
   const applyUpdate = usePwa((s) => s.applyUpdate)
-  const authUser = useAuth((s) => s.user)
+  const verifiedUser = useAuth((s) => s.user)
+  const cachedUser = useAuth((s) => s.cachedUser)
+  const authLoading = useAuth((s) => s.loading)
+  const authUser = verifiedUser ?? (authLoading ? cachedUser : null)
   const setAuthOpen = useUi((s) => s.setAuthOpen)
+  const recoPersonalized = useRecommendation((s) => s.personalized)
+  const notInterestedCount = useRecommendation((s) => s.notInterested.length)
+  const tasteCount = useRecommendation((s) => s.tasteArtists.length)
   const searchHistoryCount = useLibrary((s) => s.searchHistory.length)
   const recentCount = useLibrary((s) => s.recent.length)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [storageUsage, setStorageUsage] = useState<number | null>(null)
+  const [clearingCache, setClearingCache] = useState(false)
+
+  // Real on-device usage (library + caches + offline downloads) so the
+  // cache row shows a number, not a guess. Refreshes when Settings opens.
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    navigator.storage?.estimate?.()
+      .then((est) => { if (live && Number.isFinite(est.usage)) setStorageUsage(est.usage ?? null) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [open])
+
+  /** Cache-only cleanup: API/lyrics/artist-photo caches go; library,
+   *  playlists, settings, account and offline downloads stay. */
+  const clearCacheOnly = async () => {
+    if (clearingCache) return
+    setClearingCache(true)
+    try {
+      clearCatalogCache()
+      clearLyricsCache()
+      clearArtistImageCache()
+      await clearHttpCache()
+      if ('caches' in window) {
+        // Preserve offline downloads (vibeify-offline-*) — those are
+        // songs the listener saved on purpose, not disposable cache.
+        const names = (await caches.keys()).filter(
+          (n) => /vibeify/i.test(n) && !n.startsWith('vibeify-offline'),
+        )
+        await Promise.all(names.map((n) => caches.delete(n)))
+      }
+      const est = await navigator.storage?.estimate?.().catch(() => null)
+      if (est && Number.isFinite(est.usage)) setStorageUsage(est.usage ?? null)
+      toast('Cache cleared — library and downloads kept')
+    } catch {
+      toast('Could not clear cache on this device')
+    } finally {
+      setClearingCache(false)
+    }
+  }
   const panelRef = useModalFocus<HTMLDivElement>(open, () => setOpen(false))
 
   const clearData = async () => {
@@ -99,6 +152,7 @@ export function SettingsModal() {
       )
       keys.forEach((k) => localStorage.removeItem(k))
       sessionStorage.removeItem('vibeify-session-id')
+      await clearHttpCache() // IndexedDB API/lyrics TTL cache
       if ('caches' in window) {
         // Only our caches — the origin is shared with other sites.
         const names = (await caches.keys()).filter((n) => /vibeify/i.test(n))
@@ -115,14 +169,19 @@ export function SettingsModal() {
     const lib = useLibrary.getState()
     const stats = useStats.getState()
     exportUserData({
-      account: authUser ? { email: authUser.email, displayName: authUser.displayName, provider: authUser.provider } : null,
+      account: verifiedUser ? { email: verifiedUser.email, displayName: verifiedUser.displayName, provider: verifiedUser.provider } : null,
       library: {
         liked: lib.liked, playlists: lib.playlists, followedArtists: lib.followedArtists,
         savedAlbums: lib.savedAlbums, recent: lib.recent, searchHistory: lib.searchHistory,
       },
       stats: { totalPlays: stats.totalPlays, totalSeconds: stats.totalSeconds, byTrack: stats.byTrack, byArtist: stats.byArtist, byDay: stats.byDay },
+      recommendation: {
+        personalized: recoPersonalized,
+        notInterested: useRecommendation.getState().notInterested,
+        tasteArtists: useRecommendation.getState().tasteArtists,
+      },
       settings: {
-        autoplaySimilar: settings.autoplaySimilar, crossfadeSec: settings.crossfadeSec,
+        autoplaySimilar: settings.autoplaySimilar, dataSaver: settings.dataSaver, crossfadeSec: settings.crossfadeSec, gapless: settings.gapless,
         speed: settings.speed, audioQuality: settings.audioQuality,
         accentTheme: settings.accentTheme, lyricsFlashStyle: settings.lyricsFlashStyle,
         reduceMotion: settings.reduceMotion,
@@ -167,6 +226,31 @@ export function SettingsModal() {
               </div>
 
               <div className="mt-5 space-y-3">
+                <div className="rounded-2xl border border-line bg-ink/60 px-4 py-4">
+                  <div className="flex items-center gap-4">
+                    <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt/[0.18] text-cobalt-bright">
+                      {settings.theme === 'light' ? <Sun size={19} /> : settings.theme === 'system' ? <MonitorSmartphone size={19} /> : <Moon size={19} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold text-cream">Appearance</span>
+                      <span className="block text-[12px] leading-relaxed text-fog">Dark, light, or follow your device. The player stays dark.</span>
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Appearance">
+                    {THEME_MODES.map((t) => {
+                      const active = settings.theme === t.id
+                      const Icon = t.id === 'light' ? Sun : t.id === 'system' ? MonitorSmartphone : Moon
+                      return (
+                        <button key={t.id} role="radio" aria-checked={active}
+                          onClick={() => { settings.setTheme(t.id); toast(`Appearance: ${t.label}`) }}
+                          className={`flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2 transition active:scale-95 ${active ? 'border-cobalt-bright bg-cobalt/[0.14] text-cream' : 'border-line text-fog hover:border-fog/50'}`}>
+                          <Icon size={17} />
+                          <span className="text-[12px] font-semibold">{t.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
                                 <div className="rounded-2xl border border-line bg-ink/60 px-4 py-4">
                   <div className="flex items-center gap-4">
                     <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt/[0.18] text-cobalt-bright">
@@ -195,15 +279,62 @@ export function SettingsModal() {
                 </div>
 <Row
                   icon={Radio}
-                  title="Autoplay similar"
-                  hint="When your queue ends, keep playing songs like the last one."
+                  title="Smart Queue"
+                  hint="Near the end of your queue, VIBEIFY adds similar songs so the music never stops."
                 >
                   <Toggle
-                    label="Autoplay similar"
+                    label="Smart Queue"
                     checked={settings.autoplaySimilar}
                     onChange={(v) => {
                       settings.setAutoplaySimilar(v)
-                      toast(v ? 'Autoplay similar on' : 'Autoplay similar off')
+                      toast(v ? 'Smart Queue on' : 'Smart Queue off')
+                    }}
+                  />
+                </Row>
+                <Row
+                  icon={Sparkles}
+                  title="Personalized recommendations"
+                  hint="On this device only: likes, plays, skips, searches and taste picks shape your mixes. Turn off and recommendations use trending songs instead — your history is not used."
+                >
+                  <Toggle
+                    label="Personalized recommendations"
+                    checked={recoPersonalized}
+                    onChange={(v) => {
+                      useRecommendation.getState().setPersonalized(v)
+                      toast(v ? 'Personalized recommendations on' : 'Personalized recommendations off — trending only')
+                    }}
+                  />
+                </Row>
+                {(notInterestedCount > 0 || tasteCount > 0) && (
+                  <Row
+                    icon={Ban}
+                    title="Recommendation data"
+                    hint={`${notInterestedCount} hidden ${notInterestedCount === 1 ? 'song' : 'songs'} · ${tasteCount} taste ${tasteCount === 1 ? 'pick' : 'picks'} on this device. Clearing also clears search history; liked songs and playlists stay.`}
+                  >
+                    <button
+                      className="flex min-h-[44px] flex-none items-center rounded-full border border-line px-5 text-sm font-bold text-cream transition hover:border-cobalt-bright"
+                      onClick={() => {
+                        useRecommendation.getState().clearRecommendationData()
+                        useLibrary.getState().clearSearchHistory()
+                        try { localStorage.removeItem('vibeify-reco-cache-v1') } catch { /* ignore */ }
+                        toast('Recommendation data cleared')
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </Row>
+                )}
+                <Row
+                  icon={Gauge}
+                  title="Data Saver"
+                  hint="Light stream quality, smaller artwork and no background prefetch — made for mobile data."
+                >
+                  <Toggle
+                    label="Data Saver"
+                    checked={settings.dataSaver}
+                    onChange={(v) => {
+                      settings.setDataSaver(v)
+                      toast(v ? 'Data Saver on' : 'Data Saver off · HD quality')
                     }}
                   />
                 </Row>
@@ -216,7 +347,7 @@ export function SettingsModal() {
                     <span className="min-w-0 flex-1">
                       <span className="block text-[14px] font-semibold text-cream">Crossfade</span>
                       <span className="block text-[12px] leading-relaxed text-fog">
-                        Smooth volume fade between songs.
+                        Songs blend into each other, DJ-style — no silent gap.
                       </span>
                     </span>
                     <span className="flex-none rounded-full bg-cobalt/[0.2] px-3 py-1 text-[12px] font-bold text-cream">
@@ -238,6 +369,21 @@ export function SettingsModal() {
                     <span>Off</span><span>4s</span><span>8s</span>
                   </div>
                 </div>
+
+                <Row
+                  icon={Waves}
+                  title="Gapless playback"
+                  hint="The next song is ready before this one ends — seamless, album-style."
+                >
+                  <Toggle
+                    label="Gapless playback"
+                    checked={settings.gapless}
+                    onChange={(v) => {
+                      settings.setGapless(v)
+                      toast(v ? 'Gapless playback on' : 'Gapless playback off')
+                    }}
+                  />
+                </Row>
 
                 <div className="rounded-2xl border border-line bg-ink/60 px-4 py-4">
                   <div className="flex items-center gap-4">
@@ -273,7 +419,7 @@ export function SettingsModal() {
                 <div className="rounded-2xl border border-line bg-ink/60 px-4 py-4">
                   <div className="flex items-center gap-4">
                     <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt/[0.18] text-cobalt-bright">
-                      <AudioLines size={19} />
+                      <Waves size={19} />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[14px] font-semibold text-cream">Audio quality</span>
@@ -282,7 +428,9 @@ export function SettingsModal() {
                       </span>
                     </span>
                     <span className="flex-none rounded-full bg-cobalt/[0.2] px-3 py-1 text-[12px] font-bold text-cream">
-                      {AUDIO_QUALITIES.find((q) => q.id === settings.audioQuality)?.kbps} kbps
+                      {settings.audioQuality === 'high'
+                        ? 'HD'
+                        : AUDIO_QUALITIES.find((q) => q.id === settings.audioQuality)?.label}
                     </span>
                   </div>
                   <div className="mt-4 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Audio quality">
@@ -295,7 +443,7 @@ export function SettingsModal() {
                           aria-checked={selected}
                           onClick={() => {
                             settings.setAudioQuality(q.id)
-                            toast(`Audio quality: ${q.label} · ${q.kbps} kbps`)
+                            toast(q.id === 'high' ? 'Audio quality: High · HD' : `Audio quality: ${q.label} · ${q.hint}`)
                           }}
                           className={`min-h-[64px] rounded-2xl px-2 py-2.5 text-center transition active:scale-95 ${
                             selected
@@ -443,7 +591,7 @@ export function SettingsModal() {
                   <Row
                     icon={History}
                     title="Search & listening history"
-                    hint={`${searchHistoryCount} searches · ${recentCount} recent songs on this device.`}
+                    hint={`${searchHistoryCount} ${searchHistoryCount === 1 ? 'search' : 'searches'} · ${recentCount} recent ${recentCount === 1 ? 'song' : 'songs'} on this device.`}
                   >
                     <button
                       className="flex min-h-[44px] flex-none items-center rounded-full border border-line px-5 text-sm font-bold text-cream transition hover:border-cobalt-bright"
@@ -508,6 +656,24 @@ export function SettingsModal() {
                     )}
                   </Row>
                 )}
+
+                <Row
+                  icon={Gauge}
+                  title="Storage & cache"
+                  hint={
+                    storageUsage != null
+                      ? `${fmtMB(storageUsage)} used on this device. Clearing cache keeps your library, playlists and offline downloads.`
+                      : 'Clearing cache keeps your library, playlists and offline downloads.'
+                  }
+                >
+                  <button
+                    className="flex min-h-[44px] flex-none items-center rounded-full border border-line px-5 text-sm font-bold text-cream transition hover:border-cobalt-bright disabled:opacity-50"
+                    disabled={clearingCache}
+                    onClick={() => void clearCacheOnly()}
+                  >
+                    {clearingCache ? 'Clearing…' : 'Clear cache'}
+                  </button>
+                </Row>
 
                 <button
                   onClick={() => setConfirmClear(true)}

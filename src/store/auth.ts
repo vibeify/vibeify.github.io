@@ -4,6 +4,7 @@ import { loadFirebase } from '../services/firebase'
 import { deleteCloudLibrary, pullAndMerge, setSyncErrorHandler, startSync, stopSync } from '../services/sync'
 import { recordUserProfile, setPresenceIdentity } from '../services/admin'
 import { useUi } from './ui'
+import { scheduleIdle } from '../utils/idle'
 
 export interface AuthUser {
   uid: string
@@ -16,11 +17,26 @@ export interface AuthUser {
 
 interface AuthState {
   user: AuthUser | null
+  /**
+   * Last known signed-in user from localStorage, for DISPLAY ONLY while
+   * Firebase restores the session after a refresh. Never used for admin,
+   * download or sync gates — those wait for the verified `user`.
+   * Prevents the "Log in" flash before onAuthStateChanged fires.
+   */
+  cachedUser: AuthUser | null
+  /** A stored session probably exists, so logged-out UI must wait. */
+  sessionLikely: boolean
   /** true until Firebase reports the initial auth state */
   loading: boolean
   busy: boolean
   googleBusy: boolean
+  /**
+   * Deferred init: starts immediately only when a stored session /
+   * pending redirect exists; otherwise waits for browser idle so the
+   * Firebase SDK stays off the first-load path for guests.
+   */
   init: () => void
+  /** Start auth right now (auth modal, /admin, maintenance, actions). */
   initNow: () => void
   signInWithGoogle: () => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
@@ -49,6 +65,36 @@ const toAuthUser = (u: User): AuthUser => ({
   emailVerified: u.emailVerified,
   provider: u.providerData[0]?.providerId === 'google.com' ? 'google' : 'email',
 })
+
+const CACHED_USER_KEY = 'vibeify-last-user'
+
+function readCachedUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(CACHED_USER_KEY)
+    if (!raw) return null
+    const u = JSON.parse(raw) as Partial<AuthUser>
+    if (!u.uid || !u.email || !u.displayName) return null
+    return {
+      uid: u.uid,
+      email: u.email,
+      displayName: u.displayName,
+      photoURL: u.photoURL ?? null,
+      emailVerified: u.emailVerified === true,
+      provider: u.provider === 'google' ? 'google' : 'email',
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeCachedUser(u: AuthUser | null) {
+  try {
+    if (u) localStorage.setItem(CACHED_USER_KEY, JSON.stringify(u))
+    else localStorage.removeItem(CACHED_USER_KEY)
+  } catch {
+    /* storage blocked — display cache is best-effort */
+  }
+}
 
 /** Turn Firebase auth error codes into messages a human can act on. */
 export function friendlyAuthError(err: unknown): string {
@@ -99,17 +145,89 @@ export function friendlyAuthError(err: unknown): string {
 }
 
 let initialized = false
+let initScheduled = false
+let sessionCheckPending = false
 
-export const useAuth = create<AuthState>((set) => ({
-  user: null,
-  loading: true,
-  busy: false,
-  googleBusy: false,
+/** Sync marker: Firebase web persistence / redirect keys in web storage. */
+function hasStoredSessionMarker(): boolean {
+  try {
+    for (const store of [localStorage, sessionStorage]) {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i) ?? ''
+        if (
+          key.startsWith('firebase:authUser:') ||
+          key.startsWith('firebase:redirectUser:')
+        ) {
+          return true
+        }
+      }
+    }
+  } catch {
+    /* storage blocked — fall through to the idle path */
+  }
+  return false
+}
 
-  initNow: () => useAuth.getState().init(),
-  init: () => {
+/**
+ * Default Firebase persistence is IndexedDB, so a returning signed-in
+ * listener may have no web-storage marker. Peek at the auth database
+ * (read-only, no SDK download) so their session restores immediately
+ * instead of waiting for idle. Never creates the database: only opens
+ * it when databases() says it already exists, so Firebase's own
+ * schema upgrade can never be pre-empted by an empty database.
+ */
+async function hasIndexedDbSession(): Promise<boolean> {
+  try {
+    if (!('indexedDB' in window) || !indexedDB.databases) return false
+    const dbs = await indexedDB.databases()
+    if (!dbs.some((d) => d.name === 'firebaseLocalStorageDb')) return false
+    return await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 1500)
+      const done = (v: boolean) => {
+        clearTimeout(timer)
+        resolve(v)
+      }
+      const req = indexedDB.open('firebaseLocalStorageDb')
+      req.onerror = () => done(false)
+      req.onsuccess = () => {
+        const db = req.result
+        try {
+          if (!db.objectStoreNames.contains('firebaseLocalStorage')) {
+            db.close()
+            done(false)
+            return
+          }
+          const keys = db
+            .transaction('firebaseLocalStorage', 'readonly')
+            .objectStore('firebaseLocalStorage')
+            .getAllKeys()
+          keys.onerror = () => {
+            db.close()
+            done(false)
+          }
+          keys.onsuccess = () => {
+            const found = keys.result.some(
+              (k) => typeof k === 'string' && k.startsWith('firebase:authUser:'),
+            )
+            db.close()
+            done(found)
+          }
+        } catch {
+          db.close()
+          done(false)
+        }
+      }
+    })
+  } catch {
+    return false
+  }
+}
+
+export const useAuth = create<AuthState>((set, get) => {
+  const startAuth = () => {
     if (initialized) return
     initialized = true
+    initScheduled = false
     setSyncErrorHandler((message) => useUi.getState().toast(message))
     void (async () => {
       try {
@@ -130,7 +248,8 @@ export const useAuth = create<AuthState>((set) => ({
           if (fbUser) {
             const uid = fbUser.uid
             const authUser = toAuthUser(fbUser)
-            set({ user: authUser, loading: false })
+            writeCachedUser(authUser)
+            set({ user: authUser, cachedUser: authUser, sessionLikely: true, loading: false })
             setPresenceIdentity(authUser)
             void recordUserProfile({
               ...authUser,
@@ -145,10 +264,12 @@ export const useAuth = create<AuthState>((set) => ({
           } else {
             stopSync()
             setPresenceIdentity(null)
-            set({ user: null, loading: false })
+            writeCachedUser(null)
+            set({ user: null, cachedUser: null, sessionLikely: false, loading: false })
           }
         }, () => {
           // Auth listener error: fall back to logged-out, app still works.
+          // Cache kept so the next refresh can still avoid the flash.
           set({ user: null, loading: false })
         })
       } catch {
@@ -158,7 +279,42 @@ export const useAuth = create<AuthState>((set) => ({
         set({ user: null, loading: false })
       }
     })()
+  }
+
+  return {
+  user: null,
+  cachedUser: readCachedUser(),
+  sessionLikely: readCachedUser() !== null || hasStoredSessionMarker(),
+  loading: true,
+  busy: false,
+  googleBusy: false,
+
+  init: () => {
+    if (initialized || initScheduled || sessionCheckPending) return
+    // Returning listener / redirect return: restore the session now.
+    if (hasStoredSessionMarker()) {
+      startAuth()
+      return
+    }
+    sessionCheckPending = true
+    void hasIndexedDbSession().then((hasSession) => {
+      sessionCheckPending = false
+      if (initialized || initScheduled) return
+      if (hasSession) {
+        set({ sessionLikely: true })
+        startAuth()
+        return
+      }
+      // Guest: the SDK (auth + database chunks) loads at idle instead
+      // of competing with first paint, artwork and song search. Auth
+      // state still resolves (loading -> false) once it runs, and any
+      // sign-in interaction forces initNow() first.
+      initScheduled = true
+      scheduleIdle(startAuth, { timeout: 4000, fallbackDelay: 3000 })
+    })
   },
+
+  initNow: () => startAuth(),
 
   /**
    * Google login AND sign-up in one: first time creates the account.
@@ -166,6 +322,7 @@ export const useAuth = create<AuthState>((set) => ({
    * (completed by getRedirectResult in init on return).
    */
   signInWithGoogle: async () => {
+    get().initNow()
     set({ googleBusy: true })
     try {
       const [
@@ -190,6 +347,7 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   signIn: async (email, password) => {
+    get().initNow()
     set({ busy: true })
     try {
       const [{ auth }, { signInWithEmailAndPassword }] = await Promise.all([
@@ -203,6 +361,7 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   register: async (name, email, password) => {
+    get().initNow()
     set({ busy: true })
     try {
       const [{ auth }, { createUserWithEmailAndPassword, updateProfile }] =
@@ -218,9 +377,9 @@ export const useAuth = create<AuthState>((set) => ({
         } catch {
           /* account exists; profile name is cosmetic */
         }
-        set({
-          user: { ...toAuthUser(cred.user), displayName: name.trim().slice(0, 60) },
-        })
+        const named = { ...toAuthUser(cred.user), displayName: name.trim().slice(0, 60) }
+        writeCachedUser(named)
+        set({ user: named, cachedUser: named })
       }
       // Verification email so the address can be trusted (admin gate and
       // account recovery rely on it). Failure is non-fatal: the account
@@ -237,6 +396,7 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   logout: async () => {
+    get().initNow()
     stopSync()
     try {
       const [{ auth }, { signOut }] = await Promise.all([
@@ -244,9 +404,13 @@ export const useAuth = create<AuthState>((set) => ({
         import('firebase/auth'),
       ])
       await signOut(auth)
+      writeCachedUser(null)
+      set({ user: null, cachedUser: null, loading: false })
+      setPresenceIdentity(null)
     } catch {
       // Even if Firebase is unreachable, clear local auth state.
-      set({ user: null, loading: false })
+      writeCachedUser(null)
+      set({ user: null, cachedUser: null, loading: false })
       setPresenceIdentity(null)
     }
   },
@@ -262,6 +426,7 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   resendVerification: async () => {
+    get().initNow()
     const [{ auth }, { sendEmailVerification }] = await Promise.all([
       loadFirebase(),
       import('firebase/auth'),
@@ -271,17 +436,21 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   refreshUser: async () => {
+    get().initNow()
     try {
       const [{ auth }] = await Promise.all([loadFirebase()])
       if (!auth.currentUser) return
       await auth.currentUser.reload()
-      set({ user: toAuthUser(auth.currentUser) })
+      const fresh = toAuthUser(auth.currentUser)
+      writeCachedUser(fresh)
+      set({ user: fresh, cachedUser: fresh })
     } catch {
       /* keep current state */
     }
   },
 
   updateDisplayName: async (name) => {
+    get().initNow()
     const clean = name.trim().slice(0, 60)
     if (!clean) return
     const [{ auth }, { updateProfile }] = await Promise.all([
@@ -290,10 +459,16 @@ export const useAuth = create<AuthState>((set) => ({
     ])
     if (!auth.currentUser) throw new Error('Not signed in')
     await updateProfile(auth.currentUser, { displayName: clean })
-    set((s) => (s.user ? { user: { ...s.user, displayName: clean } } : s))
+    set((s) => {
+      if (!s.user) return s
+      const renamed = { ...s.user, displayName: clean }
+      writeCachedUser(renamed)
+      return { user: renamed, cachedUser: renamed }
+    })
   },
 
   deleteAccount: async (password) => {
+    get().initNow()
     set({ busy: true })
     try {
       const [
@@ -324,10 +499,12 @@ export const useAuth = create<AuthState>((set) => ({
         /* proceed with account deletion */
       }
       await deleteUser(fbUser)
-      set({ user: null, loading: false })
+      writeCachedUser(null)
+      set({ user: null, cachedUser: null, loading: false })
       setPresenceIdentity(null)
     } finally {
       set({ busy: false })
     }
   },
-}))
+  }
+})

@@ -182,8 +182,19 @@ export function Toasts() {
   const toasts = useUi((s) => s.toasts)
   const hasPlayer = usePlayer((s) => !!s.current)
   const dismiss = useUi((s) => s.dismiss)
+  const installBannerVisible = useUi((s) => s.installBannerVisible)
+  // The install banner (Layout, z-60) lives in the same bottom zone:
+  // when it is up, toasts stack above it (banner is ~4.25rem tall)
+  // instead of covering / being covered by it.
+  const bottom = installBannerVisible
+    ? hasPlayer
+      ? 'bottom-[calc(14.5rem+env(safe-area-inset-bottom))] md:bottom-[12.75rem]'
+      : 'bottom-[calc(10rem+env(safe-area-inset-bottom))] md:bottom-28'
+    : hasPlayer
+      ? 'bottom-[calc(9.5rem+env(safe-area-inset-bottom))] md:bottom-28'
+      : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-28'
   return (
-    <div className={`pointer-events-none fixed left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 md:bottom-28 ${hasPlayer ? 'bottom-[calc(9.5rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]'}`} aria-live="polite">
+    <div className={`pointer-events-none fixed left-1/2 z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4 transition-[bottom] duration-300 ${bottom}`} aria-live="polite">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
@@ -289,7 +300,7 @@ export function AboutModal() {
       <p className="eyebrow">Feel the music</p>
       <p className="mt-3 text-[14px] leading-relaxed text-fog">
         VIBEIFY is a premium music streaming experience — smart
-        recommendations, synced lyrics, up to 320 kbps audio, playlists
+        recommendations, synced lyrics, HD audio, playlists
         and a player that stays with you across every page.
       </p>
       <div className="mt-5 space-y-2.5 rounded-2xl border border-line bg-ink/60 p-4 text-[13px]">

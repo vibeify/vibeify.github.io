@@ -4,7 +4,9 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { PageShell, Section } from '../components/common/ui'
+import { getApiHealth } from '../services/api/http'
 import { loadFirebase } from '../services/firebase'
+import { clearErrorLog, getErrorLog, getVitals } from '../services/observability'
 import {
   ADMIN_EMAIL, dayKey, isAdminEmail, isAdminUser,
   type PresenceEntry, type UserProfile,
@@ -41,7 +43,7 @@ function StatCard({
   icon: typeof Users; label: string; value: string | number; sub?: string
 }) {
   return (
-    <div className="rounded-3xl border border-line bg-[linear-gradient(150deg,#26355c,#20211f_75%)] p-4 sm:p-5">
+    <div className="rounded-3xl border player-dark border-line bg-[linear-gradient(150deg,#26355c,#20211f_75%)] p-4 sm:p-5">
       <Icon size={20} className="text-cobalt-bright" />
       <p className="mt-3 font-display text-[30px] font-semibold leading-none text-cream sm:text-[36px]">
         {value}
@@ -294,6 +296,76 @@ function SiteControls() {
         </p>
       </div>
     </div>
+  )
+}
+
+/**
+ * On-device diagnostics: API host health for this session, sanitized
+ * recent errors and coarse web vitals. Nothing here is sent anywhere —
+ * it is read from local storage on the admin's own device only.
+ */
+function Diagnostics() {
+  const [, setNonce] = useState(0)
+  const health = getApiHealth()
+  const errors = getErrorLog()
+  const vitals = getVitals()
+  return (
+    <Section eyebrow="Health" title="Diagnostics (this device)">
+      <div className="space-y-4 px-5 md:px-8">
+        <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
+          <h3 className="text-[13px] font-bold uppercase tracking-[0.16em] text-fog">API health · this session</h3>
+          {health.length === 0 ? (
+            <p className="mt-2 text-[14px] text-fog">No API calls yet this session.</p>
+          ) : (
+            <ul className="mt-3 space-y-2 text-[13px]">
+              {health.map((h) => (
+                <li key={h.host} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className={`h-2 w-2 flex-none rounded-full ${h.fail === 0 ? 'bg-emerald-400' : h.ok > 0 ? 'bg-amber-400' : 'bg-red-400'}`} aria-hidden="true" />
+                  <span className="font-semibold text-cream">{h.host}</span>
+                  <span className="text-fog">{h.ok} ok · {h.fail} failed{h.lastLatencyMs != null ? ` · last ${h.lastLatencyMs} ms` : ''}</span>
+                  {h.lastErrorAt && <span className="text-fog">· last error {ago(h.lastErrorAt)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {vitals && (
+            <p className="mt-3 text-[13px] text-fog">
+              Web vitals (last visit): LCP {vitals.lcpMs != null ? `${(vitals.lcpMs / 1000).toFixed(1)}s` : '—'}
+              {' · '}CLS {vitals.cls ?? '—'}
+              {' · '}long tasks {vitals.longTasks} ({vitals.longTaskMs} ms)
+            </p>
+          )}
+        </div>
+        <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-[13px] font-bold uppercase tracking-[0.16em] text-fog">
+              Recent errors · {errors.reduce((n, e) => n + e.count, 0)}
+            </h3>
+            {errors.length > 0 && (
+              <button
+                onClick={() => { clearErrorLog(); setNonce((n) => n + 1) }}
+                className="btn-glass flex min-h-[44px] items-center rounded-full px-4 text-[13px] font-semibold text-cream"
+              >
+                Clear log
+              </button>
+            )}
+          </div>
+          {errors.length === 0 ? (
+            <p className="mt-2 text-[14px] text-fog">No errors recorded on this device. All good.</p>
+          ) : (
+            <ul className="mt-3 space-y-2 text-[13px]">
+              {errors.slice(0, 10).map((e, i) => (
+                <li key={`${e.at}-${i}`} className="flex flex-wrap gap-x-2 text-fog">
+                  <span className="font-semibold text-cream">{e.kind}</span>
+                  <span className="min-w-0 break-words">{e.message}</span>
+                  <span>· {e.route} · {ago(e.at)}{e.count > 1 ? ` · x${e.count}` : ''}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Section>
   )
 }
 
@@ -705,6 +777,8 @@ export default function Admin() {
           )}
         </div>
       </Section>
+
+      <Diagnostics />
     </PageShell>
   )
 }

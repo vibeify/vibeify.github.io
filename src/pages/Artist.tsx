@@ -25,7 +25,8 @@ export default function ArtistPage() {
       .find((x) => x.toLowerCase() === decoded.toLowerCase())
     return credit ? { ...t, primaryArtist: credit } : t
   })
-  const player = usePlayer()
+  const playQueue = usePlayer((s) => s.playQueue)
+  const startArtistRadio = usePlayer((s) => s.startArtistRadio)
   const library = useLibrary()
   const toast = useUi((s) => s.toast)
   const following = library.followedArtists.includes(decoded)
@@ -36,13 +37,13 @@ export default function ArtistPage() {
   return (
     <PageShell>
       <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Artists', to: '/explore' }, { label: decoded }]} />
-      <div className="relative mx-5 mt-4 overflow-hidden rounded-[28px] border border-line bg-[linear-gradient(150deg,#26355c,#20211f_65%)] md:mx-8">
+      <div className="relative mx-5 mt-4 overflow-hidden rounded-[28px] border player-dark border-line bg-[linear-gradient(150deg,#26355c,#20211f_65%)] md:mx-8">
         {artistImage.status === 'ready' && (
           <img
             src={artistImage.src}
             alt=""
             aria-hidden="true"
-            className="absolute inset-0 h-full w-full scale-110 object-cover object-top opacity-35 blur-md"
+            decoding="async" fetchPriority="low" className="absolute inset-0 h-full w-full scale-110 object-cover object-top opacity-35 blur-md"
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/55 to-transparent" />
@@ -70,14 +71,14 @@ export default function ArtistPage() {
             <button
               className="btn-primary flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm disabled:opacity-50"
               disabled={!tracks.length}
-              onClick={() => void player.playQueue(tracks)}
+              onClick={() => void playQueue(tracks)}
             >
               <Play size={18} className="fill-current" /> Play popular
             </button>
             <button
               className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream transition hover:bg-ink/70 disabled:opacity-50"
               disabled={!tracks.length}
-              onClick={() => void player.playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
+              onClick={() => void playQueue(tracks, Math.floor(Math.random() * tracks.length), true)}
             >
               <Shuffle size={17} /> Shuffle
             </button>
@@ -97,7 +98,7 @@ export default function ArtistPage() {
             <button
               className="btn-glass flex min-h-[50px] items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold sm:gap-2.5 sm:px-7 sm:text-sm text-cream transition hover:bg-ink/70 disabled:opacity-50"
               disabled={!decoded}
-              onClick={() => void player.startArtistRadio(decoded)}
+              onClick={() => void startArtistRadio(decoded)}
             >
               <Radio size={17} /> Start radio
             </button>

@@ -20,7 +20,7 @@ import {
 import { useAuth } from '../store/auth'
 import { isAdminUser } from '../services/admin'
 import { useSiteConfig } from '../store/siteConfig'
-import { cleanTitle, creditLine } from '../utils/format'
+import { cleanTitle, creditLine, displayArtist } from '../utils/format'
 import type { Track } from '../types'
 
 function StatsSection() {
@@ -112,9 +112,9 @@ function StatsSection() {
                   <span className="grid h-10 w-10 flex-none place-items-center rounded-lg bg-ink font-display text-fog">V</span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-semibold text-cream">{t.title}</span>
+                  <span className="block truncate text-[13px] font-semibold text-cream">{cleanTitle(t.title)}</span>
                   <span className="block truncate text-[12px] text-fog">
-                    {t.artist} · {fmtListening(t.seconds)}
+                    {displayArtist(t.artist)} · {fmtListening(t.seconds)}
                   </span>
                   <span className="mt-1 block h-1 overflow-hidden rounded-full bg-line">
                     <span className="block h-full rounded-full bg-cobalt-bright transition-all duration-700" style={{ width: `${(t.plays / maxTrackPlays) * 100}%` }} />

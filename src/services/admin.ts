@@ -1,6 +1,7 @@
 import { loadFirebase } from './firebase'
 import type { Track } from '../types'
 import { cleanTitle, creditLine } from '../utils/format'
+import { scheduleIdle } from '../utils/idle'
 
 /**
  * Admin + presence + global stats (Firebase RTDB).
@@ -62,6 +63,14 @@ export interface UserProfile {
 
 let sessionId: string | null = null
 let heartbeat: ReturnType<typeof setInterval> | null = null
+let lastOnDisconnectAt = 0
+let pageWriteTimer: ReturnType<typeof setTimeout> | null = null
+// Presence is deferred to browser idle: the first write (which pulls
+// in the Firebase SDK) must not compete with first paint / playback.
+// Page + identity updates before then are remembered and included in
+// that first write.
+let presenceLive = false
+let presenceScheduled = false
 let currentPage = '/'
 let presenceStartedAt = Date.now()
 let identity: { name: string; guest: boolean } = {
@@ -129,7 +138,14 @@ async function writePresence(started: boolean) {
       import('firebase/database'),
     ])
     const node = ref(db, `presence/${getSessionId()}`)
-    void onDisconnect(node).remove()
+    // Re-registering onDisconnect on every heartbeat/page write is a
+    // wasted server op each time; refresh it at most every 5 min
+    // (covers a reconnect silently dropping the old registration —
+    // worst case a zombie node is filtered by lastSeen in Admin).
+    if (Date.now() - lastOnDisconnectAt > 300_000) {
+      lastOnDisconnectAt = Date.now()
+      void onDisconnect(node).remove()
+    }
     // Always write the FULL minimised shape with set(): a partial
     // update() before the first set() (auth identity can arrive before
     // Layout starts presence) created a node without startedAt, which
@@ -150,21 +166,42 @@ async function writePresence(started: boolean) {
   }
 }
 
-/** Start presence (call once from Layout). Heartbeat every 30s. */
+/** Start presence (call once from Layout). First write is deferred
+ *  to idle; heartbeat every 60s once live. */
 export function startPresence(page: string) {
   currentPage = page
-  void writePresence(true)
-  if (!heartbeat) {
-    heartbeat = setInterval(() => {
-      if (document.visibilityState === 'visible') void writePresence(false)
-    }, 30_000)
+  if (presenceLive) {
+    void writePresence(true)
+    return
   }
+  if (presenceScheduled) return
+  presenceScheduled = true
+  scheduleIdle(
+    () => {
+      presenceLive = true
+      void writePresence(true)
+      if (!heartbeat) {
+        // 60s heartbeat: Admin treats <180s as online, so this keeps
+        // a 3x margin at half the write rate.
+        heartbeat = setInterval(() => {
+          if (document.visibilityState === 'visible') void writePresence(false)
+        }, 60_000)
+      }
+    },
+    { timeout: 10_000, fallbackDelay: 6_000 },
+  )
 }
 
 export function updatePresencePage(page: string) {
   if (page === currentPage) return
   currentPage = page
-  void writePresence(false)
+  if (!presenceLive) return
+  // Coalesce rapid navigation into one write with the final page.
+  if (pageWriteTimer) clearTimeout(pageWriteTimer)
+  pageWriteTimer = setTimeout(() => {
+    pageWriteTimer = null
+    void writePresence(false)
+  }, 1500)
 }
 
 /**
@@ -178,7 +215,7 @@ export function setPresenceIdentity(
   identity = user
     ? { name: (user.displayName || 'Listener').slice(0, 60), guest: false }
     : { name: 'Guest', guest: true }
-  void writePresence(false)
+  if (presenceLive) void writePresence(false)
 }
 
 /** Write/refresh users/{uid}/profile on login. */

@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import { useUi } from '../store/ui'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -59,7 +58,7 @@ export const usePwa = create<PwaState>((set, get) => ({
 
 let initialized = false
 
-/** Register the service worker (production only) + capture install prompt. */
+/** Capture install prompt + remove any old service worker. */
 export function initPwa() {
   if (initialized || typeof window === 'undefined') return
   initialized = true
@@ -72,40 +71,49 @@ export function initPwa() {
     usePwa.setState({ installEvent: null, installed: true, installDismissed: false }),
   )
 
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
-  // BASE_URL is / — the app is served from the root of vibeify.github.io,
-  // so the SW scope is the whole origin. Hash routing means every route is the same document.
-  const swUrl = `${import.meta.env.BASE_URL}sw.js`
-  const register = () => {
+  // No service worker anymore: unregister any old registration
+  // (the previous one was a third-party ad worker) so returning
+  // visitors stop running it. Offline songs use Cache Storage
+  // directly and are unaffected.
+  if ('serviceWorker' in navigator) {
     navigator.serviceWorker
-      .register(swUrl, { scope: import.meta.env.BASE_URL })
-      .then((reg) => {
-        // Pick up new versions promptly; the SW itself skipWaiting+claims.
-        void reg.update().catch(() => {})
-        const notifyUpdate = () => {
-          if (usePwa.getState().updateAvailable) return
-          usePwa.setState({ updateAvailable: true })
-          useUi.getState().toast('New version of VIBEIFY is ready', {
-            actionLabel: 'Refresh',
-            duration: 12000,
-            onAction: () => window.location.reload(),
-          })
-        }
-        // A waiting worker, or one that finishes installing while an old
-        // controller runs the page, means an update is ready to apply.
-        if (reg.waiting && navigator.serviceWorker.controller) notifyUpdate()
-        reg.addEventListener('updatefound', () => {
-          const worker = reg.installing
-          if (!worker) return
-          worker.addEventListener('statechange', () => {
-            if (worker.state === 'installed' && navigator.serviceWorker.controller) notifyUpdate()
-          })
-        })
-      })
-      .catch(() => {
-        /* PWA is progressive enhancement — never break the app */
-      })
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {})
   }
-  if (document.readyState === 'complete') register()
-  else window.addEventListener('load', register, { once: true })
+
+  // Update detection without a service worker: remember this build's
+  // hashed entry asset, then re-check the served index.html when the
+  // tab becomes visible again (and every 30 min). A different entry
+  // hash means a newer deploy is live, so Settings can offer Refresh.
+  const bootEntry = document
+    .querySelector<HTMLScriptElement>('script[type="module"][src]')
+    ?.getAttribute('src')
+  if (!bootEntry) return
+  let checking = false
+  const checkForUpdate = async () => {
+    if (checking || usePwa.getState().updateAvailable) return
+    checking = true
+    try {
+      const res = await fetch(`${window.location.pathname}`, {
+        cache: 'no-store',
+        headers: { Accept: 'text/html' },
+      })
+      if (!res.ok) return
+      const html = await res.text()
+      const match = html.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/)
+        ?? html.match(/<script[^>]+src="([^"]+)"[^>]+type="module"/)
+      if (match && match[1] !== bootEntry) {
+        usePwa.setState({ updateAvailable: true })
+      }
+    } catch {
+      /* offline — try again on next visibility change */
+    } finally {
+      checking = false
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void checkForUpdate()
+  })
+  window.setInterval(() => void checkForUpdate(), 30 * 60 * 1000)
 }

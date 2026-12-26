@@ -8,8 +8,8 @@ export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 export type AudioQuality = 'normal' | 'medium' | 'high'
 
 export const AUDIO_QUALITIES: { id: AudioQuality; label: string; kbps: number; hint: string }[] = [
-  { id: 'normal', label: 'Normal', kbps: 96, hint: '96 kbps · Data saver' },
-  { id: 'medium', label: 'Medium', kbps: 160, hint: '160 kbps · Balanced' },
+  { id: 'normal', label: 'Normal', kbps: 96, hint: 'Data saver' },
+  { id: 'medium', label: 'Medium', kbps: 160, hint: 'Balanced' },
   { id: 'high', label: 'High', kbps: 320, hint: 'HD · Best sound' },
 ]
 
@@ -62,6 +62,39 @@ export const clampSync = (v: number) =>
     ? Math.min(LYRICS_SYNC_MAX, Math.max(LYRICS_SYNC_MIN, Math.round(v * 4) / 4))
     : 0
 
+export type ThemeMode = 'dark' | 'light' | 'system'
+export const THEME_MODES: { id: ThemeMode; label: string }[] = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'light', label: 'Light' },
+  { id: 'system', label: 'System' },
+]
+
+let systemThemeQuery: MediaQueryList | null = null
+/** Resolve + apply the colour theme. Dark stays the default cobalt look;
+ *  Light only re-points the neutral palette variables (see index.css),
+ *  the expanded player/lyrics stay dark like every major music app. */
+export function applyTheme(mode: ThemeMode) {
+  if (typeof document === 'undefined') return
+  const light =
+    mode === 'light' ||
+    (mode === 'system' && window.matchMedia?.('(prefers-color-scheme: light)').matches)
+  const r = document.documentElement
+  r.dataset.theme = light ? 'light' : 'dark'
+  r.style.colorScheme = light ? 'light' : 'dark'
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', light ? '#f4f3ee' : '#171817')
+  // Follow OS changes live while in System mode (one listener, re-armed).
+  if (systemThemeQuery) {
+    systemThemeQuery.onchange = null
+    systemThemeQuery = null
+  }
+  if (mode === 'system' && window.matchMedia) {
+    systemThemeQuery = window.matchMedia('(prefers-color-scheme: light)')
+    systemThemeQuery.onchange = () => applyTheme('system')
+  }
+}
+
 export function applyReduceMotion(on: boolean) {
   if (typeof document === 'undefined') return
   if (on) document.documentElement.dataset.reduceMotion = 'true'
@@ -81,7 +114,11 @@ interface SettingsState {
   lyricsFlashStyle: LyricsFlashStyle
   /** Streaming audio quality. */
   audioQuality: AudioQuality
+  /** Data Saver: lower stream quality, smaller artwork, no hover prefetch. */
+  dataSaver: boolean
   accentTheme: AccentTheme
+  /** Colour theme: dark (default), light, or follow the OS. */
+  theme: ThemeMode
   /** Global lyrics timing offset in seconds (+ = lyrics shown earlier). */
   lyricsSyncOffsetSec: number
   /** Per-song lyrics timing offset in seconds, keyed by track id. */
@@ -94,7 +131,9 @@ interface SettingsState {
   setSpeed: (v: number) => void
   setLyricsFlashStyle: (v: LyricsFlashStyle) => void
   setAudioQuality: (v: AudioQuality) => void
+  setDataSaver: (v: boolean) => void
   setAccentTheme: (v: AccentTheme) => void
+  setTheme: (v: ThemeMode) => void
   setLyricsSyncOffsetSec: (v: number) => void
   setLyricsSyncForSong: (trackId: string, v: number) => void
   setReduceMotion: (v: boolean) => void
@@ -111,7 +150,9 @@ export const useSettings = create<SettingsState>()(
       speed: 1,
       lyricsFlashStyle: 'light-sweep',
       audioQuality: 'high',
+      dataSaver: false,
       accentTheme: 'cobalt',
+      theme: 'dark',
       lyricsSyncOffsetSec: 0,
       lyricsSyncBySong: {},
       reduceMotion: false,
@@ -133,10 +174,22 @@ export const useSettings = create<SettingsState>()(
       },
       setAudioQuality: (v) =>
         set({ audioQuality: AUDIO_QUALITIES.some((q) => q.id === v) ? v : 'high' }),
+      setDataSaver: (v) =>
+        set((s) => ({
+          dataSaver: v === true,
+          // One tap: saver drops the stream to the light quality;
+          // turning it off restores HD (unless a quality was chosen).
+          audioQuality: v === true ? 'normal' : s.audioQuality === 'normal' ? 'high' : s.audioQuality,
+        })),
       setAccentTheme: (v) => {
         const id = ACCENT_THEMES.some((t) => t.id === v) ? v : 'cobalt'
         applyAccent(id)
         set({ accentTheme: id })
+      },
+      setTheme: (v) => {
+        const mode = THEME_MODES.some((t) => t.id === v) ? v : 'dark'
+        applyTheme(mode)
+        set({ theme: mode })
       },
       setLyricsSyncOffsetSec: (v) =>
         set({ lyricsSyncOffsetSec: clampSync(v) }),
@@ -146,11 +199,12 @@ export const useSettings = create<SettingsState>()(
       },
       resetSettings: () => {
         applyAccent('cobalt')
+        applyTheme('dark')
         applyReduceMotion(false)
         set({
           autoplaySimilar: true, crossfadeSec: 4, gapless: true, speed: 1,
-          lyricsFlashStyle: 'light-sweep', audioQuality: 'high',
-          accentTheme: 'cobalt', lyricsSyncOffsetSec: 0, reduceMotion: false,
+          lyricsFlashStyle: 'light-sweep', audioQuality: 'high', dataSaver: false,
+          accentTheme: 'cobalt', theme: 'dark', lyricsSyncOffsetSec: 0, reduceMotion: false,
         })
       },
       setLyricsSyncForSong: (trackId, v) =>
@@ -173,6 +227,7 @@ export const useSettings = create<SettingsState>()(
       onRehydrateStorage: () => (state) => {
         if (state) {
           applyAccent(state.accentTheme)
+          applyTheme(state.theme)
           applyReduceMotion(state.reduceMotion === true)
         }
       },
@@ -196,9 +251,13 @@ export const useSettings = create<SettingsState>()(
           audioQuality: AUDIO_QUALITIES.some((q) => q.id === p.audioQuality)
             ? (p.audioQuality as AudioQuality)
             : current.audioQuality,
+          dataSaver: p.dataSaver === true,
           accentTheme: ACCENT_THEMES.some((t) => t.id === p.accentTheme)
             ? (p.accentTheme as AccentTheme)
             : current.accentTheme,
+          theme: THEME_MODES.some((t) => t.id === p.theme)
+            ? (p.theme as ThemeMode)
+            : current.theme,
           lyricsSyncOffsetSec: clampSync(p.lyricsSyncOffsetSec as number),
           reduceMotion: p.reduceMotion === true,
           lyricsSyncBySong:

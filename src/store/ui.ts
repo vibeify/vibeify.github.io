@@ -32,6 +32,8 @@ interface UiState {
   setShortcutsOpen: (open: boolean) => void
   aboutOpen: boolean
   setAboutOpen: (open: boolean) => void
+  /** True while the install banner is on screen, so toasts can
+   *  stack above it instead of overlapping it. */
   installBannerVisible: boolean
   setInstallBannerVisible: (visible: boolean) => void
 }

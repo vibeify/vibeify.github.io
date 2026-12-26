@@ -2,18 +2,15 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Track } from '../types'
 import { getStreamUrl } from './api/saavn'
-import { isAdminUser } from './admin'
-import { useAuth } from '../store/auth'
 import { QUALITY_KBPS, useSettings } from '../store/settings'
-import { useSiteConfig } from '../store/siteConfig'
 import { useUi } from '../store/ui'
 import { cleanTitle } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 
 /**
  * Offline downloads — songs saved into Cache Storage on this device,
- * playable with no network. Same gate as file download: verified
- * admin, or everyone when the admin turns ON "download for all".
+ * playable with no network, for every listener. (The file Download
+ * button keeps its separate admin / download-for-all gate.)
  * Audio bytes live in the cache; this store only keeps metadata.
  */
 const CACHE_NAME = 'vibeify-offline-v1'
@@ -59,7 +56,10 @@ export const useOffline = create<OfflineState>()(
 )
 
 export function canSaveOffline(): boolean {
-  return isAdminUser(useAuth.getState().user) || useSiteConfig.getState().downloadForAll
+  // Saving offline (device-cache playback) is for every listener — it
+  // was hidden behind the admin/download gate, so nobody could find it
+  // in the song menu. Only the file Download stays admin-gated.
+  return offlineSupported()
 }
 
 export const offlineSupported = () =>

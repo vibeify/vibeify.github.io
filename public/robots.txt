@@ -1,6 +1,4 @@
 User-agent: *
 Allow: /
-Disallow: /#/admin
-Disallow: /#/library
 
 Sitemap: https://vibeify.github.io/sitemap.xml

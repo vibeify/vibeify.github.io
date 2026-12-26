@@ -3,9 +3,11 @@ import { createRoot } from 'react-dom/client'
 import App from './app/App'
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import './styles/index.css'
+import { installObservability } from './services/observability'
 import { initPwa } from './services/pwa'
 
 initPwa()
+installObservability()
 
 // Global image fallback: any artwork/avatar that fails to load hides
 // cleanly instead of showing a broken-image icon (Artwork/ArtistAvatar
@@ -28,13 +30,8 @@ document.addEventListener(
   true,
 )
 
-// Global safety nets: log-free recovery for stray async failures so a
-// single rejected promise never surfaces as a broken page.
-window.addEventListener('unhandledrejection', (e) => {
-  // Media play() interruptions and aborted fetches are expected noise.
-  const reason = e.reason as { name?: string } | null
-  if (reason?.name === 'AbortError') e.preventDefault()
-})
+// Stray async failures are captured (sanitized, on-device only) by
+// installObservability above; aborts/play() interruptions are noise.
 
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('VIBEIFY root element missing')

@@ -1,5 +1,6 @@
 import type { Track } from '../types'
 import { albumTitleOf, cleanTitle, leadArtist, normTitle } from '../utils/format'
+import { httpJson } from './api/http'
 
 /**
  * Lyrics via LRCLIB (verified 2026-12-23, CORS `access-control-allow-origin: *`):
@@ -36,6 +37,11 @@ interface LrclibRecord {
 }
 
 const cache = new Map<string, Lyrics | null>()
+
+/** Settings → Clear cache: drop the in-memory lyrics cache. */
+export function clearLyricsCache(): void {
+  cache.clear()
+}
 const inflight = new Map<string, Promise<Lyrics | null>>()
 
 /** Strip decorations LRCLIB won't know: "(From …)", brackets, version tags. */
@@ -87,10 +93,13 @@ export function parseSynced(raw: string): LyricLine[] {
     if (!stamps.length) continue
     // Strip line stamps, [offset:…]/metadata tags and enhanced-LRC
     // word tags (<mm:ss.xx>) so none of them render as lyric text.
-    const text = row
+    const rawText = row
       .replace(/\[[^\]]*\]/g, '')
       .replace(/<\d+:\d{1,2}(?:[.:]\d{1,3})?>/g, '')
       .trim()
+    // Providers mark instrumental gaps with a dots-only line ("•••").
+    // Keep the timed gap but render it as a quiet blank, never dots.
+    const text = /^[•·.…♪♫\s-]+$/.test(rawText) ? '' : rawText
     for (const m of stamps) {
       const frac = m[3] ? Number(`0.${m[3]}`) : 0
       lines.push({ time: Number(m[1]) * 60 + Number(m[2]) + frac, text })
@@ -109,20 +118,24 @@ const toLyrics = (r: LrclibRecord | null | undefined): Lyrics | null => {
 }
 
 async function fetchJson(url: string, timeoutMs = 4500, lrclib = true): Promise<unknown> {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: lrclib ? { 'Lrclib-Client': 'VIBEIFY' } : undefined,
-      referrerPolicy: 'no-referrer',
-    })
-    if (res.status === 404) return null
-    if (!res.ok) throw new Error(`lyrics ${res.status}`)
-    return await res.json()
-  } finally {
-    clearTimeout(timer)
-  }
+  // Centralized client: rate limit + timeout + one bounded retry.
+  // Positive results persist in the IndexedDB TTL cache (7 days fresh,
+  // 30 days stale-if-error) so lyrics survive reloads and offline;
+  // misses/empty lists are never persisted, so new lyrics can appear.
+  return httpJson(url, {
+    timeoutMs,
+    retries: 1,
+    allow404: true,
+    headers: lrclib ? { 'Lrclib-Client': 'VIBEIFY' } : undefined,
+    cacheTtlMs: 7 * 24 * 60 * 60 * 1000,
+    staleTtlMs: 30 * 24 * 60 * 60 * 1000,
+    shouldCache: (d: unknown) => {
+      if (Array.isArray(d)) return d.length > 0
+      if (!d || typeof d !== 'object') return false
+      const r = d as Record<string, unknown>
+      return Boolean(r.syncedLyrics || r.plainLyrics || r.lyrics || (Array.isArray(r.data) && r.data.length))
+    },
+  })
 }
 
 /** Pick the trustworthy record: exact title first, artist overlap, closest duration, synced preferred. */

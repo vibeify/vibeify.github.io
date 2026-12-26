@@ -12,9 +12,7 @@ import { useAuth } from './auth'
  *   config/downloadForAll  true = download button for every listener
  *                          (default false = admin only, as before)
  *   config/adsEnabled      true = advertisement slots are shown
- *   config/adsPopunder / adsInPagePush / adsVignette /
- *   adsPushNotifications / adsAdBreak
- *                          per-format ad toggles (default true)
+ *   config/adsAdBreak      ad-break toggle (default true)
  *   config/dailyOneAd      true (with adsEnabled) = one ad on first
  *                          open of the day, then ad-free all day
  *   config/adsensePublisherId / adsenseSlotId
@@ -22,7 +20,8 @@ import { useAuth } from './auth'
  *                          slots show a VIBEIFY house placeholder
  *
  * Read via RTDB REST (public-read in rules, no auth needed) and
- * polled, so a toggle reaches open tabs within ~20s. Any fetch
+ * polled every 15s while visible, so a toggle reaches open tabs
+ * within ~15s (immediately on tab refocus / reconnect). Any fetch
  * failure keeps the last known config — and before the first
  * successful fetch the defaults keep the site ON, so a Firebase
  * outage can never take VIBEIFY down by accident.
@@ -34,11 +33,6 @@ export interface SiteConfig {
   siteEnabled: boolean
   downloadForAll: boolean
   adsEnabled: boolean
-  /** Monetag ad formats (each default ON; master adsEnabled still gates all) */
-  adsPopunder: boolean
-  adsInPagePush: boolean
-  adsVignette: boolean
-  adsPushNotifications: boolean
   /** Spotify-style ad break on/off (frequency below still applies) */
   adsAdBreak: boolean
   dailyOneAd: boolean
@@ -54,10 +48,6 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   siteEnabled: true,
   downloadForAll: false,
   adsEnabled: false,
-  adsPopunder: true,
-  adsInPagePush: true,
-  adsVignette: true,
-  adsPushNotifications: true,
   adsAdBreak: true,
   dailyOneAd: false,
   adBreakEverySongs: 3,
@@ -89,10 +79,6 @@ function sanitise(raw: unknown): SiteConfig {
     siteEnabled: bool(c.siteEnabled, DEFAULT_SITE_CONFIG.siteEnabled),
     downloadForAll: bool(c.downloadForAll, DEFAULT_SITE_CONFIG.downloadForAll),
     adsEnabled: bool(c.adsEnabled, DEFAULT_SITE_CONFIG.adsEnabled),
-    adsPopunder: bool(c.adsPopunder, DEFAULT_SITE_CONFIG.adsPopunder),
-    adsInPagePush: bool(c.adsInPagePush, DEFAULT_SITE_CONFIG.adsInPagePush),
-    adsVignette: bool(c.adsVignette, DEFAULT_SITE_CONFIG.adsVignette),
-    adsPushNotifications: bool(c.adsPushNotifications, DEFAULT_SITE_CONFIG.adsPushNotifications),
     adsAdBreak: bool(c.adsAdBreak, DEFAULT_SITE_CONFIG.adsAdBreak),
     dailyOneAd: bool(c.dailyOneAd, DEFAULT_SITE_CONFIG.dailyOneAd),
     adBreakEverySongs: num(c.adBreakEverySongs, DEFAULT_SITE_CONFIG.adBreakEverySongs, 0, 20),
@@ -123,8 +109,11 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
   init: () => {
     if (started) return
     started = true
+    let fetchInFlight = false
     const fetchConfig = async () => {
-      if (writeInFlight > 0) return
+      if (writeInFlight > 0 || fetchInFlight) return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+      fetchInFlight = true
       const seq = ++fetchSeq
       const startedAt = Date.now()
       try {
@@ -140,21 +129,33 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
           // Drop stale responses: a newer fetch started, a write is in
           // flight, or a write finished after this fetch began.
           if (seq !== fetchSeq || writeInFlight > 0 || lastWriteDoneAt > startedAt) return
-          set({ ...sanitise(data), loaded: true })
+          const next = sanitise(data)
+          const cur = get()
+          // Unchanged config (the common case): skip set() entirely so
+          // no subscriber churns on every poll.
+          if (
+            cur.loaded &&
+            (Object.keys(next) as (keyof SiteConfig)[]).every((k) => cur[k] === next[k])
+          )
+            return
+          set({ ...next, loaded: true })
         } finally {
           clearTimeout(timer)
         }
       } catch {
         /* offline / blocked: keep last known config (site stays on) */
+      } finally {
+        fetchInFlight = false
       }
     }
     void fetchConfig()
     setInterval(() => {
       if (document.visibilityState === 'visible') void fetchConfig()
-    }, 5_000)
+    }, 15_000)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void fetchConfig()
     })
+    window.addEventListener('online', () => void fetchConfig())
   },
 
   update: async (patch) => {
@@ -166,10 +167,6 @@ export const useSiteConfig = create<SiteConfigState>()((set, get) => ({
       siteEnabled: get().siteEnabled,
       downloadForAll: get().downloadForAll,
       adsEnabled: get().adsEnabled,
-      adsPopunder: get().adsPopunder,
-      adsInPagePush: get().adsInPagePush,
-      adsVignette: get().adsVignette,
-      adsPushNotifications: get().adsPushNotifications,
       adsAdBreak: get().adsAdBreak,
       dailyOneAd: get().dailyOneAd,
       adBreakEverySongs: get().adBreakEverySongs,
