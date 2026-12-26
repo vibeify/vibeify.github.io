@@ -162,6 +162,22 @@ const refsOf = () => {
 let syncErrorNotified = false
 let onSyncError: ((message: string) => void) | null = null
 let activeUid: string | null = null
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retryAttempt = 0
+
+/** Bounded exponential backoff for a failed push (5s, 15s, 45s, 2m cap). */
+export function syncRetryDelayMs(attempt: number): number {
+  return Math.min(120000, 5000 * Math.pow(3, Math.max(0, attempt)))
+}
+
+function scheduleRetry(uid: string) {
+  if (retryTimer || activeUid !== uid) return
+  const delay = syncRetryDelayMs(retryAttempt++)
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    void pushNow(uid)
+  }, delay)
+}
 
 export function setSyncErrorHandler(fn: (message: string) => void) {
   onSyncError = fn
@@ -182,7 +198,13 @@ async function pushNow(uid: string) {
     await set(ref(db, `users/${uid}/library`), data)
     lastPushedRefs = refs
     syncErrorNotified = false
+    retryAttempt = 0
   } catch {
+    // Offline/failed pushes used to wait for the NEXT library edit —
+    // a like made offline might never reach the cloud. Retry with
+    // backoff (and immediately on the browser 'online' event below);
+    // refs are unchanged, so the retry pushes the same snapshot.
+    scheduleRetry(uid)
     if (!syncErrorNotified) {
       syncErrorNotified = true
       onSyncError?.(
@@ -247,6 +269,7 @@ export async function pullAndMerge(uid: string): Promise<void> {
 
 let unsubscribe: (() => void) | null = null
 let flushHandler: (() => void) | null = null
+let onlineHandler: (() => void) | null = null
 
 /** Start debounced push-on-change for this user. Returns a stop function. */
 export function startSync(uid: string): () => void {
@@ -290,6 +313,16 @@ export function startSync(uid: string): () => void {
   }
   flushHandler = flushOnHide
   document.addEventListener('visibilitychange', flushOnHide)
+  // Connectivity back: flush a queued/failed push now, not at the
+  // next edit or backoff tick.
+  const onOnline = () => {
+    if (activeUid !== uid) return
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+    retryAttempt = 0
+    void pushNow(uid)
+  }
+  onlineHandler = onOnline
+  window.addEventListener('online', onOnline)
   return stopSync
 }
 
@@ -297,10 +330,15 @@ export function stopSync() {
   if (pushTimer) clearTimeout(pushTimer)
   pushTimer = null
   pushDueAt = 0
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  retryAttempt = 0
   unsubscribe?.()
   unsubscribe = null
   if (flushHandler) document.removeEventListener('visibilitychange', flushHandler)
   flushHandler = null
+  if (onlineHandler) window.removeEventListener('online', onlineHandler)
+  onlineHandler = null
   lastPushedRefs = null
   activeUid = null
 }

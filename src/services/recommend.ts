@@ -1285,6 +1285,11 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   const pools = await fetchPools(queries)
   const scored = scoreAll(pools, profile)
   const used = new Set<string>()
+  // "Because you listened to X" seeds are row HEADINGS on Home: if a
+  // seed also lands in Made For You / Quick Picks / Continue, the same
+  // song visibly appears twice (live audit: Tum Hi Ho in five places).
+  // Claim seed titles before any row is taken.
+  for (const seed of profile.seedTracks) used.add(normTitle(seed.title))
   const take = (list: RecoTrack[], n: number, maxPerArtist = 2) => {
     const picked = selectDiverse(list, n, { maxPerArtist, usedTitles: used })
     picked.forEach((r) => used.add(normTitle(r.track.title)))
@@ -1335,8 +1340,11 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   // Your Heavy Rotation: the listener's own most-played songs (real
   // on-device play counts). Bypasses scoreCandidate like On Repeat —
   // liked/heard exclusion would empty the very row that celebrates them.
+  // Heavy Rotation joins the same cross-row claim as every other row:
+  // it used to bypass `used`, so a most-played song could headline
+  // Made For You, a Because row AND Heavy Rotation in one bundle.
   const heavyRotation: RecoTrack[] = profile.onRepeat
-    .filter((t) => (profile.trackPlays[t.id] || 0) >= 2)
+    .filter((t) => (profile.trackPlays[t.id] || 0) >= 2 && !used.has(normTitle(t.title)))
     .slice(0, 14)
     .map((track) => ({
       track,
@@ -1345,6 +1353,7 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
       kind: 'taste' as const,
       breakdown: { content: 0, collaborative: 0, behaviour: 100, discovery: 0, popularity: 0 },
     }))
+  heavyRotation.forEach((r) => used.add(normTitle(r.track.title)))
 
   // Daily Mix — seeded by date + taste so it refreshes daily, stable today.
   const rng = seededRng(`${dayKey()}::${profile.fingerprint}`)
@@ -1375,8 +1384,16 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   const mixFrom = (id: string, title: string, list: RecoTrack[], n: number, accent: string, exploreRatio = 0.3): RecoMix | null => {
     // A song may headline at most ~2 mixes; beyond that it is heavily
     // penalised so Daily/Discover/Radar stop showing the same screen.
-    const penalised = list.map((r) => ({ ...r, score: r.score - (mixUse[songKey(r.track)] || 0) * 16 - (used.has(normTitle(r.track.title)) ? 22 : 0) }))
-    const tracks = selectDiverse(penalised, n, { maxPerArtist: 3, exploreRatio })
+    // Hard exclusion, not just a penalty: a song already shown in a
+    // Home row or another mix must not headline this mix too (the
+    // same song was appearing in 4-5 mixes). Only if that would
+    // leave the mix too thin do we fall back to penalised picks.
+    const excluded = new Set([...used, ...Object.keys(mixUse)])
+    let tracks = selectDiverse(list, n, { maxPerArtist: 3, exploreRatio, usedTitles: excluded })
+    if (tracks.length < 6) {
+      const penalised = list.map((r) => ({ ...r, score: r.score - (mixUse[songKey(r.track)] || 0) * 16 - (used.has(normTitle(r.track.title)) ? 22 : 0) }))
+      tracks = selectDiverse(penalised, n, { maxPerArtist: 3, exploreRatio })
+    }
     tracks.forEach((r) => { mixUse[songKey(r.track)] = (mixUse[songKey(r.track)] || 0) + 1 })
     if (tracks.length < 6) return null
     const artists = [...new Set(tracks.map((r) => leadArtist(r.track)))].slice(0, 3)
