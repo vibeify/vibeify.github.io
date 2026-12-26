@@ -123,7 +123,7 @@ export default function TrackPage() {
             src={hiResArtwork(track.artwork, 250)}
             alt=""
             aria-hidden
-            decoding="async" fetchPriority="low" className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-3xl"
+            loading="lazy" decoding="async" fetchPriority="low" className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-3xl"
           />
         )}
         <div className="relative flex flex-col items-center text-center">

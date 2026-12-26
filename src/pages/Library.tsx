@@ -1,5 +1,5 @@
 import { BarChart3, Check, Clock3, Download, HardDriveDownload, Heart, Play, Plus, Shuffle, Sparkles, Trash2, Trophy, Upload } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlbumCard, PlaylistCover } from '../components/cards/CollectionCards'
 import { TrackRow } from '../components/cards/TrackCard'
@@ -14,7 +14,6 @@ import { usePlayer } from '../store/player'
 import { exportAllPlaylists, parsePlaylistImport } from '../services/playlistIO'
 import { fmtListening, useStats, weeklyPlays } from '../store/stats'
 import { useUi } from '../store/ui'
-import { WrappedModal } from '../components/common/Wrapped'
 import {
   clearAllOffline, fmtMB, getOfflineArtworkUrl, reconcileOffline, removeOffline, useOffline,
 } from '../services/offline'
@@ -23,6 +22,11 @@ import { isAdminUser } from '../services/admin'
 import { useSiteConfig } from '../store/siteConfig'
 import { cleanTitle, creditLine, dedupe, displayArtist, sameSong } from '../utils/format'
 import type { Track } from '../types'
+
+// Wrapped (framer-motion) loads only when first opened.
+const WrappedModal = lazy(() =>
+  import('../components/common/Wrapped').then((m) => ({ default: m.WrappedModal })),
+)
 
 const StatsSection = memo(function StatsSection() {
   // Narrow selectors + memoized derivations: whole-store subscription
@@ -327,6 +331,8 @@ export default function Library() {
   const importRef = useRef<HTMLInputElement>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const [wrappedOpen, setWrappedOpen] = useState(false)
+  const [wrappedEverOpened, setWrappedEverOpened] = useState(false)
+  if (wrappedOpen && !wrappedEverOpened) setWrappedEverOpened(true)
   const totalPlays = useStats((st) => st.totalPlays)
   // Liked can hold up to 1000 songs: render in pages, not all at once.
   const likedReveal = useInfiniteReveal({
@@ -414,7 +420,11 @@ export default function Library() {
           </button>
         </div>
       )}
-      <WrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+      <Suspense fallback={null}>
+        {wrappedEverOpened && (
+          <WrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+        )}
+      </Suspense>
 
       <DownloadedSection />
 

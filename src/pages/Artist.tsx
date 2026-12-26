@@ -117,7 +117,7 @@ export default function ArtistPage() {
             src={hiResArtwork(artistImage.src, 250)}
             alt=""
             aria-hidden="true"
-            decoding="async" fetchPriority="low" className="absolute inset-0 h-full w-full scale-110 object-cover object-top opacity-35 blur-md"
+            loading="lazy" decoding="async" fetchPriority="low" className="absolute inset-0 h-full w-full scale-110 object-cover object-top opacity-35 blur-md"
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/55 to-transparent" />
