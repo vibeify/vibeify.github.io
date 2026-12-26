@@ -1,6 +1,11 @@
 import { create } from 'zustand'
 import type { Track } from '../types'
 import { sanitizeTrack, uid } from '../utils/format'
+import {
+  cleanDisplayName, generatePartyCode, isValidPartyCode,
+  normalizePartyCode as normalizeCode, toggleVoter, votersFromRemote, votersToMap,
+} from '../utils/validate'
+import { useAuth } from '../store/auth'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import { loadFirebase } from './firebase'
@@ -71,12 +76,10 @@ interface PartyState {
   setListenAlong: (v: boolean) => void
 }
 
-const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const PARTY_TTL = 12 * 60 * 60 * 1000
 const MAX_ITEMS = 100
 
-export const normalizePartyCode = (raw: string) =>
-  raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+export const normalizePartyCode = normalizeCode
 
 export const partyShareUrl = (code: string) =>
   `${window.location.origin}${window.location.pathname}#/party/${code}`
@@ -88,7 +91,7 @@ function guestId(): string {
   try {
     let id = localStorage.getItem('vibeify-party-guest-id')
     if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
-      id = uid() + uid()
+      id = crypto.randomUUID?.().replace(/-/g, '') ?? uid() + uid()
       localStorage.setItem('vibeify-party-guest-id', id)
     }
     return id
@@ -98,6 +101,16 @@ function guestId(): string {
 }
 const ME = guestId()
 export const PARTY_GUEST_ID = ME
+
+/**
+ * Identity for party ownership/votes. Signed-in listeners use their
+ * Firebase uid — the only identity RTDB rules can verify, so live
+ * host/guest/vote permissions key on it. Guests keep a local id and
+ * their party stays local (rules require auth for live parties).
+ */
+const myId = () => useAuth.getState().user?.uid || ME
+export const partyMyId = myId
+const isSignedIn = () => !!useAuth.getState().user
 
 const localKey = (code: string) => `vibeify-party-${code}`
 
@@ -115,19 +128,17 @@ function sanitizeDoc(raw: unknown, code: string): PartyDoc | null {
     items[id] = {
       id,
       track,
-      addedBy: typeof it.addedBy === 'string' ? it.addedBy.slice(0, 40) : 'Guest',
-      addedById: typeof it.addedById === 'string' ? it.addedById : '',
+      addedBy: cleanDisplayName(it.addedBy, 'Guest').slice(0, 40),
+      addedById: typeof it.addedById === 'string' ? it.addedById.slice(0, 128) : '',
       addedAt: Number.isFinite(it.addedAt) ? Number(it.addedAt) : Date.now(),
-      voters: Array.isArray(it.voters)
-        ? [...new Set(it.voters.filter((v): v is string => typeof v === 'string'))].slice(0, 200)
-        : [],
+      voters: votersFromRemote(it.voters),
     }
   }
   const np = (d.nowPlaying || {}) as Partial<PartyNowPlaying>
   return {
     code,
-    hostId: d.hostId,
-    hostName: typeof d.hostName === 'string' ? d.hostName.slice(0, 40) : 'Host',
+    hostId: d.hostId.slice(0, 128),
+    hostName: cleanDisplayName(d.hostName, 'Host').slice(0, 40),
     createdAt: Number.isFinite(d.createdAt) ? Number(d.createdAt) : Date.now(),
     expiresAt: Number.isFinite(d.expiresAt) ? Number(d.expiresAt) : Date.now() + PARTY_TTL,
     items,
@@ -167,7 +178,7 @@ function applyDoc(next: PartyDoc | null, fromRemote = false) {
     hostName: next.hostName,
     items,
     nowPlaying: next.nowPlaying,
-    role: next.hostId === ME ? 'host' : useParty.getState().role,
+    role: next.hostId === myId() ? 'host' : useParty.getState().role,
   })
   if (next.ended) {
     useUi.getState().toast('The host ended this party')
@@ -213,10 +224,28 @@ function persistLocal() {
   try { channel?.postMessage({ from: ME, doc }) } catch { /* closed */ }
 }
 
+/** Remote (RTDB) shape: voters as {uid: true} map so rules can
+ *  enforce one vote per signed-in listener. Local doc keeps a list. */
+function toRemote(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value
+  const v = value as Record<string, unknown>
+  if (Array.isArray(v.voters)) return { ...v, voters: votersToMap(v.voters as string[]) }
+  if (v.items && typeof v.items === 'object') {
+    const items = Object.fromEntries(
+      Object.entries(v.items as Record<string, PartyItem>).map(([id, item]) => [
+        id,
+        { ...item, voters: votersToMap(item.voters) },
+      ]),
+    )
+    return { ...v, items }
+  }
+  return value
+}
+
 async function writeRemote(path: string, value: unknown) {
   if (!firebaseWrite || useParty.getState().sync !== 'live') return
   try {
-    await firebaseWrite(path, value)
+    await firebaseWrite(path, toRemote(value))
   } catch {
     // Rules revoked / network dropped mid-party: keep the party alive
     // locally and say so, never lose the queue.
@@ -284,7 +313,7 @@ async function attachFirebase(
     }
     if (initial) {
       await Promise.race([
-        fb.set(fb.ref(db, base), initial),
+        fb.set(fb.ref(db, base), toRemote(initial)),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000)),
       ])
       if (stale()) return { status: 'stale', doc: null }
@@ -344,9 +373,7 @@ export const useParty = create<PartyState>((set, get) => ({
   createParty: async (hostName) => {
     teardown()
     const gen = partyGen
-    const code = Array.from({ length: 6 }, () =>
-      CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)],
-    ).join('')
+    const code = generatePartyCode()
     const player = usePlayer.getState()
     const seed = player.current
       ? [player.current, ...player.queue.slice(player.index + 1)]
@@ -355,15 +382,16 @@ export const useParty = create<PartyState>((set, get) => ({
     seed.slice(0, 30).forEach((track, i) => {
       const id = uid()
       items[id] = {
-        id, track, addedBy: hostName || 'Host', addedById: ME,
+        id, track, addedBy: cleanDisplayName(hostName, 'Host').slice(0, 40),
+        addedById: myId(),
         addedAt: Date.now() + i, voters: [],
       }
       syncedItemIds.add(id)
     })
     const initial: PartyDoc = {
       code,
-      hostId: ME,
-      hostName: (hostName || 'Host').slice(0, 40),
+      hostId: myId(),
+      hostName: cleanDisplayName(hostName, 'Host').slice(0, 40),
       createdAt: Date.now(),
       expiresAt: Date.now() + PARTY_TTL,
       items,
@@ -384,7 +412,9 @@ export const useParty = create<PartyState>((set, get) => ({
       sync: result.status === 'live' ? 'live' : 'local',
       error: result.status === 'live'
         ? null
-        : 'Live cross-device sync is not enabled yet — this party works across tabs on this browser. Publish the Party Mode database rules to invite friends on other phones.',
+        : isSignedIn()
+          ? 'Live cross-device sync is not enabled yet — this party works across tabs on this browser. Publish the Party Mode database rules to invite friends on other phones.'
+          : 'You are not signed in, so this party works across tabs on this browser only. Sign in to host a live party friends can join from other phones.',
     })
     useUi.getState().toast(`Party ${code} is ready — share the link`)
     return code
@@ -392,8 +422,8 @@ export const useParty = create<PartyState>((set, get) => ({
 
   joinParty: async (rawCode, guestName) => {
     const code = normalizePartyCode(rawCode)
-    if (code.length !== 6) {
-      set({ error: 'Enter the 6-character party code.' })
+    if (!isValidPartyCode(code)) {
+      set({ error: 'Enter the 8-character party code.' })
       return false
     }
     if (get().code === code && get().sync !== 'idle') return true
@@ -415,12 +445,12 @@ export const useParty = create<PartyState>((set, get) => ({
         set({ code: null, role: null, sync: 'idle', error: 'This party has expired. Ask the host for a new link.' })
         return false
       }
-      set({ sync: 'live', error: null, role: doc?.hostId === ME ? 'host' : 'guest' })
+      set({ sync: 'live', error: null, role: doc?.hostId === myId() ? 'host' : 'guest' })
       useUi.getState().toast(`Joined party ${code}`)
       return true
     }
     if (local && local.expiresAt > Date.now() && !local.ended) {
-      set({ sync: 'local', role: local.hostId === ME ? 'host' : 'guest', error: null })
+      set({ sync: 'local', role: local.hostId === myId() ? 'host' : 'guest', error: null })
       useUi.getState().toast(`Joined party ${code} on this browser`)
       return true
     }
@@ -429,7 +459,9 @@ export const useParty = create<PartyState>((set, get) => ({
       code: null, role: null, sync: 'idle',
       error: result.status === 'missing'
         ? 'Party not found. Check the code or ask the host for a fresh link.'
-        : 'Live party sync is not enabled yet, so this party cannot be joined from another device. The host can publish the Party Mode database rules to open it up.',
+        : isSignedIn()
+          ? 'Live party sync is not enabled yet, so this party cannot be joined from another device. The host can publish the Party Mode database rules to open it up.'
+          : 'Sign in to join a live party from this device, or ask the host for a fresh link.',
     })
     void guestName
     return false
@@ -441,7 +473,8 @@ export const useParty = create<PartyState>((set, get) => ({
   },
 
   endParty: async () => {
-    if (!doc) return
+    // Host only — enforced here and by RTDB rules (ended write).
+    if (!doc || get().role !== 'host' || doc.hostId !== myId()) return
     const gen = partyGen
     const ended = { ...doc, ended: true }
     await mutate(ended, 'ended', true)
@@ -469,10 +502,10 @@ export const useParty = create<PartyState>((set, get) => ({
     const item: PartyItem = {
       id: uid(),
       track: clean,
-      addedBy: (name || 'Guest').slice(0, 40),
-      addedById: ME,
+      addedBy: cleanDisplayName(name, 'Guest').slice(0, 40),
+      addedById: myId(),
       addedAt: Date.now(),
-      voters: [ME],
+      voters: [myId()],
     }
     syncedItemIds.add(item.id)
     const next = { ...doc, items: { ...doc.items, [item.id]: item } }
@@ -490,21 +523,23 @@ export const useParty = create<PartyState>((set, get) => ({
   toggleVote: async (itemId) => {
     if (!doc?.items[itemId]) return
     const item = doc.items[itemId]
-    const voters = item.voters.includes(ME)
-      ? item.voters.filter((v) => v !== ME)
-      : [...item.voters, ME]
+    const me = myId()
+    const voters = toggleVoter(item.voters, me)
     const nextItem = { ...item, voters }
+    // Remote write touches ONLY our own voter node
+    // (items/{id}/voters/{uid}) — rules reject voting for anyone
+    // else or rewriting the item/track through a vote.
     await mutate(
       { ...doc, items: { ...doc.items, [itemId]: nextItem } },
-      `items/${itemId}`,
-      nextItem,
+      `items/${itemId}/voters/${me}`,
+      voters.includes(me) ? true : null,
     )
   },
 
   removeItem: async (itemId) => {
     if (!doc?.items[itemId]) return
     const item = doc.items[itemId]
-    if (get().role !== 'host' && item.addedById !== ME) return
+    if (get().role !== 'host' && item.addedById !== myId()) return
     const items = { ...doc.items }
     delete items[itemId]
     await mutate({ ...doc, items }, `items/${itemId}`, null)
@@ -534,7 +569,7 @@ export const useParty = create<PartyState>((set, get) => ({
 // Host publishes now-playing so guests can follow in real time.
 usePlayer.subscribe((s, prev) => {
   const party = useParty.getState()
-  if (!doc || party.role !== 'host' || party.sync === 'idle') return
+  if (!doc || party.role !== 'host' || doc.hostId !== myId() || party.sync === 'idle') return
   const trackChanged = s.current?.id !== prev.current?.id
   const playChanged = s.playing !== prev.playing
   const now = Date.now()

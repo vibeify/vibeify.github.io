@@ -5,6 +5,7 @@ import { useUi } from '../store/ui'
 import { useAuth } from '../store/auth'
 import { isAdminUser } from './admin'
 import { useSiteConfig } from '../store/siteConfig'
+import { safeHttpsUrl } from '../utils/validate'
 
 /**
  * Song download — verified admin, or everyone when the admin turns
@@ -65,7 +66,12 @@ export async function downloadTrack(track: Track) {
       let parts: Uint8Array[] = []
       let received = 0
       for (let attempt = 0; attempt < 3 && !blob; attempt++) {
-       for (const routeUrl of routes(await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps, 3, 10000, false))) {
+       const streamUrl = safeHttpsUrl(
+         await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps, 3, 10000, false),
+         4096,
+       )
+       if (!streamUrl) throw new Error('download failed')
+       for (const routeUrl of routes(streamUrl)) {
         try {
           const ctrl = new AbortController()
           const timer = setTimeout(() => ctrl.abort(), 90_000)

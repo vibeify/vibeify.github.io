@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { safeHttpsUrl } from '../utils/validate'
 import { persist } from 'zustand/middleware'
 import type { Track } from '../types'
 import { getStreamUrl } from './api/saavn'
@@ -123,7 +124,8 @@ export async function saveOffline(track: Track): Promise<void> {
     // Ask the browser to keep our cache (best effort, no prompt on most).
     void navigator.storage?.persist?.().catch(() => false)
     const kbps = QUALITY_KBPS[useSettings.getState().audioQuality]
-    const url = await getStreamUrl(track.id, false, kbps)
+    const url = safeHttpsUrl(await getStreamUrl(track.id, false, kbps, 3, 10000, false), 4096)
+    if (!url) throw new Error('offline download failed')
     const blob = await fetchWithProgress(url, (p) =>
       useOffline.setState((s) =>
         s.downloading[track.id] == null
@@ -142,7 +144,9 @@ export async function saveOffline(track: Track): Promise<void> {
     // Artwork too, so the Downloaded list looks right with no network.
     if (track.artwork) {
       try {
-        const art = await fetch(track.artwork, { referrerPolicy: 'no-referrer' })
+        const artUrl = safeHttpsUrl(track.artwork)
+        if (!artUrl) throw new Error('no artwork')
+        const art = await fetch(artUrl, { referrerPolicy: 'no-referrer' })
         if (art.ok) await cache.put(artKey(track.id), art.clone())
       } catch { /* artwork is a bonus, never fail the song for it */ }
     }

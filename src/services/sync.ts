@@ -2,6 +2,7 @@ import { loadFirebase } from './firebase'
 import { emptyMeta, sameSong, useLibrary, type LibraryMeta } from '../store/library'
 import type { Album, Playlist, Track } from '../types'
 import { sanitizeTracks } from '../utils/format'
+import { cleanPlaylistDescription, cleanPlaylistName, cleanText, safeHttpsUrl } from '../utils/validate'
 
 /**
  * Library sync to Firebase Realtime Database.
@@ -40,7 +41,7 @@ function toArray<T>(v: unknown): T[] {
 }
 
 function sanitize(remote: Partial<RemoteLibrary> | null): RemoteLibrary {
-  const playlists = toArray<Playlist>(remote?.playlists)
+  const playlists = toArray<Playlist>(remote?.playlists).slice(0, 200)
     .filter((p) => p && typeof p.id === 'string' && p.id)
     .map((p) => ({
       id: p.id,
@@ -51,7 +52,7 @@ function sanitize(remote: Partial<RemoteLibrary> | null): RemoteLibrary {
       createdAt: Number.isFinite(p.createdAt) ? p.createdAt : Date.now(),
     }))
   return {
-    liked: sanitizeTracks(toArray(remote?.liked)),
+    liked: sanitizeTracks(toArray(remote?.liked)).slice(0, 2000),
     playlists,
     followedArtists: toArray<string>(remote?.followedArtists).filter(
       (s) => typeof s === 'string' && s.trim(),
@@ -101,12 +102,30 @@ function mergePlaylists(local: Playlist[], remote: Playlist[]): Playlist[] {
 
 function snapshot(): RemoteLibrary {
   const s = useLibrary.getState()
+  // Bounded + sanitised at the write boundary: a corrupt/huge local
+  // library must never be pushed wholesale into RTDB (quota abuse of
+  // the user's own node, and one bad field rejecting the whole set).
   return {
-    liked: s.liked,
-    playlists: s.playlists,
-    followedArtists: s.followedArtists,
-    savedAlbums: s.savedAlbums,
-    recent: s.recent,
+    liked: sanitizeTracks(s.liked).slice(0, 2000),
+    playlists: s.playlists.slice(0, 200).map((p) => ({
+      id: cleanText(p.id, 200) || 'playlist',
+      name: cleanPlaylistName(p.name),
+      description: cleanPlaylistDescription(p.description),
+      tracks: sanitizeTracks(p.tracks).slice(0, 1000),
+      createdAt: Number.isFinite(p.createdAt) ? p.createdAt : Date.now(),
+    })),
+    followedArtists: s.followedArtists
+      .map((a) => cleanText(a, 120))
+      .filter(Boolean)
+      .slice(0, 500),
+    savedAlbums: s.savedAlbums.slice(0, 200).map((a) => ({
+      key: cleanText(a.key, 300),
+      title: cleanText(a.title, 300, 'Album'),
+      artist: cleanText(a.artist, 300),
+      artwork: safeHttpsUrl(a.artwork),
+      tracks: sanitizeTracks(a.tracks).slice(0, 500),
+    })),
+    recent: sanitizeTracks(s.recent).slice(0, 40),
     meta: s.meta ?? emptyMeta(),
     updatedAt: Date.now(),
   }

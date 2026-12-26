@@ -2,6 +2,7 @@ import { loadFirebase } from './firebase'
 import type { Track } from '../types'
 import { cleanTitle, creditLine } from '../utils/format'
 import { scheduleIdle } from '../utils/idle'
+import { cleanDisplayName, safeHttpsUrl } from '../utils/validate'
 
 /**
  * Admin + presence + global stats (Firebase RTDB).
@@ -96,7 +97,7 @@ function getSessionId(): string {
       sessionStorage.setItem('vibeify-session-id', sessionId)
     }
   } catch {
-    sessionId = Math.random().toString(36).slice(2, 14)
+    sessionId = crypto.randomUUID?.().replace(/-/g, '') ?? Math.random().toString(36).slice(2, 14)
   }
   return sessionId
 }
@@ -153,7 +154,7 @@ async function writePresence(started: boolean) {
     // set() also scrubs any legacy uid/email/ua fields automatically.
     void started
     const base: PresenceEntry = {
-      name: (identity.name || 'Guest').slice(0, 60),
+      name: cleanDisplayName(identity.name, 'Guest'),
       guest: identity.guest === true,
       page: coarsePage(currentPage),
       startedAt: presenceStartedAt,
@@ -213,7 +214,7 @@ export function setPresenceIdentity(
   user: { displayName: string } | null,
 ) {
   identity = user
-    ? { name: (user.displayName || 'Listener').slice(0, 60), guest: false }
+    ? { name: cleanDisplayName(user.displayName), guest: false }
     : { name: 'Guest', guest: true }
   if (presenceLive) void writePresence(false)
 }
@@ -238,14 +239,9 @@ export async function recordUserProfile(user: {
     // Sanitise to the shape-locked rules: one out-of-shape field
     // (long name, long/non-https photo URL, odd provider) rejects the
     // WHOLE update and the user never appears in Registered users.
-    const photo =
-      typeof user.photoURL === 'string' &&
-      /^https:\/\//i.test(user.photoURL) &&
-      user.photoURL.length <= 500
-        ? user.photoURL
-        : null
+    const photo = safeHttpsUrl(user.photoURL, 500) || null
     await update(node, {
-      name: (user.displayName || 'Listener').slice(0, 80),
+      name: cleanDisplayName(user.displayName).slice(0, 80),
       email: user.email.trim().toLowerCase(),
       photoURL: photo,
       provider: user.provider === 'google' ? 'google' : 'email',
