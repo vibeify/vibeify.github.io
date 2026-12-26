@@ -189,14 +189,17 @@ export function sanitizeTrack(v: unknown): Track | null {
     return /^https:\/\//i.test(u) && u.length <= 2048 ? u : ''
   }
   return {
-    id: id.slice(0, 200),
+    // External-catalog ids embed title+artist (up to ~340 chars);
+    // slicing at 200 corrupted them, so liked/queued long-title
+    // tracks could never resolve a stream after reload.
+    id: id.slice(0, 512),
     title: title.slice(0, 300),
     artist: (asText(t.artist).trim() || 'Unknown artist').slice(0, 300),
     duration: Number.isFinite(duration) && duration > 0 && duration < 86400 ? duration : 0,
     artwork: art(t.artwork),
     albumArtwork: art(t.albumArtwork) || undefined,
     primaryArtist: asText(t.primaryArtist).trim().slice(0, 120) || undefined,
-    source: t.source === 'itunes' || t.source === 'deezer' ? t.source : undefined,
+    source: t.source === 'itunes' || t.source === 'deezer' || t.source === 'audius' || t.source === 'musicbrainz' ? t.source : undefined,
     previewUrl: art(t.previewUrl) || undefined,
   }
 }
@@ -257,6 +260,19 @@ const SUFFIXES = [
   // copy normalises to just "pogaru", so strip the bare suffix too or
   // both copies slip past dedupe as different songs.
   'title track',
+  // Same recording re-uploaded under a variant label: every one of
+  // these used to survive as a separate card next to the original.
+  'original version', 'movie version', 'film version', 'album version',
+  'single version', 'radio edit', 'extended version', 'extended mix',
+  'club mix', 'dance mix', 'dj remix', 'jhankar beats', 'jhankar',
+  'acoustic version', 'piano version', 'guitar version', 'flute version',
+  'instrumental version', 'instrumental', 'karaoke version', 'karaoke',
+  'live version', 'live', 'acoustic', 'mashup', 'medley', 'jukebox',
+  'non stop', 'nonstop', 'all songs', 'best songs', 'top songs',
+  'new version', 'remastered', 'remaster', 'official music video',
+  'music video', 'video song', 'audio song', 'mp3 song', 'mp3',
+  'whatsapp status', 'status video', 'ringtone', 'female cover',
+  'male cover', 'duet', 'reprise version', 'slow version', 'fast version',
 ]
 
 const normCache = new Map<string,string>()
@@ -268,6 +284,8 @@ export const normTitle = (t: string): string => {
 }
 const normTitleRaw = (t: string) => {
   let s = cleanTitle(asText(t)).toLowerCase()
+    // Fold Latin diacritics (Beyoncé/Beyonce, Señor/Senor copies).
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/\(.*?\)/g, ' ')
     .replace(/\[.*?\]/g, ' ')
     .replace(/\bfeat\.?\b.*$/, ' ')
@@ -278,14 +296,29 @@ const normTitleRaw = (t: string) => {
     .replace(/\b(19|20)\d{2}\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+  // Transliteration folding (dedupe key only, never display): the same
+  // Hindi/Punjabi song is catalogued as Raataan/Rataan, Phir/Fir,
+  // Woh/Voh, Zindagi/Jindagi, Qismat/Kismat by different sources and
+  // every spelling used to show as its own card. Collapsing doubled
+  // letters + ph/v/z/q variants makes those copies one song again.
+  s = s.split(' ').map((w) => /^[a-z0-9]+$/.test(w)
+    ? w.replace(/ph/g, 'f').replace(/v/g, 'w').replace(/z/g, 'j')
+        .replace(/q/g, 'k').replace(/(.)\1+/g, '$1')
+    : w).join(' ')
   let changed = true
   while (changed) {
     changed = false
     for (const suf of SUFFIXES) {
-      if (s.endsWith(' ' + suf)) {
-        s = s.slice(0, -(suf.length + 1)).trim()
+      const folded = suf.replace(/ph/g, 'f').replace(/v/g, 'w').replace(/z/g, 'j')
+        .replace(/q/g, 'k').replace(/(.)\1+/g, '$1')
+      if (s.endsWith(' ' + folded)) {
+        s = s.slice(0, -(folded.length + 1)).trim()
         changed = true
       }
+    }
+    // "Official Video Tum Hi Ho" style prefixes.
+    for (const pre of ['oficial wideo', 'oficial audio', 'oficial', 'ful song', 'new song', 'latest song']) { // folded spellings
+      if (s.startsWith(pre + ' ')) { s = s.slice(pre.length + 1).trim(); changed = true }
     }
   }
   return s
@@ -311,6 +344,20 @@ const titleTokens = (t: string) => {
  * collapses original + remix/lofi/cover/lyrical variants and copies
  * credited to slightly different artist strings.
  */
+const editDist1 = (a: string, b: string): boolean => {
+  if (a === b) return true
+  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false
+  let i = 0, j = 0, edits = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue }
+    if (++edits > 1) return false
+    if (a.length > b.length) i++
+    else if (b.length > a.length) j++
+    else { i++; j++ }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1
+}
+
 export function sameSong(
   a: { title: string; artist: string },
   b: { title: string; artist: string },
@@ -319,15 +366,38 @@ export function sameSong(
   const tb = normTitle(b.title)
   if (!ta || !tb) return false
   if (ta === tb) return true
-  const A = titleTokens(a.title)
-  const B = titleTokens(b.title)
-  if (A.size < 2 || B.size < 2) return false
-  const inter = [...A].filter((w) => B.has(w)).length
-  const jaccard = inter / (A.size + B.size - inter)
-  const contained = inter === Math.min(A.size, B.size)
-  if (jaccard < 0.8 && !contained) return false
-  const aa = artistTokens(a.artist)
-  return [...artistTokens(b.artist)].some((tok) => aa.has(tok))
+  const A = [...titleTokens(a.title)]
+  const B = [...titleTokens(b.title)]
+  const artistShared = (() => {
+    const aa = artistTokens(a.artist)
+    return [...artistTokens(b.artist)].some((tok) => aa.has(tok))
+  })()
+  // One-word title + a sequel/variant word ("Pasoori" / "Pasoori Nu",
+  // "Heeriye" / "Heeriye Reprise" already suffix-stripped): same card
+  // to a listener when the artist matches.
+  if (Math.min(A.length, B.length) === 1 && Math.max(A.length, B.length) <= 2) {
+    const one = A.length === 1 ? A[0] : B[0]
+    const other = A.length === 1 ? B : A
+    return artistShared && one.length >= 4 && other.some((w) => editDist1(w, one))
+  }
+  if (A.length < 2 || B.length < 2) return false
+  // Fuzzy token match: one typo/transliteration letter per long word
+  // (Kesariya/Kesaria, Chaleya/Chaliya) still counts as the same word.
+  const usedB = new Set<number>()
+  let inter = 0
+  for (const w of A) {
+    const at = B.findIndex((x, i) => !usedB.has(i) && editDist1(x, w))
+    if (at >= 0) { usedB.add(at); inter++ }
+  }
+  const jaccard = inter / (A.length + B.length - inter)
+  const contained = inter === Math.min(A.length, B.length)
+  if (jaccard < 0.75 && !contained) return false
+  if (artistShared) return true
+  // Copies credited to a label/composer instead of the singer
+  // ("Tum Hi Ho - Mithoon" by T-Series vs Arijit Singh) share no artist
+  // token; a 3+ word title fully contained in the other is the same
+  // song regardless of credit.
+  return contained && Math.min(A.length, B.length) >= 3
 }
 
 /** Stable identity key for a song (title-led; variants share the key). */
@@ -346,26 +416,40 @@ const betterCopy = (a: Track, b: Track): Track => {
 export function dedupe(tracks: Track[]): Track[] {
   const out: Track[] = []
   const seenIds = new Set<string>()
+  // Index by EVERY title token, not just the first: "Arijit Singh -
+  // Tum Hi Ho" starts with the artist, so first-token bucketing never
+  // compared it with "Tum Hi Ho" in lists over 60 (artist page!) and
+  // the same song showed again and again.
   const buckets = new Map<string, number[]>()
+  // Bucket keys: each token plus its 4-letter prefix, so a one-letter
+  // spelling variant (Kesariya/Kesaria) still lands in a shared bucket
+  // and gets compared instead of slipping through uncompared.
+  const bucketKeys = (t: Track) => [...titleTokens(t.title)].flatMap((tok) =>
+    tok.length >= 5 ? [tok, `#${tok.slice(0, 4)}`] : [tok])
+  const indexTrack = (t: Track, idx: number) => {
+    for (const tok of bucketKeys(t)) {
+      const b = buckets.get(tok) || []
+      if (!b.includes(idx)) b.push(idx)
+      buckets.set(tok, b)
+    }
+  }
   for (const t of tracks) {
     if (!t?.title) continue
     if (t.id && seenIds.has(t.id)) continue
-    const first = normTitle(t.title).split(' ')[0] || ''
-    const cand = buckets.get(first) || []
+    const cand = new Set<number>()
+    for (const tok of bucketKeys(t))
+      for (const i of buckets.get(tok) || []) cand.add(i)
     let at = -1
     for (const i of cand) if (sameSong(out[i], t)) { at = i; break }
-    if (at < 0 && first) {
-      // contained-title variants may start differently; only scan when small
-      if (out.length < 60) at = out.findIndex((o) => sameSong(o, t))
-    }
     if (at >= 0) {
       // Keep the better copy (full-length/original) in the first slot.
       out[at] = betterCopy(out[at], t)
+      indexTrack(out[at], at)
       if (t.id) seenIds.add(t.id)
       continue
     }
     const idx = out.length; out.push(t)
-    if (first) { const b = buckets.get(first) || []; b.push(idx); buckets.set(first, b) }
+    indexTrack(t, idx)
     if (t.id) seenIds.add(t.id)
   }
   return out
@@ -510,10 +594,10 @@ export function deriveAlbums(tracks: Track[]): Album[] {
   const map = new Map<string, Album>()
   for (const t of tracks) {
     const title = albumTitleOf(t)
-    const key = title.toLowerCase()
+    const key = normTitle(title) || title.toLowerCase()
     const existing = map.get(key)
     if (existing) {
-      if (!existing.tracks.some((x) => x.id === t.id)) existing.tracks.push(t)
+      if (!existing.tracks.some((x) => x.id === t.id || sameSong(x, t))) existing.tracks.push(t)
     } else {
       map.set(key, {
         key,
@@ -536,7 +620,7 @@ export function deriveArtists(tracks: Track[]): Artist[] {
     for (const name of asText(t.artist).split(',').map((p) => p.trim()).filter((p) => p && !NON_ARTIST_CREDIT.test(p)).slice(0, 3)) {
       const existing = map.get(name.toLowerCase())
       if (existing) {
-        if (!existing.tracks.some((x) => x.id === t.id)) existing.tracks.push(t)
+        if (!existing.tracks.some((x) => x.id === t.id || sameSong(x, t))) existing.tracks.push(t)
       } else {
         map.set(name.toLowerCase(), { name, tracks: [t] })
       }
@@ -548,3 +632,41 @@ export function deriveArtists(tracks: Track[]): Artist[] {
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
 
 export const slugify = (s: string) => asText(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+
+/**
+ * Confidence that a catalog candidate is the SAME recording the
+ * listener picked (stream resolution). 0 = do not play it.
+ * Title must be the same song (sameSong), version tags must agree
+ * (a remix/lofi/karaoke request must not silently play the original
+ * or vice versa), and an artist-token match raises confidence.
+ * Callers require >= 60 and pick the highest scorer — never the
+ * first search result.
+ */
+const VERSION_TAGS = [
+  'remix', 'lofi', 'slowed', 'sped up', 'karaoke', 'instrumental',
+  'live', 'cover', 'reprise', 'acoustic', 'mashup', 'jhankar',
+]
+const versionTagsOf = (title: string): Set<string> => {
+  const t = ` ${asText(title).toLowerCase()} `
+  return new Set(VERSION_TAGS.filter((tag) => t.includes(tag)))
+}
+export function matchConfidence(
+  want: { title: string; artist: string; duration?: number },
+  candidate: { title: string; artist: string; duration?: number },
+): number {
+  if (!sameSong(want, candidate)) return 0
+  const wantTags = versionTagsOf(want.title)
+  const candTags = versionTagsOf(candidate.title)
+  for (const tag of wantTags) if (!candTags.has(tag)) return 0
+  for (const tag of candTags) if (!wantTags.has(tag)) return 0
+  let score = 60
+  if (normTitle(want.title) === normTitle(candidate.title)) score += 15
+  const wantArtists = artistTokens(want.artist)
+  if ([...artistTokens(candidate.artist)].some((tok) => wantArtists.has(tok))) score += 20
+  if (want.duration && candidate.duration) {
+    const diff = Math.abs(want.duration - candidate.duration)
+    if (diff <= 3) score += 5
+    else if (diff > 45) score -= 25
+  }
+  return Math.max(0, Math.min(100, score))
+}
