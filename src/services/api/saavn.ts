@@ -205,7 +205,7 @@ export async function searchRich(query: string, min = 14, signal?: AbortSignal):
 
 /** Artist page pool (iTunes+Deezer+Audius), paginated for infinite scroll. */
 export async function searchArtist(name: string, page = 0, signal?: AbortSignal): Promise<Track[]> {
-  return rankTracks(dedupe(await searchArtistCatalog(name, page, signal)), name)
+  return rankTracks(dedupe(await searchArtistCatalog(name, page, signal)), name, { artistIntent: true })
 }
 
 /** Distinct English titles, one best track each (catalog returns covers). */
