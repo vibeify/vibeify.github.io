@@ -266,6 +266,25 @@ export function applyQuality(url: string, kbps?: number): string {
   return url.replace(/_(\d+)(\.(?:mp4|m4a))(\?.*)?$/i, `_${kbps}$2$3`)
 }
 
+/**
+ * Cache-only peek: a still-fresh stream URL with ZERO network, or
+ * null. Download uses this to decide between a cached-audio save and
+ * a CDN fetch that costs no Cloudflare API call.
+ */
+export function peekStreamCache(id: string, kbps?: number): string | null {
+  if (!id || typeof id !== 'string') return null
+  let key = id
+  if (isExtId(id)) {
+    loadResolved()
+    const known = resolvedIds.get(hashId(id))
+    if (!known) return null
+    key = known
+  }
+  const hit = streamCache.get(key)
+  if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
+  return null
+}
+
 export async function getStreamUrl(
   id: string,
   force = false,

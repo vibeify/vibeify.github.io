@@ -88,6 +88,11 @@ const HOST_LIMITS: Record<string, { concurrency: number; spacingMs: number }> = 
   'api.lyrics.ovh': { concurrency: 2, spacingMs: 150 },
   'api.deezer.com': { concurrency: 4, spacingMs: 60 },
   'itunes.apple.com': { concurrency: 4, spacingMs: 80 },
+  // MusicBrainz asks for <=1 req/s per client; ListenBrainz/Wikipedia
+  // are gentle public APIs — keep bursts small, cache does the rest.
+  'musicbrainz.org': { concurrency: 1, spacingMs: 1100 },
+  'labs.api.listenbrainz.org': { concurrency: 2, spacingMs: 300 },
+  'en.wikipedia.org': { concurrency: 3, spacingMs: 100 },
 }
 const DEFAULT_LIMIT = { concurrency: 4, spacingMs: 60 }
 
