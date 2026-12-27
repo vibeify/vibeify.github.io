@@ -2,12 +2,13 @@
  * Pure Google sign-in flow decisions + Firebase error mapping.
  * Kept dependency-free so the rules are unit-testable without Firebase.
  *
- * Why mobile goes redirect-first: signInWithPopup on phone Chrome opens
- * a cross-origin auth window that mobile browsers frequently block,
- * partition storage for, or close when the app switches — surfacing as
- * popup-closed / internal errors with no way forward. Redirect is the
- * flow Firebase documents for mobile; getRedirectResult on return
- * completes it (handled in store/auth init).
+ * Why mobile uses Google Identity Services first: Firebase redirect
+ * completes on the cross-domain authDomain, whose storage phone
+ * Chrome partitions — getRedirectResult then fails with
+ * auth/internal-error (Krishna's phone, 2026-12-28). GIS returns an
+ * ID token to this origin and signInWithCredential exchanges it, so
+ * no cross-domain storage is involved. Without a GIS client ID the
+ * order is popup, then redirect as the last fallback.
  */
 
 export interface GoogleFlowEnv {
@@ -18,12 +19,16 @@ export interface GoogleFlowEnv {
   coarsePointer: boolean
   /** Installed PWA (display-mode: standalone) — popups cannot open. */
   standalone: boolean
+  /** OAuth Web client ID configured for GIS. */
+  hasGisClientId?: boolean
 }
 
-export function googleSignInStrategy(env: GoogleFlowEnv): 'popup' | 'redirect' {
-  if (env.standalone) return 'redirect'
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(env.userAgent)) return 'redirect'
-  if (env.coarsePointer && env.width <= 820) return 'redirect'
+export function googleSignInStrategy(env: GoogleFlowEnv): 'gis' | 'popup' {
+  const mobile =
+    env.standalone ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(env.userAgent) ||
+    (env.coarsePointer && env.width <= 820)
+  if (mobile && env.hasGisClientId) return 'gis'
   return 'popup'
 }
 
@@ -64,7 +69,12 @@ export function friendlyAuthError(err: unknown): string {
     case 'auth/web-storage-unsupported':
       return 'Your browser is blocking site storage, which sign-in needs. Allow cookies/site data for this site and try again.'
     case 'auth/internal-error':
-      return 'Google sign-in hit a browser error. Check your connection and try again.'
+      return 'Your browser blocked the Google sign-in storage. Try again, or log in with email below.'
+    case 'auth/gis-not-displayed':
+    case 'auth/gis-unavailable':
+      return 'Google sign-in could not open here. Try again, or log in with email below.'
+    case 'auth/google-setup-incomplete':
+      return 'Google sign-in setup is incomplete on this site. Log in with email below.'
     case 'auth/account-exists-with-different-credential':
       return 'An account already exists with this email using a different sign-in method. Log in with email/password instead.'
     case 'auth/credential-already-in-use':
