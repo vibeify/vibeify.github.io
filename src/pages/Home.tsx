@@ -409,19 +409,6 @@ export default function Home() {
     })
   }
   const { recent, liked, savedAlbums, followedArtists } = snapshot
-  // Cloud library merges a moment after login; refresh the snapshot
-  // once shortly after an account change so synced likes/history
-  // appear without waiting for the next visit. Playback never does this.
-  useEffect(() => {
-    if (!currentUid) return
-    const t = setTimeout(() => {
-      const lib = useLibrary.getState()
-      setSnapshot((prev) => prev.uid === currentUid
-        ? { uid: currentUid, recent: lib.recent, liked: lib.liked, savedAlbums: lib.savedAlbums, followedArtists: lib.followedArtists }
-        : prev)
-    }, 3500)
-    return () => clearTimeout(t)
-  }, [currentUid])
   const cachedUser = useAuth((s) => s.cachedUser)
   const authLoading = useAuth((s) => s.loading)
   const user = verifiedUser ?? (authLoading ? cachedUser : null)
