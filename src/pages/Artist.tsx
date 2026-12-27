@@ -11,6 +11,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import { friendlyApiError, isAbortError, searchArtist } from '../services/api/saavn'
+import { wikipediaArtist, type WikipediaArtist } from '../services/api/freeServices'
 import type { Track } from '../types'
 import { countLabel, dedupe, deriveAlbums, hiResArtwork } from '../utils/format'
 
@@ -29,9 +30,10 @@ export default function ArtistPage() {
   const [nonce, setNonce] = useState(0)
   const [shownFor, setShownFor] = useState(decoded)
   const [albumsExpanded, setAlbumsExpanded] = useState(false)
+  const [about, setAbout] = useState<WikipediaArtist | null>(null)
   if (shownFor !== decoded) {
     setShownFor(decoded); setRawTracks([]); setLoading(!!decoded)
-    setError(null); setPage(0); setHasMore(true); setAlbumsExpanded(false)
+    setError(null); setPage(0); setHasMore(true); setAlbumsExpanded(false); setAbout(null)
   }
   const retry = useCallback(() => { setLoading(true); setError(null); setPage(0); setHasMore(true); setNonce((n) => n + 1) }, [])
   useEffect(() => {
@@ -107,6 +109,16 @@ export default function ArtistPage() {
   })
   // Real artist photo for the header — never a song poster.
   const artistImage = useArtistImage(decoded)
+  // Wikipedia biography (no key, cached 30 days). Loads alongside the
+  // catalog, never blocks it; absent page = no About section.
+  useEffect(() => {
+    if (!decoded) return
+    const ctrl = new AbortController()
+    wikipediaArtist(decoded, ctrl.signal)
+      .then((w) => { if (!ctrl.signal.aborted) setAbout(w) })
+      .catch(() => {})
+    return () => ctrl.abort()
+  }, [decoded])
 
   return (
     <PageShell>
@@ -230,6 +242,21 @@ export default function ArtistPage() {
               </button>
             </div>
           )}
+        </Section>
+      )}
+      {about && (
+        <Section eyebrow="About" title={`About ${decoded}`}>
+          <div className="px-5 md:px-8">
+            <p className="max-w-3xl text-[14px] leading-relaxed text-silver">{about.bio}</p>
+            <a
+              href={about.url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-flex min-h-[44px] items-center text-[13px] font-bold text-cream underline decoration-cream/30 underline-offset-4"
+            >
+              Read more on Wikipedia
+            </a>
+          </div>
         </Section>
       )}
     </PageShell>
