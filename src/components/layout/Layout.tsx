@@ -9,7 +9,6 @@ import { useLibrary } from '../../store/library'
 import { usePlayer } from '../../store/player'
 import { useUi } from '../../store/ui'
 import { Logo } from '../common/Logo'
-import { AdBreakOverlay, DailyAdModal } from '../common/AdSlot'
 import { PlayerBar } from '../player/Player'
 import { Toasts } from '../modals/Toasts'
 import { preloadRoute } from '../../app/routes'
@@ -52,6 +51,15 @@ const ShortcutsModal = lazy(() =>
 )
 const AboutModal = lazy(() =>
   import('../modals/Modals').then((m) => ({ default: m.AboutModal })),
+)
+// Ad overlays are not first-paint UI: keep AdSlot (and its AdSense
+// wiring) out of the entry chunk. They mount in parallel with Home
+// and register the ad-break handler well before any song ends.
+const DailyAdModal = lazy(() =>
+  import('../common/AdSlot').then((m) => ({ default: m.DailyAdModal })),
+)
+const AdBreakOverlay = lazy(() =>
+  import('../common/AdSlot').then((m) => ({ default: m.AdBreakOverlay })),
 )
 
 const NAV = [
@@ -849,8 +857,10 @@ export function Layout() {
           </>
         )}
       </Suspense>
-      <DailyAdModal />
-      <AdBreakOverlay />
+      <Suspense fallback={null}>
+        <DailyAdModal />
+        <AdBreakOverlay />
+      </Suspense>
       <Suspense fallback={null}>
         {authEverOpened && <AuthModal />}
         {settingsEverOpened && <SettingsModal />}
