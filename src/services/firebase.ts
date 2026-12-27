@@ -43,7 +43,8 @@ const firebaseConfig = {
  * VITE_GOOGLE_OAUTH_CLIENT_ID. Empty = GIS disabled, popup fallback.
  */
 export const GOOGLE_OAUTH_CLIENT_ID: string =
-  env.VITE_GOOGLE_OAUTH_CLIENT_ID || ''
+  env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
+  '133971192757-kr5ag855qp6k880d2m9gg05na4fgioi8.apps.googleusercontent.com'
 
 /** RTDB base URL — used for the public-read `config` REST fetch. */
 export const DATABASE_URL = firebaseConfig.databaseURL
