@@ -1,7 +1,7 @@
 import type { Track } from '../../types'
-import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, pickBestMatch, rankTracks, type MatchMeta } from '../../utils/format.ts'
+import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, isPreviewDuration, pickBestMatch, rankTracks, type MatchMeta } from '../../utils/format.ts'
 import { httpJson } from './http.ts'
-import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog, type ExtMeta } from './catalog.ts'
+import { catalogDuration, isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog, type ExtMeta } from './catalog.ts'
 
 /**
  * VIBEIFY API service — Krishna's own VIBEIFY API (Created by Krishna),
@@ -114,12 +114,15 @@ async function fetchJSON(
   })
 }
 
-const normalize = (raw: unknown): Track[] => {
+export const normalizeSaavnTracks = (raw: unknown): Track[] => {
   const list = Array.isArray(raw) ? (raw as RawTrack[]) : []
   const tracks = list
     .filter((t) => t && (typeof t.id === 'string' || typeof t.id === 'number') && typeof t.title === 'string' && t.title.trim())
     .map((t) => {
-      const dur = Number(t.duration)
+      // Saavn duration is seconds; catalogDuration guards an ms
+      // value leaking through as a multi-hour song. No preview
+      // rewrite: Saavn has no 30s preview, a short value is real.
+      const dur = catalogDuration(t.duration)
       const albumRaw = typeof t.album === 'string' ? t.album : t.album?.title
       const fromAlbum = t.title.match(/\(From\s+"([^"]+)"/i)?.[1]
       const year = Number(t.releaseYear ?? t.year)
@@ -130,7 +133,8 @@ const normalize = (raw: unknown): Track[] => {
         album: (typeof albumRaw === 'string' && albumRaw.trim() ? albumRaw.trim() : fromAlbum?.trim()) || undefined,
         releaseYear: Number.isInteger(year) && year >= 1900 && year <= 2100 ? year : undefined,
         explicit: typeof t.explicit === 'boolean' ? t.explicit : undefined,
-        duration: Number.isFinite(dur) && dur > 0 ? dur : 0,
+        duration: dur,
+        source: 'saavn' as const,
         artwork: hiResArtwork(typeof t.artworkURL === 'string' ? t.artworkURL : typeof t.albumArtworkURL === 'string' ? t.albumArtworkURL : '') || '',
         albumArtwork: hiResArtwork(typeof t.albumArtworkURL === 'string' ? t.albumArtworkURL : '') || undefined,
       }
@@ -198,7 +202,7 @@ async function searchSaavn(rawQuery: string, signal?: AbortSignal): Promise<Trac
           10000,
           true,
         )) as { tracks?: RawTrack[] }
-        const tracks = dedupe(normalize(data.tracks || []))
+        const tracks = dedupe(normalizeSaavnTracks(data.tracks || []))
         // The catalog occasionally answers 200 with an empty list on the
         // first hit (cold worker); treat that as transient and retry once
         // instead of caching/showing "0 songs".
@@ -293,7 +297,7 @@ export function peekStreamCache(id: string, kbps?: number, matchMeta?: MatchMeta
     loadResolved()
     const known = resolvedIds.get(resolvedKey(id, matchMeta))
     if (!known) return null
-    key = known
+    key = known.split('|')[0]
   }
   const hit = streamCache.get(key)
   if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
@@ -408,7 +412,7 @@ function loadResolved(): void {
     if (!raw || raw.length > 128 * 1024) return
     const obj = JSON.parse(raw) as Record<string, unknown>
     for (const [k, v] of Object.entries(obj).slice(-300)) {
-      if (typeof v === 'string' && v && v.length <= 64) resolvedIds.set(k, v)
+      if (typeof v === 'string' && v && v.length <= 80) resolvedIds.set(k, v)
     }
   } catch { /* private mode / corrupt — memory map still works */ }
 }
@@ -422,6 +426,18 @@ function saveResolved(): void {
     } catch { /* quota — ignore */ }
   }, 1000)
 }
+/**
+ * Canonical duration learned from a previous Saavn resolution, or 0.
+ * Zero network: memory/localStorage mapping only.
+ */
+export function peekResolvedDuration(id: string, matchMeta?: MatchMeta): number {
+  if (!id || !isExtId(id)) return 0
+  loadResolved()
+  const raw = resolvedIds.get(resolvedKey(id, matchMeta))
+  const dur = Number(raw?.split('|')[1])
+  return Number.isFinite(dur) && dur > 0 ? dur : 0
+}
+
 async function resolveExternalStream(
   id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
   matchMeta?: MatchMeta,
@@ -454,14 +470,14 @@ async function resolveExternalStreamInner(
     ? {
         ...parsed,
         ...(matchMeta?.album ? { album: matchMeta.album } : {}),
-        ...(matchMeta?.duration ? { duration: matchMeta.duration } : {}),
+        ...(matchMeta?.duration && !isPreviewDuration(matchMeta.duration) ? { duration: matchMeta.duration } : {}),
         ...(matchMeta?.releaseYear ? { releaseYear: matchMeta.releaseYear } : {}),
         ...(typeof matchMeta?.explicit === 'boolean' ? { explicit: matchMeta.explicit } : {}),
       }
     : null
   const key = resolvedKey(id, meta)
   const known = resolvedIds.get(key)
-  if (known && !force) return getStreamUrl(known, force, kbps, tries, timeoutMs)
+  if (known && !force) return getStreamUrl(known.split('|')[0], force, kbps, tries, timeoutMs)
   if (meta) {
     // Album in the first query narrows same-title candidates at the
     // source; still one search call in the common case.
@@ -480,7 +496,11 @@ async function resolveExternalStreamInner(
         const match = pickBestMatch(meta, found.filter((t) => !isExtId(t.id)))
         if (match) {
           if (resolvedIds.size > 300) resolvedIds.delete(resolvedIds.keys().next().value as string)
-          resolvedIds.set(key, match.id)
+          // Persist the resolved Saavn duration beside the id
+          // ("id|286"): it is the canonical full-song length and
+          // wins over an implausible/preview catalog duration on
+          // the next play, before stream metadata even loads.
+          resolvedIds.set(key, match.duration > 0 ? `${match.id}|${Math.round(match.duration)}` : match.id)
           saveResolved()
           return getStreamUrl(match.id, force, kbps, tries, timeoutMs)
         }

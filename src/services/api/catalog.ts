@@ -1,5 +1,5 @@
 import type { Track } from '../../types'
-import { dedupe } from '../../utils/format.ts'
+import { dedupe, isPreviewDuration } from '../../utils/format.ts'
 import { httpJson } from './http.ts'
 
 /**
@@ -217,7 +217,29 @@ const releaseYearOf = (v?: string): number | undefined => {
   return Number.isInteger(y) && y >= 1900 && y <= 2100 ? y : undefined
 }
 
-interface ItunesResult {
+/**
+ * Canonical catalog duration in seconds. Unit guard: a value that
+ * only makes sense as milliseconds (>3h in "seconds") is converted,
+ * so an ms/s mix-up can never display as a 79-hour song. For the
+ * preview sources (iTunes/Deezer) a ~30s value beside a preview URL
+ * is the preview length, not the song: unknown (0) until another
+ * copy or the resolved stream states the real full duration.
+ */
+export function catalogDuration(
+  raw: unknown,
+  opts: { millis?: boolean; previewSource?: boolean; hasPreview?: boolean } = {},
+): number {
+  let n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  if (opts.millis) n = n >= 3600 ? n / 1000 : n
+  else if (n > 3 * 3600) n = n / 1000
+  const seconds = Math.round(n)
+  if (seconds <= 0 || seconds > 3 * 3600) return 0
+  if (opts.previewSource && opts.hasPreview && isPreviewDuration(seconds)) return 0
+  return seconds
+}
+
+export interface ItunesResult {
   trackName?: string
   artistName?: string
   collectionName?: string
@@ -240,11 +262,16 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
   })) as { results?: ItunesResult[] }
   return (data.results || [])
     .filter((r) => r.trackName?.trim() && r.artistName?.trim())
-    .map((r) => {
+    .map(mapItunesResult)
+}
+
+export function mapItunesResult(r: ItunesResult): Track {
       const title = r.trackName!.trim()
       const artist = r.artistName!.trim()
       const album = r.collectionName?.trim() || undefined
-      const duration = r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0
+      const duration = catalogDuration(r.trackTimeMillis, {
+        millis: true, previewSource: true, hasPreview: !!r.previewUrl,
+      })
       const releaseYear = releaseYearOf(r.releaseDate)
       const explicit = r.trackExplicitness === 'explicit' ? true
         : r.trackExplicitness === 'cleaned' || r.trackExplicitness === 'notExplicit' ? false
@@ -262,10 +289,9 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
         releaseYear,
         explicit,
       }
-    })
 }
 
-interface DeezerTrack {
+export interface DeezerTrack {
   title?: string
   duration?: number
   release_date?: string
@@ -322,14 +348,16 @@ function deezerJsonpCached(path: string): Promise<{ data?: DeezerTrack[] }> {
   return run
 }
 
-const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
+export const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
   list
     .filter((r) => r.title?.trim() && r.artist?.name?.trim())
     .map((r) => {
       const title = r.title!.trim()
       const artist = r.artist!.name!.trim()
       const album = r.album?.title?.trim() || undefined
-      const duration = Number(r.duration) || 0
+      const duration = catalogDuration(r.duration, {
+        previewSource: true, hasPreview: !!r.preview,
+      })
       const releaseYear = releaseYearOf(r.release_date)
       const explicit = typeof r.explicit_lyrics === 'boolean' ? r.explicit_lyrics : undefined
       const id = extId(title, artist, { album, duration, releaseYear, explicit })
@@ -372,7 +400,7 @@ async function audiusSearch(query: string): Promise<Track[]> {
   })) as { data?: AudiusTrack[] }
   return (data.data||[]).filter(r=>r.title?.trim()&&r.user?.name?.trim()).slice(0,25).map(r=>{
     const title=r.title!.trim(), artist=r.user!.name!.trim()
-    const duration = Number(r.duration)||0
+    const duration = catalogDuration(r.duration)
     const releaseYear = releaseYearOf(r.release_date || r.created_at)
     return { id: extId(title,artist,{ duration, releaseYear }), title, artist, duration,
       artwork: r.artwork?.['480x480']||r.artwork?.['150x150']||'', source:'audius' as const,
@@ -388,7 +416,7 @@ async function musicBrainzSearch(query: string): Promise<Track[]> {
   return (data.recordings||[]).filter(r=>r.title?.trim()&&r['artist-credit']?.[0]?.name?.trim()).map(r=>{
     const title=r.title!.trim(), artist=r['artist-credit']![0].name!.trim(), rel=r.releases?.[0]?.id
     const album = r.releases?.[0]?.title?.trim() || undefined
-    const duration = r.length?Math.round(r.length/1000):0
+    const duration = catalogDuration(r.length, { millis: true })
     const releaseYear = releaseYearOf(r['first-release-date'] || r.releases?.[0]?.date)
     return { id: extId(title,artist,{ album, duration, releaseYear }), title, artist, album, duration,
       artwork: rel?`https://coverartarchive.org/release/${rel}/front-500`:'', source:'musicbrainz' as const,
