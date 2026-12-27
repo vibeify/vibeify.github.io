@@ -81,6 +81,7 @@ export function SettingsModal() {
   const installEvent = usePwa((s) => s.installEvent)
   const installed = usePwa((s) => s.installed)
   const promptInstall = usePwa((s) => s.promptInstall)
+  const requestInstall = usePwa((s) => s.requestInstall)
   const updateAvailable = usePwa((s) => s.updateAvailable)
   const applyUpdate = usePwa((s) => s.applyUpdate)
   const verifiedUser = useAuth((s) => s.user)
@@ -667,7 +668,12 @@ export function SettingsModal() {
                         Install
                       </button>
                     ) : (
-                      <span className="flex-none text-[12px] font-semibold text-fog">PWA ready</span>
+                      <button
+                        className="btn-cobalt flex-none rounded-full px-5 py-2.5 text-sm font-bold"
+                        onClick={() => void requestInstall()}
+                      >
+                        Install
+                      </button>
                     )}
                   </Row>
                 )}
