@@ -16,6 +16,7 @@ import { useAuth } from './auth'
 import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { getOfflineUrl, useOffline } from '../services/offline'
+import { cachePlayedAudio } from '../services/audioCache'
 import { cleanTitle, creditLine, dedupe, hiResArtwork, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 import { clampSeek, nextQueueIndex, prevQueueIndex } from '../utils/queue'
@@ -433,6 +434,18 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     recordGlobalPlay(track)
     updateMediaSession(track)
     preloadNext()
+    // Background-store this song's audio (bounded, Data-Saver aware)
+    // so a later download/replay needs zero Cloudflare API calls.
+    // Delayed + low priority: never competes with playback start.
+    if (!offline) {
+      const playedId = track.id
+      const playedUrl = url
+      setTimeout(() => {
+        void cachePlayedAudio(playedId, playedUrl, {
+          dataSaver: useSettings.getState().dataSaver,
+        })
+      }, 4000)
+    }
   } catch (err) {
     if (seq !== loadSeq) return
     loadInFlight = false
