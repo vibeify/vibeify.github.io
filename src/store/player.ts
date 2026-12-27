@@ -250,7 +250,7 @@ function preloadNext() {
     if (conn?.saveData) return
     warmedNextId = nextTrack.id
     preloadNextArtwork(nextTrack)
-    void getStreamUrl(nextTrack.id).catch(() => {
+    void getStreamUrl(nextTrack.id, false, undefined, 1, 6000, true, 'prefetch').catch(() => {
       if (warmedNextId === nextTrack.id) warmedNextId = ''
     })
     return
