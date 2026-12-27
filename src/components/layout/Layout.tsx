@@ -1,6 +1,6 @@
 import {
   Cloud, Compass, Download, Code2, Heart, Home, Keyboard, LayoutGrid, Library, ListMusic, Moon,
-  PartyPopper, Plus, Radio, Search, Settings, ShieldCheck, Sparkles, WifiOff, Wrench, X,
+  Plus, Radio, Search, Settings, ShieldCheck, Sparkles, WifiOff, Wrench, X,
 } from 'lucide-react'
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -72,14 +72,12 @@ const NAV = [
 ]
 
 /** Mobile bottom nav: Features takes the Vibe slot (Vibe stays in the
- *  sidebar, footer and Features page). Party Mode lives once, under
- *  Features in the sidebar menu — no duplicate Party entry. */
+ *  sidebar, footer and Features page). */
 const NAV_MOBILE = NAV.filter((n) => n.to !== '/vibe')
 
 /** New-feature shortcuts under Features in the sidebar menu. */
 const FEATURE_LINKS = [
   { to: '/features?section=ai-dj', label: 'AI DJ', icon: Sparkles },
-  { to: '/features?section=party', label: 'Listen Together', icon: PartyPopper },
   { to: '/features?section=sleep', label: 'Sleep Timer', icon: Moon },
   { to: '/features?section=radio', label: 'Song Radio', icon: Radio },
 ]
@@ -384,13 +382,12 @@ export function Layout() {
       '/search': ['Search · VIBEIFY', 'Search songs, albums and artists on VIBEIFY.'],
       '/vibe': ['Discover Your Vibe · VIBEIFY', 'Pick a mood and let VIBEIFY play it.'],
       '/library': ['Your Library · VIBEIFY', 'Liked songs, playlists and listening history.'],
-      '/party': ['Party Mode · VIBEIFY', 'Start a party, share the link, and let friends add songs and vote in the live queue.'],
-      '/features': ['Features · VIBEIFY', 'AI DJ mood mixes, Party Mode live queue, sleep timer, song radio, crossfade, offline downloads and Wrapped.'],
+      '/features': ['Features · VIBEIFY', 'AI DJ mood mixes, sleep timer, song radio, crossfade, offline downloads and Wrapped.'],
       '/admin': ['Admin · VIBEIFY', 'VIBEIFY admin dashboard.'],
     }
     const known =
       path in titles ||
-      ['/artist/', '/album/', '/playlist/', '/collection/', '/party/'].some((p) => path.startsWith(p))
+      ['/artist/', '/album/', '/playlist/', '/collection/'].some((p) => path.startsWith(p))
     let [title, desc] = titles[path] ?? [
       'Page not found · VIBEIFY',
       'This page does not exist on VIBEIFY.',
@@ -401,7 +398,6 @@ export function Layout() {
       title = routePlaylistName ? `${routePlaylistName} · VIBEIFY` : 'Playlist · VIBEIFY'
       desc = 'Your playlist on VIBEIFY.'
     }
-    if (path.startsWith('/party/')) { title = 'Join the party · VIBEIFY'; desc = 'Add songs and vote in this VIBEIFY party live queue.' }
     if (path.startsWith('/collection/')) {
       const slug = seg('/collection/')
       const name = COLLECTIONS[slug]?.title ?? slug.replace(/-/g, ' ')
@@ -409,7 +405,7 @@ export function Layout() {
       desc = COLLECTIONS[slug]?.blurb ?? `${name} collection on VIBEIFY.`
     }
     const noindex =
-      !known || path === '/library' || path === '/admin' || path.startsWith('/playlist/') || path.startsWith('/party/')
+      !known || path === '/library' || path === '/admin' || path.startsWith('/playlist/')
     return { title, desc, noindex }
   }, [location.pathname, routePlaylistName])
   useEffect(() => {
@@ -752,7 +748,7 @@ export function Layout() {
                     synced lyrics and streaming in HD.
                   </p>
                   <p className="mt-3 text-[12px] text-fog/80">
-                    Crafted by <span className="font-semibold text-cream">Krishna</span>, BCA student &amp; developer.
+                    Crafted by <span className="font-semibold text-cream">Krishna</span>, developer.
                   </p>
                 </div>
                 <div>
