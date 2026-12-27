@@ -1,4 +1,5 @@
-import { getStreamUrl } from './api/saavn'
+import { applyQuality, getStreamUrl, peekStreamCache } from './api/saavn'
+import { getCachedAudio, putPlayCachedAudio } from './audioCache'
 import type { Track } from '../types'
 import { cleanTitle, creditLine } from '../utils/format'
 import { useUi } from '../store/ui'
@@ -62,14 +63,33 @@ export async function downloadTrack(track: Track) {
     // URL, which must never leave this site. The CDN sends ACAO:* and
     // CSP allows it, so the direct blob fetch is the supported route.
     const routes = (url: string) => [url]
-    outer: for (const kbps of [320, 160, 96]) {
+    // Cache-first (Krishna, 2026-12-27): audio already on this device
+    // (offline save / played-song cache) downloads with ZERO
+    // Cloudflare API calls. A lower-quality cached copy is used only
+    // when no fresh stream URL is cached either — otherwise the HD
+    // file comes from the CDN via the cached URL, still zero API.
+    const cached = await getCachedAudio(track.id).catch(() => null)
+    if (cached && (cached.kbps === 0 || cached.kbps >= 320 || !peekStreamCache(track.id, 320))) {
+      blob = cached.blob
+      progress(blob.size, blob.size)
+    }
+    // Resolve the stream URL at most once (cache-first inside
+    // getStreamUrl); quality fallback rewrites the CDN suffix, and a
+    // fresh API resolve happens only if the CDN says the URL expired.
+    let resolvedUrl: string | null = null
+    let downloadedKbps = 320
+    let refreshed = false
+    outer: for (const kbps of blob ? [] : [320, 160, 96]) {
       let parts: Uint8Array[] = []
       let received = 0
       for (let attempt = 0; attempt < 3 && !blob; attempt++) {
-       const streamUrl = safeHttpsUrl(
-         await getStreamUrl(track.id, attempt > 0 || kbps < 320, kbps, 3, 10000, false),
-         4096,
-       )
+       if (!resolvedUrl) {
+         resolvedUrl = safeHttpsUrl(
+           await getStreamUrl(track.id, refreshed, 320, 3, 10000, false),
+           4096,
+         )
+       }
+       const streamUrl = resolvedUrl ? applyQuality(resolvedUrl, kbps) : null
        if (!streamUrl) throw new Error('download failed')
        for (const routeUrl of routes(streamUrl)) {
         try {
@@ -79,7 +99,15 @@ export async function downloadTrack(track: Track) {
             const headers: Record<string, string> = {}
             if (received > 0 && routeUrl.startsWith('https://aac.')) headers.Range = `bytes=${received}-`
             const res = await fetch(routeUrl, { referrerPolicy: 'no-referrer', signal: ctrl.signal, headers })
-            if (!res.ok && res.status !== 206) throw new Error('download failed')
+            if (!res.ok && res.status !== 206) {
+              // Expired signed URL: allow exactly one fresh API resolve.
+              if ([401, 403, 410].includes(res.status) && !refreshed) {
+                refreshed = true
+                resolvedUrl = null
+                parts = []; received = 0
+              }
+              throw new Error('download failed')
+            }
             const type = res.headers.get('content-type') || ''
             if (/text\/html/i.test(type)) throw new Error('not audio')
             if (received > 0 && res.status !== 206) { parts = []; received = 0 }
@@ -98,6 +126,7 @@ export async function downloadTrack(track: Track) {
             if (!received) throw new Error('empty')
             if (total && received < total) throw new Error('incomplete')
             blob = new Blob(parts as BlobPart[], { type: type || 'audio/mp4' })
+            downloadedKbps = kbps
             break outer
           } finally { clearTimeout(timer) }
         } catch { /* next route */ }
@@ -107,6 +136,8 @@ export async function downloadTrack(track: Track) {
     }
     if (!blob) throw new Error('download failed')
     if (!blob.size) throw new Error('empty download')
+    // Keep it on-device: the next download of this song is cache-only.
+    if (!cached || cached.blob !== blob) void putPlayCachedAudio(track.id, blob, downloadedKbps)
     const name =
       `${cleanTitle(track.title)} - ${creditLine(track)}`
         .replace(/[\\/:*?"<>|]/g, '')

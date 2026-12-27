@@ -3,6 +3,7 @@ import { safeHttpsUrl } from '../utils/validate'
 import { persist } from 'zustand/middleware'
 import type { Track } from '../types'
 import { getStreamUrl } from './api/saavn'
+import { getCachedAudio } from './audioCache'
 import { QUALITY_KBPS, useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
 import { cleanTitle } from '../utils/format'
@@ -123,10 +124,15 @@ export async function saveOffline(track: Track): Promise<void> {
   try {
     // Ask the browser to keep our cache (best effort, no prompt on most).
     void navigator.storage?.persist?.().catch(() => false)
+    // Cache-first: audio already on this device (played-song cache)
+    // saves offline with ZERO Cloudflare API calls.
+    const cached = await getCachedAudio(track.id).catch(() => null)
     const kbps = QUALITY_KBPS[useSettings.getState().audioQuality]
-    const url = safeHttpsUrl(await getStreamUrl(track.id, false, kbps, 3, 10000, false), 4096)
-    if (!url) throw new Error('offline download failed')
-    const blob = await fetchWithProgress(url, (p) =>
+    const url = cached
+      ? null
+      : safeHttpsUrl(await getStreamUrl(track.id, false, kbps, 3, 10000, false), 4096)
+    if (!cached && !url) throw new Error('offline download failed')
+    const blob = cached ? cached.blob : await fetchWithProgress(url as string, (p) =>
       useOffline.setState((s) =>
         s.downloading[track.id] == null
           ? s
@@ -193,13 +199,20 @@ export async function clearAllOffline(): Promise<void> {
 
 /** Object URL for a saved song, or null. Caller owns revoking it. */
 export async function getOfflineUrl(id: string): Promise<string | null> {
-  if (!offlineSupported() || !useOffline.getState().items[id]) return null
+  if (!offlineSupported()) return null
   try {
-    const cache = await caches.open(CACHE_NAME)
-    const res = await cache.match(audioKey(id))
-    if (!res) return null
-    const blob = await res.blob()
-    return blob.size ? URL.createObjectURL(blob) : null
+    if (useOffline.getState().items[id]) {
+      const cache = await caches.open(CACHE_NAME)
+      const res = await cache.match(audioKey(id))
+      if (res) {
+        const blob = await res.blob()
+        if (blob.size) return URL.createObjectURL(blob)
+      }
+    }
+    // Played-song cache: replay with zero network / zero API calls.
+    const cached = await getCachedAudio(id).catch(() => null)
+    if (cached?.source === 'playcache') return URL.createObjectURL(cached.blob)
+    return null
   } catch {
     return null
   }

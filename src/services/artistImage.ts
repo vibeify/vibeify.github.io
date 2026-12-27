@@ -14,6 +14,7 @@
  * limit (services/api/http) so a grid of avatars cannot burst.
  */
 import { httpJson, withRateLimit } from './api/http'
+import { wikipediaArtist } from './api/freeServices'
 
 interface DeezerArtist {
   name?: string
@@ -301,6 +302,17 @@ export function getArtistImage(rawName: string): Promise<string | null> {
         if (url) break
       }
       if (!answered) throw new Error('Deezer lookup failed')
+      if (!url) {
+        // Wikipedia photo fallback (no key, exact-title page only):
+        // Deezer has no exact match for some regional/classical
+        // artists, and a real photo beats a monogram. Still never a
+        // song poster. Cached 30 days in the http layer.
+        try {
+          url = (await wikipediaArtist(name))?.photo ?? null
+        } catch {
+          url = null
+        }
+      }
       writeCache(key, url, url ? POSITIVE_TTL : NEGATIVE_TTL, true)
       return url
     } catch {

@@ -1,6 +1,7 @@
 import type { Album, Playlist, Track } from '../types'
 import { cleanTitle, dedupe, leadArtist, normTitle, sameSong, songKey } from '../utils/format.ts'
 import { searchTracks } from './api/saavn.ts'
+import { listenBrainzSimilarArtists } from './api/freeServices.ts'
 
 /**
  * VIBEIFY recommendation engine — explicit HYBRID, fully client-side.
@@ -1457,6 +1458,25 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   }
 }
 
+
+/**
+ * ListenBrainz similar-artist pools (real listening data, no key):
+ * neighbours the curated clusters do not already cover, fetched in
+ * parallel with the curated pools and capped at 1.8 s so radio never
+ * waits on it. Cached 7 days in the http layer, so repeat radio for
+ * the same artist is free. Any failure = curated clusters only.
+ */
+async function listenBrainzPools(
+  name: string,
+  alreadyQueried: string[],
+): Promise<Pool[]> {
+  const neighbours = await withTimeout(listenBrainzSimilarArtists(name, 12), 1800, [] as string[])
+  const covered = new Set(alreadyQueried.map(artistKey))
+  const fresh = neighbours.filter((n) => !covered.has(artistKey(n))).slice(0, 2)
+  if (!fresh.length) return []
+  return fetchPools(fresh.map((q) => ({ q, source: 'similar' })))
+}
+
 // ---------------------------------------------------------------- radio ---
 
 /**
@@ -1481,7 +1501,11 @@ export async function recommendForSeed(
       ? [{ q: profile.topArtists[0].name, source: 'taste' }]
       : []),
   ]
-  let pools = await fetchPools(queries)
+  const [curatedPools, lbPools] = await Promise.all([
+    fetchPools(queries),
+    listenBrainzPools(artist, [artist, ...sims]),
+  ])
+  let pools = [...curatedPools, ...lbPools]
   if (!pools.length) {
     // Every seed search failed/empty — one broad lane retry so autoplay
     // does not just stop; still real catalog results, scored the same.
@@ -1502,11 +1526,15 @@ export async function recommendForArtist(
   count = 25,
 ): Promise<Track[]> {
   const sims = similarArtistsFor(name).slice(0, 3)
-  const pools = await fetchPools([
-    { q: name, source: 'taste' },
-    { q: `best of ${name}`, source: 'taste' },
-    ...sims.map((s) => ({ q: s, source: 'similar' })),
+  const [curatedPools, lbPools] = await Promise.all([
+    fetchPools([
+      { q: name, source: 'taste' },
+      { q: `best of ${name}`, source: 'taste' },
+      ...sims.map((s) => ({ q: s, source: 'similar' })),
+    ]),
+    listenBrainzPools(name, [name, ...sims]),
   ])
+  const pools = [...curatedPools, ...lbPools]
   const scored = scoreAll(pools, profile, { seedArtistKey: artistKey(name) })
   // Artist radio stays artist-led: boost the seed artist's own tracks.
   const boosted = scored.map((r) =>
