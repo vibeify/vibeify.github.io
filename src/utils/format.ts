@@ -364,9 +364,29 @@ export const hidePreviewOnly = (tracks: Track[]): Track[] =>
 export const UNRESOLVABLE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export const UNRESOLVABLE_EVENT = 'vibeify:unresolvable'
 const UNRESOLVABLE_KEY = 'vibeify-unresolvable-v1'
+const UNRESOLVABLE_SEED_CLEARED_KEY = 'vibeify-unresolvable-seed-cleared-v1'
 const UNRESOLVABLE_CAP = 500
 const unresolvable = new Map<string, number>()
+const clearedSeedKeys = new Set<string>()
 let unresolvableLoaded = false
+/**
+ * Recordings verified absent from the full-song source on
+ * 2026-12-27 (exact title+artist searched across every result
+ * page; only other-artist/unrelated tracks returned). Seeding
+ * them means a brand-new visitor never sees these preview-only
+ * songs at all, instead of only after a first failed click —
+ * with zero browsing-time API calls. Each seed expires 30 days
+ * after verification, and a successful play heals it early on
+ * that device, so a recording the catalog later gains returns.
+ */
+const SEEDED_UNRESOLVABLE: { title: string; artist: string; verifiedAt: number }[] = [
+  'Mann Ki Lagan', 'Tere Mast Mast Do Nain', 'Sanson Ki Mala',
+  'Habibi', 'Dil To Bachcha Hai', 'Zaroori Tha', 'Dekhte Dekhte',
+].map((title) => ({
+  title,
+  artist: 'Rahat Fateh Ali Khan',
+  verifiedAt: Date.UTC(2026, 11, 27),
+}))
 const hashIdentity = (input: string): string => {
   let h1 = 0x811c9dc5
   let h2 = 0x01000193
@@ -390,10 +410,26 @@ const identityKeys = (t: { id?: string; title: string; artist: string }): string
   if (t.id) keys.push(hashIdentity(`id|${t.id}`))
   return keys
 }
+let seededKeys: Map<string, number> | null = null
+function seedKeys(): Map<string, number> {
+  if (!seededKeys) {
+    seededKeys = new Map()
+    for (const seed of SEEDED_UNRESOLVABLE) {
+      for (const k of identityKeys(seed)) seededKeys.set(k, seed.verifiedAt)
+    }
+  }
+  return seededKeys
+}
 function loadUnresolvable(now: number): void {
   if (unresolvableLoaded) return
   unresolvableLoaded = true
   try {
+    const cleared = localStorage.getItem(UNRESOLVABLE_SEED_CLEARED_KEY)
+    if (cleared && cleared.length <= 64 * 1024) {
+      for (const k of JSON.parse(cleared) as unknown[]) {
+        if (typeof k === 'string') clearedSeedKeys.add(k)
+      }
+    }
     const raw = localStorage.getItem(UNRESOLVABLE_KEY)
     if (!raw || raw.length > 256 * 1024) return
     const obj = JSON.parse(raw) as Record<string, unknown>
@@ -402,6 +438,11 @@ function loadUnresolvable(now: number): void {
       if (Number.isFinite(at) && now - at < UNRESOLVABLE_TTL_MS) unresolvable.set(k, at)
     }
   } catch { /* private mode / corrupt — memory map still works */ }
+}
+function saveClearedSeedKeys(): void {
+  try {
+    localStorage.setItem(UNRESOLVABLE_SEED_CLEARED_KEY, JSON.stringify([...clearedSeedKeys]))
+  } catch { /* quota — ignore */ }
 }
 function saveUnresolvable(): void {
   try {
@@ -431,10 +472,23 @@ export function clearUnresolvableTrack(
 ): void {
   loadUnresolvable(Date.now())
   let changed = false
-  for (const k of identityKeys(t)) changed = unresolvable.delete(k) || changed
-  if (changed) { saveUnresolvable(); notifyUnresolvable() }
+  let seedChanged = false
+  for (const k of identityKeys(t)) {
+    changed = unresolvable.delete(k) || changed
+    // A successful play also heals a seeded verdict on this device.
+    if (seedKeys().has(k) && !clearedSeedKeys.has(k)) {
+      clearedSeedKeys.add(k)
+      seedChanged = true
+    }
+  }
+  if (changed) saveUnresolvable()
+  if (seedChanged) saveClearedSeedKeys()
+  if (changed || seedChanged) notifyUnresolvable()
 }
 export function clearUnresolvable(): void {
+  // Clear-cache resets this device's own verdicts. Seeded verdicts
+  // are shipped knowledge, not cache, so they stay hidden until
+  // they expire or a successful play heals them.
   unresolvable.clear()
   unresolvableLoaded = true
   try { localStorage.removeItem(UNRESOLVABLE_KEY) } catch { /* ignore */ }
@@ -449,9 +503,13 @@ export function isUnresolvableTrack(
   let pruned = false
   for (const k of identityKeys(t)) {
     const at = unresolvable.get(k)
-    if (at === undefined) continue
-    if (now - at < UNRESOLVABLE_TTL_MS) hit = true
-    else { unresolvable.delete(k); pruned = true }
+    if (at !== undefined) {
+      if (now - at < UNRESOLVABLE_TTL_MS) hit = true
+      else { unresolvable.delete(k); pruned = true }
+    }
+    const seededAt = seedKeys().get(k)
+    if (seededAt !== undefined && !clearedSeedKeys.has(k)
+      && now - seededAt < UNRESOLVABLE_TTL_MS) hit = true
   }
   if (pruned) saveUnresolvable()
   return hit
