@@ -291,7 +291,7 @@ export function AboutModal() {
         and a player that stays with you across every page.
       </p>
       <div className="mt-5 space-y-2.5 rounded-2xl border border-line bg-ink/60 p-4 text-[13px]">
-        <p className="flex flex-wrap justify-between gap-x-4 gap-y-0.5"><span className="text-fog">Crafted by</span><span className="font-semibold text-cream">Krishna — BCA student &amp; developer</span></p>
+        <p className="flex flex-wrap justify-between gap-x-4 gap-y-0.5"><span className="text-fog">Crafted by</span><span className="font-semibold text-cream">Krishna — developer</span></p>
         <p className="flex justify-between gap-4"><span className="text-fog">Version</span><span className="font-semibold text-cream">v1.0.0</span></p>
         <p className="flex flex-wrap justify-between gap-x-4 gap-y-0.5"><span className="text-fog">Stack</span><span className="font-semibold text-cream">React · TypeScript · Tailwind · Firebase</span></p>
       </div>
