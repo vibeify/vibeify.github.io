@@ -309,7 +309,7 @@ function buildCoOccurrence(input: TasteInput): Record<string, Record<string, num
 
   // Playlists are the strongest "these belong together" signal.
   for (const p of input.playlists.slice(0, 40)) {
-    pushSession(p.tracks.slice(0, 200).map((t) => leadArtist(t)), 1)
+    pushSession(p.tracks.slice(0, 60).map((t) => leadArtist(t)), 1)
   }
   // Liked set, chunked so a 500-song liked list is many small sessions
   // (neighbours in the list were saved in the same era of taste), not
@@ -378,7 +378,10 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
   // Like +5, deduped by title (a song liked via two catalog copies is
   // still one signal).
   const likedSeen = new Set<string>()
-  for (const t of input.liked) {
+  // Cap signal scans: liked is newest-first, so the first 250 carry
+  // the taste; scanning all 1000 (regex mood/language per track) on
+  // every profile build froze weak phones for no ranking gain.
+  for (const t of input.liked.slice(0, 250)) {
     const key = normTitle(t.title)
     if (!key || likedSeen.has(key)) continue
     likedSeen.add(key)
@@ -397,8 +400,12 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
   // playlist cannot drown out likes.
   const playlistPerArtist: Record<string, number> = {}
   const playlistSeen = new Set<string>()
+  let playlistScanned = 0
   for (const p of input.playlists) {
     for (const t of p.tracks) {
+      // Bounded scan (40 playlists x 500 tracks was 20k normTitle
+      // calls per build); per-artist caps saturate long before this.
+      if (++playlistScanned > 1200) break
       const titleKey = normTitle(t.title)
       if (!titleKey || playlistSeen.has(titleKey)) continue
       playlistSeen.add(titleKey)
@@ -452,15 +459,15 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
       if (word.length >= 3 && !STOP.has(word)) titleWords[word] = (titleWords[word] || 0) + w
     }
   }
-  input.liked.forEach((t) => learnFrom(t, 1))
+  input.liked.slice(0, 250).forEach((t) => learnFrom(t, 1))
   input.recent.slice(0, 30).forEach((t) => learnFrom(t, 0.6))
-  input.playlists.forEach((pl) => {
-    const leads = [...new Set(pl.tracks.map((t) => leadArtist(t)))]
+  input.playlists.slice(0, 20).forEach((pl) => {
+    const leads = [...new Set(pl.tracks.slice(0, 200).map((t) => leadArtist(t)))]
     leads.forEach((name) => {
       const k = artistKey(name)
       if (k.length >= 3 && !(k in weights)) { co[k] = (co[k] || 0) + 0.8; coNames[k] = name }
     })
-    pl.tracks.slice(0, 40).forEach((t) => learnFrom(t, 0.3))
+    pl.tracks.slice(0, 20).forEach((t) => learnFrom(t, 0.3))
   })
   const coArtists = Object.entries(co)
     .filter(([k]) => !weights[k])
@@ -621,7 +628,7 @@ export function buildTasteProfile(input: TasteInput): TasteProfile {
     likedIds: new Set(input.liked.map((t) => t.id)),
     likedTitles: new Set(input.liked.map((t) => normTitle(t.title))),
     playlistTitles: new Set(
-      input.playlists.flatMap((p) => p.tracks.map((t) => normTitle(t.title))),
+      input.playlists.slice(0, 40).flatMap((p) => p.tracks.slice(0, 50).map((t) => normTitle(t.title))),
     ),
     recentIds: input.recent.map((t) => t.id),
     recentTitles: new Set(input.recent.slice(0, 12).map((t) => normTitle(t.title))),
@@ -1173,14 +1180,23 @@ function filterBundle(bundle: RecoBundle, profile: TasteProfile): RecoBundle {
   }
 }
 
+// Parse cache: getCachedBundle runs during render, and re-parsing a
+// ~200KB bundle JSON on every Home render (whenever the fingerprint
+// had moved) was pure main-thread waste. Identical raw string =
+// identical parsed bundle.
+let storedBundleCache: { raw: string; value: { key: string; at: number; bundle: RecoBundle } | null } | null = null
 function readStoredBundle(): { key: string; at: number; bundle: RecoBundle } | null {
   try {
     if (typeof localStorage === 'undefined') return null
     const raw = localStorage.getItem(BUNDLE_STORAGE_KEY)
-    if (!raw) return null
+    if (!raw) { storedBundleCache = null; return null }
+    if (storedBundleCache?.raw === raw) return storedBundleCache.value
     const parsed = JSON.parse(raw) as { key?: string; at?: number; bundle?: RecoBundle }
-    if (!parsed.key || !parsed.bundle || !Array.isArray(parsed.bundle.madeForYou)) return null
-    return { key: parsed.key, at: parsed.at || 0, bundle: parsed.bundle }
+    const value = !parsed.key || !parsed.bundle || !Array.isArray(parsed.bundle.madeForYou)
+      ? null
+      : { key: parsed.key, at: parsed.at || 0, bundle: parsed.bundle }
+    storedBundleCache = { raw, value }
+    return value
   } catch {
     return null
   }

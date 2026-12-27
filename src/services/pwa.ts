@@ -23,6 +23,15 @@ interface PwaState {
   installDismissed: boolean
   updateAvailable: boolean
   promptInstall: () => Promise<boolean>
+  /** True while the Add-to-Home-Screen instructions modal is open. */
+  installHelpOpen: boolean
+  setInstallHelpOpen: (open: boolean) => void
+  /**
+   * Install button entry point: native install prompt when the
+   * browser offers one, otherwise the instructions modal (iOS
+   * Safari / unsupported). Never an APK download.
+   */
+  requestInstall: () => Promise<void>
   dismissInstall: () => void
   /** Reload into the waiting service-worker version. */
   applyUpdate: () => void
@@ -30,6 +39,8 @@ interface PwaState {
 
 export const usePwa = create<PwaState>((set, get) => ({
   installEvent: null,
+  installHelpOpen: false,
+  setInstallHelpOpen: (open) => set({ installHelpOpen: open }),
   installDismissed: typeof window !== 'undefined' && installDismissedRecently(),
   updateAvailable: false,
   dismissInstall: () => {
@@ -41,6 +52,14 @@ export const usePwa = create<PwaState>((set, get) => ({
     (window.matchMedia?.('(display-mode: standalone)').matches ||
       (navigator as unknown as { standalone?: boolean }).standalone === true),
   applyUpdate: () => window.location.reload(),
+  requestInstall: async () => {
+    if (get().installed) return
+    if (get().installEvent) {
+      await get().promptInstall()
+    } else {
+      set({ installHelpOpen: true })
+    }
+  },
   promptInstall: async () => {
     const event = get().installEvent
     if (!event) return false
