@@ -130,7 +130,7 @@ export async function saveOffline(track: Track): Promise<void> {
     const kbps = QUALITY_KBPS[useSettings.getState().audioQuality]
     const url = cached
       ? null
-      : safeHttpsUrl(await getStreamUrl(track.id, false, kbps, 3, 10000, false), 4096)
+      : safeHttpsUrl(await getStreamUrl(track.id, false, kbps, 3, 10000, false, 'playback', track), 4096)
     if (!cached && !url) throw new Error('offline download failed')
     const blob = cached ? cached.blob : await fetchWithProgress(url as string, (p) =>
       useOffline.setState((s) =>

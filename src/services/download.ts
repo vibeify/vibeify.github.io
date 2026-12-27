@@ -69,7 +69,7 @@ export async function downloadTrack(track: Track) {
     // when no fresh stream URL is cached either — otherwise the HD
     // file comes from the CDN via the cached URL, still zero API.
     const cached = await getCachedAudio(track.id).catch(() => null)
-    if (cached && (cached.kbps === 0 || cached.kbps >= 320 || !peekStreamCache(track.id, 320))) {
+    if (cached && (cached.kbps === 0 || cached.kbps >= 320 || !peekStreamCache(track.id, 320, track))) {
       blob = cached.blob
       progress(blob.size, blob.size)
     }
@@ -85,7 +85,7 @@ export async function downloadTrack(track: Track) {
       for (let attempt = 0; attempt < 3 && !blob; attempt++) {
        if (!resolvedUrl) {
          resolvedUrl = safeHttpsUrl(
-           await getStreamUrl(track.id, refreshed, 320, 3, 10000, false),
+           await getStreamUrl(track.id, refreshed, 320, 3, 10000, false, 'playback', track),
            4096,
          )
        }
