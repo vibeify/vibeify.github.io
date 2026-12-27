@@ -22,9 +22,11 @@ import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { getOfflineUrl, useOffline } from '../services/offline'
 import { cachePlayedAudio } from '../services/audioCache'
-import { cleanTitle, clearUnresolvableTrack, creditLine, dedupe, hidePreviewOnly, hideUnplayable, hiResArtwork, isPreviewDuration, isPreviewStream, isUnresolvableTrack, leadArtist, markUnresolvable, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
+import { cleanTitle, clearUnresolvableTrack, creditLine, dedupe, hidePreviewOnly, hideUnplayable, hiResArtwork, isPreviewDuration, isPreviewStream, leadArtist, markUnresolvable, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 import { clampSeek, nextQueueIndex, prevQueueIndex } from '../utils/queue'
+import { scheduleIdle } from '../utils/idle'
+import { shouldAdvanceOnEnded } from '../utils/stableInputs'
 
 interface PlayerState {
   queue: Track[]
@@ -79,7 +81,27 @@ let loadSeq = 0
 let sessionSeq = 0
 let autoplayFetching = false
 
-let failureStreak = 0
+let endedGuardKey = ''
+/**
+ * Everything that is not the audio itself — recent/history, stats,
+ * global play count, lyrics prefetch, next-track warm-up — runs on
+ * idle AFTER playback starts. Doing it synchronously on the play
+ * path (plus store persists + re-renders) made every tap lag and
+ * could reshuffle rows under the listener.
+ */
+function deferAfterPlay(track: Track) {
+  scheduleIdle(() => {
+    if (usePlayer.getState().current?.id !== track.id) return
+    clearUnresolvableTrack(track)
+    useLibrary.getState().pushRecent(track)
+    useStats.getState().recordPlay(track)
+    recordGlobalPlay(track)
+    prefetchLyrics(track)
+    const { queue, index } = usePlayer.getState()
+    if (queue[index]?.id === track.id) prefetchLyrics(queue[index + 1])
+    preloadNext()
+  }, { timeout: 3000, fallbackDelay: 600 })
+}
 // --- Crossfade + gapless (dual-deck) ---
 // The standby deck preloads the next track. On transition the decks
 // swap: the incoming song starts at once while the outgoing one fades
@@ -317,20 +339,14 @@ async function transitionTo(track: Track, fadeSec: number): Promise<boolean> {
   engine.swap()
   loadedTrackId = track.id
   loadInFlight = false
-  failureStreak = 0
   preloadedId = ''
   plannedForId = ''
   usePlayer.setState({
     current: track, playing: true, buffering: false,
     progress: 0, resumeAt: 0, duration: peekResolvedDuration(track.id, track) || track.duration || 0,
   })
-  prefetchLyrics(track)
-  const { queue, index } = usePlayer.getState()
-  if (queue[index]?.id === track.id) prefetchLyrics(queue[index + 1])
-  useLibrary.getState().pushRecent(track)
-  useStats.getState().recordPlay(track)
-  recordGlobalPlay(track)
   updateMediaSession(track)
+  deferAfterPlay(track)
   const targetVolume = usePlayer.getState().volume
   if (fadeSec > 0) {
     crossfadeRamps(outgoing, incoming, targetVolume, fadeSec * 1000, () => {
@@ -359,7 +375,7 @@ function waitForMetadata(): Promise<void> {
       engine.audio.removeEventListener('canplay', done)
       resolve()
     }
-    const timer = setTimeout(done, 4000) // never block playback on metadata
+    const timer = setTimeout(done, 700) // never block playback on metadata; preview guard also runs on loadedmetadata
     engine.audio.addEventListener('loadedmetadata', done)
     engine.audio.addEventListener('canplay', done)
   })
@@ -403,11 +419,6 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       }
     }, 9000)
   }
-  // Warm the lyrics cache in the background (this track + next in queue)
-  // so opening the lyrics panel is instant, even mid-song.
-  prefetchLyrics(track)
-  const { queue, index } = usePlayer.getState()
-  if (queue[index]?.id === track.id) prefetchLyrics(queue[index + 1])
   try {
     // Chosen quality for the first tries; last retry falls back to the
     // original (320 kbps) URL in case a quality variant is missing.
@@ -446,15 +457,10 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     if (seq !== loadSeq) return
     loadInFlight = false
     clearSlowLoadTimer()
-    failureStreak = 0
+      endedGuardKey = ''
     usePlayer.setState({ playing: true, buffering: false, progress: engine.audio.currentTime })
-    // It plays full — heal any stale unresolvable verdict.
-    clearUnresolvableTrack(track)
-    useLibrary.getState().pushRecent(track)
-    useStats.getState().recordPlay(track)
-    recordGlobalPlay(track)
     updateMediaSession(track)
-    preloadNext()
+    deferAfterPlay(track)
     // Background-store this song's audio (bounded, Data-Saver aware)
     // so a later download/replay needs zero Cloudflare API calls.
     // Delayed + low priority: never competes with playback start.
@@ -482,15 +488,9 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     }
     const fullUnavailable = err instanceof Error && err.message === 'Full song unavailable'
     if (fullUnavailable) {
-      // Remember + purge: this song (and its title+artist variants)
-      // leaves listings and the rest of this queue, so the listener
-      // never taps into the same dead end again.
+      // Remember for NEXT navigation (listings hide it then), but
+      // never purge the queue or reshuffle the page mid-view.
       markUnresolvable(track)
-      const { queue: q0, index: i0 } = usePlayer.getState()
-      const kept = q0.filter((q, i) => i === i0 || !isUnresolvableTrack(q))
-      if (kept.length !== q0.length) {
-        usePlayer.setState({ queue: kept, index: Math.max(0, kept.findIndex((q) => q.id === q0[i0]?.id)) })
-      }
     }
     // Expired/broken stream: refetch a fresh URL up to twice with a
     // short backoff before giving up on this track. A full-song
@@ -502,24 +502,18 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       return loadAndPlay(track, attempt + 1, startAt)
     }
     clearSlowLoadTimer()
-    usePlayer.setState({ playing: false, buffering: false })
-    failureStreak += 1
-    const { queue, index } = usePlayer.getState()
-    if (failureStreak < 3 && queue.length > 1 && index + 1 < queue.length) {
-      useUi.getState().toast(fullUnavailable ? 'Full song unavailable — skipping to next' : 'Track unavailable — skipping to next')
-      void usePlayer.getState().next()
-    } else {
-      failureStreak = 0
-      useUi.getState().toast(
-        navigator.onLine === false
-          ? 'You are offline. Check your connection.'
-          : fullUnavailable ? 'Full song unavailable' : 'Could not play this track.',
-        {
-          actionLabel: 'Retry',
-          onAction: () => void loadAndPlay(track, false, startAt),
-        },
-      )
-    }
+    // NEVER auto-skip (Krishna): stay on this song, honest toast +
+    // Retry. Only user next/prev or genuine track end advances.
+      usePlayer.setState({ playing: false, buffering: false })
+    useUi.getState().toast(
+      navigator.onLine === false
+        ? 'You are offline. Check your connection.'
+        : fullUnavailable ? 'Full song unavailable' : 'Could not play this track.',
+      {
+        actionLabel: 'Retry',
+        onAction: () => void loadAndPlay(track, false, startAt),
+      },
+    )
   }
 }
 
@@ -1255,7 +1249,21 @@ const syncStreamDuration = () => {
         : queue,
   })
 }
-onActiveDeck('loadedmetadata', syncStreamDuration)
+onActiveDeck('loadedmetadata', () => {
+  syncStreamDuration()
+  // Preview guard if metadata arrived after play started (short
+  // metadata wait): stop in place, never skip to next.
+  const { current, playing } = usePlayer.getState()
+  if (current && playing && isPreviewStream(engine.audio.duration, peekResolvedDuration(current.id, current) || current.duration)) {
+    engine.pauseAll()
+    markUnresolvable(current)
+    usePlayer.setState({ playing: false, buffering: false })
+    useUi.getState().toast('Full song unavailable', {
+      actionLabel: 'Retry',
+      onAction: () => void loadAndPlay(current, false, 0),
+    })
+  }
+})
 onActiveDeck('durationchange', syncStreamDuration)
 // Mid-song stall watchdog: 'waiting'/'stalled' with no recovery and
 // no error event used to spin the buffering indicator forever. If the
@@ -1336,6 +1344,16 @@ window.addEventListener('beforeunload', savePosition)
 onActiveDeck('ended', () => {
   clearStallTimer()
   const s = usePlayer.getState()
+  if (!s.current) return
+  // Genuine end only, exactly once per loaded stream: duplicate
+  // 'ended' events must not chain-skip through the queue.
+  const key = `${loadedTrackId}:${engine.audio.src}`
+  if (!shouldAdvanceOnEnded({
+    guardKey: key, lastGuardKey: endedGuardKey,
+    duration: engine.audio.duration, currentTime: engine.audio.currentTime,
+    loadInFlight, transitioning,
+  })) return
+  endedGuardKey = key
   void s.next(true)
 })
 onActiveDeck('error', () => {
