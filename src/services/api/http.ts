@@ -66,7 +66,7 @@ interface HostState {
 }
 
 const HOST_LIMITS: Record<string, { concurrency: number; spacingMs: number }> = {
-  'saavn-extension.work06731.workers.dev': { concurrency: 4, spacingMs: 60 },
+  'vibeify-backup-api.rishabh951932.workers.dev': { concurrency: 4, spacingMs: 60 },
   'lrclib.net': { concurrency: 4, spacingMs: 40 },
   'api.lyrics.ovh': { concurrency: 2, spacingMs: 150 },
   'api.deezer.com': { concurrency: 4, spacingMs: 60 },

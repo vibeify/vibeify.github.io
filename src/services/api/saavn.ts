@@ -4,18 +4,21 @@ import { httpJson } from './http.ts'
 import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog } from './catalog.ts'
 
 /**
- * VIBEIFY API service.
- * Verified live API (2026-12-23):
- *   GET https://saavn-extension.work06731.workers.dev/api/search?q=<query>
+ * VIBEIFY API service — Krishna's own VIBEIFY API (Created by Krishna),
+ * the primary API for search/stream resolution on this website.
+ * Verified live API (2026-12-27):
+ *   GET https://vibeify-backup-api.rishabh951932.workers.dev/api/search?q=<query>
  *     -> { tracks: [{ id, title, artist, duration, artworkURL, albumArtworkURL }] }
- *   GET https://saavn-extension.work06731.workers.dev/api/stream?id=<trackId>
+ *   GET https://vibeify-backup-api.rishabh951932.workers.dev/api/stream?id=<trackId>
  *     -> { url, quality: "320kbps" }
  *   CORS: *  (browser calls from GitHub Pages work)
- * /api/album, /api/artist, /api/playlist, /api/lyrics, /api/song return 404,
- * so album/artist/playlist views are derived from search metadata and
- * Lyrics come from LRCLIB (src/services/lyrics.ts) — never invented.
+ * The API also serves album/artist/playlist/lyrics/trending/charts/
+ * new-releases/top-playlists/home/recommendations/autocomplete; this
+ * module uses search + stream only, catalog/recommendations stay with
+ * iTunes + Deezer + Audius, and lyrics come from LRCLIB
+ * (src/services/lyrics.ts) — never invented.
  */
-const BASE = 'https://saavn-extension.work06731.workers.dev'
+const BASE = 'https://vibeify-backup-api.rishabh951932.workers.dev'
 
 interface RawTrack {
   id: string
