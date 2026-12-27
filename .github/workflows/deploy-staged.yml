@@ -10,35 +10,24 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unpack staged website zip (exclude version/apk)
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           ZIP="$(find staging -maxdepth 1 -type f -name '*.zip' | sort | head -n 1)"
           test -n "$ZIP"
-          echo "Staged zip: $ZIP"
           ls -lh "$ZIP"
-          unzip -l "$ZIP" | head -n 200
+          unzip -l "$ZIP"
           rm -rf /tmp/extracted
           mkdir -p /tmp/extracted
           unzip -q "$ZIP" -d /tmp/extracted
-          SRC=/tmp/extracted
-          if [ ! -f "$SRC/package.json" ]; then
-            PKG="$(find /tmp/extracted -maxdepth 3 -name package.json -not -path '*/node_modules/*' | sort | head -n 1)"
-            test -n "$PKG"
-            SRC="$(dirname "$PKG")"
+          find /tmp/extracted -maxdepth 2 | sort
+          if [ -f /tmp/extracted/package.json ]; then
+            rsync -a --exclude='.git/' --exclude='.github/' --exclude='staging/' --exclude='node_modules/' --exclude='dist/' --exclude='.env' --exclude='version.json' --exclude='*.apk' /tmp/extracted/ ./
+          elif [ -d /tmp/extracted/src ]; then
+            test -f /tmp/extracted/src/App.tsx
+            rsync -a --exclude='version.json' --exclude='*.apk' /tmp/extracted/src/ src/
+          else
+            echo "Unrecognized zip layout" >&2
+            exit 1
           fi
-          echo "Source root: $SRC"
-          test -f "$SRC/package.json"
-          test -f "$SRC/index.html"
-          test -d "$SRC/src"
-          rsync -a --delete \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='staging/' \
-            --exclude='node_modules/' \
-            --exclude='dist/' \
-            --exclude='.env' \
-            --exclude='version.json' \
-            --exclude='*.apk' \
-            "$SRC/" ./
           rm -rf staging
           test -f public/version.json
           test -f public/vibeify.apk
