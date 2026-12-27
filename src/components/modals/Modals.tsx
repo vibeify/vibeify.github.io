@@ -306,7 +306,7 @@ export function AboutModal() {
         </a>
         <button
           onClick={() => { setOpen(false); setShortcutsOpen(true) }}
-          className="btn-glass inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold"
+          className="btn-glass hidden min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold md:inline-flex"
         >
           <Keyboard size={16} /> Keyboard shortcuts
         </button>
