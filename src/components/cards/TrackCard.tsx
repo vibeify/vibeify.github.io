@@ -293,17 +293,20 @@ export const TrackMenu = memo(function TrackMenu({
 export const TrackCard = memo(function TrackCard({ track, queue, reason }: { track: Track; queue?: Track[]; reason?: string }) {
   const isCurrent = usePlayer((st) => st.current?.id === track.id)
   const playing = usePlayer((st) => st.current?.id === track.id && st.playing)
-  const togglePlay = () => {
+  // Stable callbacks: inline closures changed identity every render,
+  // defeating memo for the card's buttons/menu subtree.
+  const togglePlay = useCallback(() => {
     const p = usePlayer.getState()
-    if (isCurrent) void p.toggle()
+    if (p.current?.id === track.id) void p.toggle()
     else void p.playTrack(track, queue)
-  }
+  }, [track, queue])
+  const hoverPrefetch = useCallback(() => prefetchStream(track), [track])
   // cleanTitle/creditLine/leadArtist are regex work; once per render,
   // not 3-4x across aria-labels, links and text.
   const title = cleanTitle(track.title)
   const lead = leadArtist(track)
   return (
-    <article onMouseEnter={() => prefetchStream(track)} style={cvCard} className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
+    <article onMouseEnter={hoverPrefetch} style={cvCard} className="group w-[148px] flex-none snap-start sm:w-[160px] md:w-[190px]">
       <div className="card-art relative aspect-square overflow-hidden rounded-2xl bg-panel">
         <button
           type="button"
@@ -378,16 +381,21 @@ export const TrackRow = memo(function TrackRow({
   const isCurrent = usePlayer((st) => st.current?.id === track.id)
   const playing = usePlayer((st) => st.current?.id === track.id && st.playing)
   const liked = useLibrary((st) => st.isLiked(track))
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const p = usePlayer.getState()
-    if (isCurrent) void p.toggle()
+    if (p.current?.id === track.id) void p.toggle()
     else void p.playTrack(track, queue)
-  }
+  }, [track, queue])
+  const hoverPrefetch = useCallback(() => prefetchStream(track), [track])
+  const onLike = useCallback(() => {
+    const added = useLibrary.getState().toggleLike(track)
+    useUi.getState().toast(added ? 'Added to Liked Songs' : 'Removed from Liked Songs')
+  }, [track])
   const title = cleanTitle(track.title)
   const lead = leadArtist(track)
   return (
     <div
-      onMouseEnter={() => prefetchStream(track)}
+      onMouseEnter={hoverPrefetch}
       style={reason ? cvRowReason : cvRow}
       className={`group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition sm:gap-3 sm:px-3 hover:bg-white/[0.04] ${isCurrent ? 'bg-cobalt/[0.14]' : ''}`}
     >
@@ -436,10 +444,7 @@ export const TrackRow = memo(function TrackRow({
         className="icon-btn h-11 w-11 flex-none"
         aria-label={`${liked ? 'Unlike' : 'Like'} ${title}`}
         aria-pressed={liked}
-        onClick={() => {
-          const added = useLibrary.getState().toggleLike(track)
-          useUi.getState().toast(added ? 'Added to Liked Songs' : 'Removed from Liked Songs')
-        }}
+        onClick={onLike}
       >
         <Heart size={18} className={liked ? 'fill-current text-cobalt-bright' : ''} />
       </button>
