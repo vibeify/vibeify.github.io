@@ -61,3 +61,68 @@ export function shouldRefreshSnapshot(
 ): boolean {
   return snapshotUid !== currentUid
 }
+
+/**
+ * How long a deliberate taste signal waits before recommendations
+ * rebuild. A like must feel instant: rebuilding the taste profile,
+ * refetching pools and recomputing every Home row on the click froze
+ * the page. Likes/follows/playlists therefore coalesce for several
+ * seconds and rebuild on idle; explicit hide/personalize choices act
+ * sooner. The bundle on screen stays put meanwhile.
+ */
+export function tasteRefreshDelayMs(changed: {
+  liked?: boolean
+  followedArtists?: boolean
+  playlists?: boolean
+  savedAlbums?: boolean
+  notInterested?: boolean
+  tasteArtists?: boolean
+  personalized?: boolean
+}): number {
+  if (changed.notInterested || changed.tasteArtists || changed.personalized) return 1200
+  if (changed.liked || changed.followedArtists || changed.playlists || changed.savedAlbums) return 5000
+  return 0
+}
+
+/**
+ * Coalescing deferred runner: repeated schedule() calls collapse into
+ * one run after the quiet delay (never earlier than the soonest
+ * requested deadline), executed via the injected idle scheduler.
+ * Pure/timer-injectable so tests can prove a burst of likes causes
+ * exactly one rebuild, and none synchronously.
+ */
+export function createDeferredRefresher(opts: {
+  run: () => void
+  idle?: (cb: () => void) => () => void
+  now?: () => number
+}) {
+  const now = opts.now ?? Date.now
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let cancelIdle: (() => void) | null = null
+  let dueAt = 0
+  const clear = () => {
+    if (timer) clearTimeout(timer)
+    timer = null
+    cancelIdle?.()
+    cancelIdle = null
+    dueAt = 0
+  }
+  return {
+    schedule(delayMs: number) {
+      const due = now() + Math.max(0, delayMs)
+      // An earlier pending deadline wins: a like must not postpone a
+      // hide/personalize refresh that is already due sooner.
+      if (timer && dueAt <= due) return
+      if (timer) clearTimeout(timer)
+      dueAt = due
+      timer = setTimeout(() => {
+        timer = null
+        dueAt = 0
+        if (opts.idle) cancelIdle = opts.idle(() => { cancelIdle = null; opts.run() })
+        else opts.run()
+      }, Math.max(0, due - now()))
+    },
+    cancel: clear,
+    get pending() { return timer !== null || cancelIdle !== null },
+  }
+}
