@@ -4,9 +4,8 @@
 // so framer-motion + lyrics code load only when actually opened.
 
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, ChevronUp, Download, GripVertical, ListMusic, ListPlus, Check, HardDriveDownload, Loader2, Maximize2, Minimize2, PartyPopper, Radio, Share2, SkipBack, MoreVertical, SkipForward, Sparkles, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Download, GripVertical, ListMusic, ListPlus, Check, HardDriveDownload, Loader2, Maximize2, Minimize2, Radio, Share2, SkipBack, MoreVertical, SkipForward, Sparkles, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { usePlayer } from '../../store/player'
 import { AUDIO_QUALITIES, SPEEDS, useSettings } from '../../store/settings'
 import { useUi } from '../../store/ui'
@@ -307,7 +306,6 @@ export function FullPlayer() {
 }
 
 export function QueueDrawer() {
-  const navigate = useNavigate()
   const sessionLabel = usePlayer((s) => s.sessionLabel)
   const open = usePlayer((s) => s.queueOpen)
   const setOpen = usePlayer((s) => s.setQueueOpen)
@@ -522,12 +520,6 @@ export function QueueDrawer() {
                   className="btn-cobalt flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[12px] font-bold sm:px-4 sm:text-[13px]"
                 >
                   <ListPlus size={16} /> Save as playlist
-                </button>
-                <button
-                  onClick={() => { setOpen(false); navigate('/party') }}
-                  className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-amber-300/40 bg-amber-400/10 px-2 text-[12px] font-bold text-amber-200 transition active:scale-[0.97] sm:px-4 sm:text-[13px]"
-                >
-                  <PartyPopper size={16} /> Listen Together
                 </button>
                 <button
                   onClick={clearQueue}
