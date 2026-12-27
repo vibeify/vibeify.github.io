@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { RepeatMode, Track } from '../types'
-import { getStreamUrl } from '../services/api/saavn'
+import { getStreamUrl, peekResolvedDuration } from '../services/api/saavn'
 import { engine } from '../services/audio/engine'
 import { useLibrary } from './library'
 import { QUALITY_KBPS, useSettings } from './settings'
@@ -22,7 +22,7 @@ import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { getOfflineUrl, useOffline } from '../services/offline'
 import { cachePlayedAudio } from '../services/audioCache'
-import { cleanTitle, creditLine, dedupe, hiResArtwork, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
+import { cleanTitle, creditLine, dedupe, hiResArtwork, isPreviewDuration, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 import { clampSeek, nextQueueIndex, prevQueueIndex } from '../utils/queue'
 
@@ -317,7 +317,7 @@ async function transitionTo(track: Track, fadeSec: number): Promise<boolean> {
   plannedForId = ''
   usePlayer.setState({
     current: track, playing: true, buffering: false,
-    progress: 0, resumeAt: 0, duration: track.duration || 0,
+    progress: 0, resumeAt: 0, duration: peekResolvedDuration(track.id, track) || track.duration || 0,
   })
   prefetchLyrics(track)
   const { queue, index } = usePlayer.getState()
@@ -386,7 +386,7 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     playing: false,
     progress: startAt,
     resumeAt: startAt,
-    duration: track.duration || 0,
+    duration: peekResolvedDuration(track.id, track) || track.duration || 0,
   })
   if (attempt === 0) {
     // A long load must say something — silent buffering reads as broken.
@@ -414,6 +414,17 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     }
     setDeckSrc(engine.audio, url, offline)
     loadedTrackId = track.id
+    const learned = peekResolvedDuration(track.id, track)
+    if (learned && learned !== track.duration) {
+      const { queue, index } = usePlayer.getState()
+      usePlayer.setState({
+        duration: learned,
+        current: { ...track, duration: learned },
+        queue: queue[index]?.id === track.id
+          ? queue.map((q, i) => (i === index ? { ...q, duration: learned } : q))
+          : queue,
+      })
+    }
     engine.setRate(useSettings.getState().speed)
     engine.setVolume(usePlayer.getState().volume)
     engine.setMuted(usePlayer.getState().muted)
@@ -1199,22 +1210,28 @@ async function reloadAtQuality(): Promise<void> {
     void loadAndPlay(current, 2, pos)
   }
 }
-onActiveDeck('loadedmetadata', () => {
+const syncStreamDuration = () => {
   const d = engine.audio.duration
   if (!Number.isFinite(d) || d <= 0) return
   // Real stream duration wins over catalog metadata, and is written
   // back onto current + queue so list and player never disagree.
+  // Exception: a 30s preview fallback must not overwrite a known
+  // full-song duration on the track/queue (cards would flip to 0:30);
+  // the player/seek bar still use the honest stream length.
   const { current, queue, index } = usePlayer.getState()
   const rounded = Math.round(d)
+  const previewOnly = isPreviewDuration(rounded) && (current?.duration || 0) >= 60
   usePlayer.setState({
     duration: d,
-    current: current ? { ...current, duration: rounded } : current,
+    current: current && !previewOnly ? { ...current, duration: rounded } : current,
     queue:
-      current && queue[index]?.id === current.id
+      current && !previewOnly && queue[index]?.id === current.id
         ? queue.map((q, i) => (i === index ? { ...q, duration: rounded } : q))
         : queue,
   })
-})
+}
+onActiveDeck('loadedmetadata', syncStreamDuration)
+onActiveDeck('durationchange', syncStreamDuration)
 // Mid-song stall watchdog: 'waiting'/'stalled' with no recovery and
 // no error event used to spin the buffering indicator forever. If the
 // clock has not moved for 15s while supposedly playing, reload the
