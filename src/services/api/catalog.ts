@@ -53,8 +53,89 @@ async function gated<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> 
     else activeReq--
   }
 }
-const catalogCache = new Map<string, { at: number; data: Track[] }>()
-const catalogInflight = new Map<string, Promise<Track[]>>()
+/* Cache-first catalog pools: fresh 30 min, then stale-while-revalidate
+ * for 6 h — a repeat Home/search/artist visit answers instantly from
+ * memory and refreshes once in the background, so the free catalog
+ * APIs (and Krishna's own API quota downstream) are not re-hit for
+ * rows the listener already has. Background refresh only updates the
+ * cache; it never re-renders Home. Empty pools are remembered for
+ * 60 s only, so a transient failure cannot hide songs for half an
+ * hour but a genuinely empty query does not spam retries either. */
+const CATALOG_FRESH_MS = 30 * 60 * 1000
+const CATALOG_STALE_MS = 6 * 60 * 60 * 1000
+const CATALOG_EMPTY_MS = 60 * 1000
+
+interface SwrCache<T> {
+  get: (key: string, load: () => Promise<T>, signal?: AbortSignal) => Promise<T>
+  clear: () => void
+}
+
+function createSwrCache<T>(maxEntries: number, isEmpty: (data: T) => boolean): SwrCache<T> {
+  const entries = new Map<string, { at: number; data: T }>()
+  const inflight = new Map<string, Promise<T>>()
+  const start = (key: string, load: () => Promise<T>): Promise<T> => {
+    const existing = inflight.get(key)
+    if (existing) return existing
+    const run = load()
+      .then((data) => {
+        if (entries.size >= maxEntries && !entries.has(key)) {
+          // Evict the oldest quarter, never clear everything.
+          for (const oldest of [...entries.keys()].slice(0, Math.ceil(maxEntries / 4))) {
+            entries.delete(oldest)
+          }
+        }
+        entries.set(key, { at: Date.now(), data })
+        return data
+      })
+      .finally(() => inflight.delete(key))
+    inflight.set(key, run)
+    return run
+  }
+  return {
+    get(key, load, signal) {
+      const hit = entries.get(key)
+      if (hit) {
+        const age = Date.now() - hit.at
+        const freshMs = isEmpty(hit.data) ? CATALOG_EMPTY_MS : CATALOG_FRESH_MS
+        if (age < freshMs) return Promise.resolve(hit.data)
+        if (age < CATALOG_STALE_MS && !isEmpty(hit.data)) {
+          // Serve stale instantly; one shared background refresh.
+          void start(key, load).catch(() => {})
+          return Promise.resolve(hit.data)
+        }
+      }
+      const run = start(key, load)
+      if (!signal) return run
+      // Share across signal/no-signal callers (Home row + reco pool
+      // for the same query used to fetch twice). Aborting only ends
+      // this caller's wait; the shared fetch keeps serving others.
+      return new Promise<T>((resolve, reject) => {
+        if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+        signal.addEventListener('abort', onAbort, { once: true })
+        run.then(
+          (v) => { signal.removeEventListener('abort', onAbort); resolve(v) },
+          (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
+        )
+      })
+    },
+    clear() {
+      entries.clear()
+      inflight.clear()
+    },
+  }
+}
+
+const catalogPoolCache = createSwrCache<Track[]>(120, (d) => d.length === 0)
+const artistPoolCache = createSwrCache<Track[]>(60, (d) => d.length === 0)
+
+/** Settings → Clear cache: drop the in-memory catalog pools. */
+export function clearExternalCatalogCache(): void {
+  catalogPoolCache.clear()
+  artistPoolCache.clear()
+  deezerCache.clear()
+  deezerInflight.clear()
+}
 
 const b64url = (s: string): string => {
   const bytes = new TextEncoder().encode(s)
@@ -119,7 +200,7 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
     `&media=music&entity=song&limit=${limit}&country=IN`
   const data = (await httpJson(url, {
     signal, timeoutMs: 9000, retries: 1,
-    cacheTtlMs: 30 * 60 * 1000, staleTtlMs: 24 * 60 * 60 * 1000,
+    cacheTtlMs: 30 * 60 * 1000, staleTtlMs: 24 * 60 * 60 * 1000, swr: true,
     shouldCache: (d: unknown) => Array.isArray((d as { results?: unknown[] })?.results),
   })) as { results?: ItunesResult[] }
   return (data.results || [])
@@ -174,6 +255,34 @@ function deezerJsonp(path: string): Promise<{ data?: DeezerTrack[] }> {
   })
 }
 
+/* Deezer is JSONP, so it cannot use the http.ts IndexedDB cache and
+ * used to refetch on every Home/artist visit. Same cache-first rule
+ * in memory: fresh 30 min, identical in-flight paths share one
+ * script, empty answers remembered 60 s. Raw payloads are cached;
+ * mapDeezer re-runs per call so preview URLs stay registered. */
+const deezerCache = new Map<string, { at: number; data: { data?: DeezerTrack[] } }>()
+const deezerInflight = new Map<string, Promise<{ data?: DeezerTrack[] }>>()
+function deezerJsonpCached(path: string): Promise<{ data?: DeezerTrack[] }> {
+  const hit = deezerCache.get(path)
+  if (hit) {
+    const freshMs = hit.data.data?.length ? CATALOG_FRESH_MS : CATALOG_EMPTY_MS
+    if (Date.now() - hit.at < freshMs) return Promise.resolve(hit.data)
+  }
+  const flying = deezerInflight.get(path)
+  if (flying) return flying
+  const run = deezerJsonp(path)
+    .then((data) => {
+      if (deezerCache.size >= 160 && !deezerCache.has(path)) {
+        for (const oldest of [...deezerCache.keys()].slice(0, 40)) deezerCache.delete(oldest)
+      }
+      deezerCache.set(path, { at: Date.now(), data })
+      return data
+    })
+    .finally(() => deezerInflight.delete(path))
+  deezerInflight.set(path, run)
+  return run
+}
+
 const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
   list
     .filter((r) => r.title?.trim() && r.artist?.name?.trim())
@@ -197,7 +306,7 @@ const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
 
 async function deezerSearch(query: string, limit: number, index: number): Promise<Track[]> {
   if (typeof document === 'undefined') return []
-  const data = await deezerJsonp(`search?q=${encodeURIComponent(query)}&limit=${limit}&index=${index}`)
+  const data = await deezerJsonpCached(`search?q=${encodeURIComponent(query)}&limit=${limit}&index=${index}`)
   return mapDeezer(data.data)
 }
 
@@ -205,7 +314,7 @@ async function deezerSearch(query: string, limit: number, index: number): Promis
 export async function deezerChart(limit = 50): Promise<Track[]> {
   if (typeof document === 'undefined') return []
   try {
-    return mapDeezer((await gated(() => deezerJsonp(`chart/0/tracks?limit=${limit}`))).data)
+    return mapDeezer((await gated(() => deezerJsonpCached(`chart/0/tracks?limit=${limit}`))).data)
   } catch {
     return []
   }
@@ -215,7 +324,7 @@ export async function deezerChart(limit = 50): Promise<Track[]> {
 interface AudiusTrack { title?: string; duration?: number; release_date?: string; created_at?: string; user?: { name?: string }; artwork?: { '480x480'?: string; '150x150'?: string } }
 async function audiusSearch(query: string): Promise<Track[]> {
   const data = (await httpJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=VIBEIFY`, {
-    timeoutMs: 9000, retries: 0, cacheTtlMs: 30*60*1000, staleTtlMs: 24*60*60*1000,
+    timeoutMs: 9000, retries: 0, cacheTtlMs: 30*60*1000, staleTtlMs: 24*60*60*1000, swr: true,
     shouldCache: (d: unknown) => Array.isArray((d as {data?: unknown[]})?.data),
   })) as { data?: AudiusTrack[] }
   return (data.data||[]).filter(r=>r.title?.trim()&&r.user?.name?.trim()).slice(0,25).map(r=>{
@@ -228,7 +337,7 @@ async function audiusSearch(query: string): Promise<Track[]> {
 interface MbRecording { title?: string; length?: number; 'first-release-date'?: string; 'artist-credit'?: {name?:string}[]; releases?: {id?:string; date?:string}[] }
 async function musicBrainzSearch(query: string): Promise<Track[]> {
   const data = (await httpJson(`https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=25`, {
-    timeoutMs: 9000, retries: 0, cacheTtlMs: 60*60*1000, staleTtlMs: 24*60*60*1000,
+    timeoutMs: 9000, retries: 0, cacheTtlMs: 60*60*1000, staleTtlMs: 24*60*60*1000, swr: true,
     shouldCache: (d: unknown) => Array.isArray((d as {recordings?: unknown[]})?.recordings),
   })) as { recordings?: MbRecording[] }
   return (data.recordings||[]).filter(r=>r.title?.trim()&&r['artist-credit']?.[0]?.name?.trim()).map(r=>{
@@ -251,62 +360,27 @@ export async function searchCatalog(
 ): Promise<Track[]> {
   const q = query.trim().slice(0, 120)
   if (!q) return []
-  const cacheKey = `${q.toLowerCase()}|${page}`
-  const hit = catalogCache.get(cacheKey)
-  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
-  const flying = catalogInflight.get(cacheKey)
-  if (flying) {
-    // Share across signal/no-signal callers (Home row + reco pool for
-    // the same query used to fetch twice). Aborting only ends this
-    // caller's wait; the shared fetch keeps serving the others.
-    if (!signal) return flying
-    return new Promise<Track[]>((resolve, reject) => {
-      if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
-      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
-      signal.addEventListener('abort', onAbort, { once: true })
-      flying.then(
-        (v) => { signal.removeEventListener('abort', onAbort); resolve(v) },
-        (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
-      )
-    })
-  }
-  const run = (async (): Promise<Track[]> => {
-  // iTunes + Deezer first (the pools that actually carry this
-  // catalog). Audius/MusicBrainz are thin-result fallbacks only:
-  // firing Audius on every query added ~1/3 more requests to every
-  // Home load (~48 total) for tracks dedupe usually dropped, and its
-  // missing artwork showed as placeholder covers.
-  const [it, dz] = await Promise.allSettled([
-    page === 0 ? gated(() => itunesSearch(q, 30)) : Promise.resolve([] as Track[]),
-    gated(() => deezerSearch(q, 30, page * 30)),
-  ])
-  const main = dedupe([
-    ...(it.status === 'fulfilled' ? it.value : []),
-    ...(dz.status === 'fulfilled' ? dz.value : []),
-  ])
-  let out = main
-  if (main.length < 12 && page === 0) {
+  return catalogPoolCache.get(`${q.toLowerCase()}|${page}`, async () => {
+    // iTunes + Deezer first (the pools that actually carry this
+    // catalog). Audius/MusicBrainz are thin-result fallbacks only:
+    // firing Audius on every query added ~1/3 more requests to every
+    // Home load (~48 total) for tracks dedupe usually dropped, and its
+    // missing artwork showed as placeholder covers.
+    const [it, dz] = await Promise.allSettled([
+      page === 0 ? gated(() => itunesSearch(q, 30)) : Promise.resolve([] as Track[]),
+      gated(() => deezerSearch(q, 30, page * 30)),
+    ])
+    const main = dedupe([
+      ...(it.status === 'fulfilled' ? it.value : []),
+      ...(dz.status === 'fulfilled' ? dz.value : []),
+    ])
+    if (main.length >= 12 || page !== 0) return main
     const extra = await Promise.allSettled([
       gated(() => audiusSearch(q)),
       gated(() => musicBrainzSearch(q)),
     ])
-    out = dedupe([...main, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))])
-  }
-  if (out.length) { if (catalogCache.size > 120) catalogCache.clear(); catalogCache.set(cacheKey, { at: Date.now(), data: out }) }
-  return out
-  })()
-  catalogInflight.set(cacheKey, run)
-  run.finally(() => catalogInflight.delete(cacheKey)).catch(() => {})
-  if (!signal) return run
-  return new Promise<Track[]>((resolve, reject) => {
-    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
-    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
-    signal.addEventListener('abort', onAbort, { once: true })
-    run.then(
-      (v) => { signal.removeEventListener('abort', onAbort); resolve(v) },
-      (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
-    )
-  })
+    return dedupe([...main, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))])
+  }, signal)
 }
 
 const normName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -329,21 +403,27 @@ const byArtist = (tracks: Track[], name: string): Track[] => {
 export async function searchArtistCatalog(name: string, page = 0, signal?: AbortSignal): Promise<Track[]> {
   const q = name.trim().slice(0, 120)
   if (!q) return []
-  const jobs: Promise<Track[]>[] = page === 0
-    ? [
-        gated(() => itunesSearch(q, 200, signal), signal),
-        gated(() => itunesSearch(`best of ${q}`, 100, signal), signal),
-        gated(() => deezerSearch(`artist:"${q}"`, 100, 0), signal),
-        gated(() => deezerSearch(q, 100, 0), signal),
-        gated(() => deezerSearch(q, 100, 100), signal),
-        gated(() => audiusSearch(q), signal),
-      ]
-    : [
-        gated(() => deezerSearch(`artist:"${q}"`, 100, page * 100), signal),
-        gated(() => deezerSearch(q, 100, (page + 1) * 100), signal),
-        gated(() => itunesSearch(`${q} ${['hits', 'songs', 'romantic', 'new', 'old'][page % 5]}`, 100, signal), signal),
-      ]
-  const settled = await Promise.allSettled(jobs)
-  const pool = dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
-  return byArtist(pool, q)
+  // Page 0 is six source calls; cache-first (30 min fresh, 6 h SWR)
+  // makes repeat artist visits free. The shared load carries no
+  // single caller's signal, so one page leaving cannot cancel the
+  // pool another surface is waiting on.
+  return artistPoolCache.get(`${q.toLowerCase()}|${page}`, async () => {
+    const jobs: Promise<Track[]>[] = page === 0
+      ? [
+          gated(() => itunesSearch(q, 200)),
+          gated(() => itunesSearch(`best of ${q}`, 100)),
+          gated(() => deezerSearch(`artist:"${q}"`, 100, 0)),
+          gated(() => deezerSearch(q, 100, 0)),
+          gated(() => deezerSearch(q, 100, 100)),
+          gated(() => audiusSearch(q)),
+        ]
+      : [
+          gated(() => deezerSearch(`artist:"${q}"`, 100, page * 100)),
+          gated(() => deezerSearch(q, 100, (page + 1) * 100)),
+          gated(() => itunesSearch(`${q} ${['hits', 'songs', 'romantic', 'new', 'old'][page % 5]}`, 100)),
+        ]
+    const settled = await Promise.allSettled(jobs)
+    const pool = dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
+    return byArtist(pool, q)
+  }, signal)
 }
