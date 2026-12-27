@@ -43,6 +43,15 @@ export interface HttpOptions {
   /** Caller already holds this host's rate-limit slot (Deezer JSONP
    *  fallback) — acquiring again could deadlock at full concurrency. */
   skipRateLimit?: boolean
+  /** Playback stream resolution jumps ahead of queued search/catalog
+   *  calls for the same host, so a song never waits behind browsing. */
+  priority?: 'high' | 'normal'
+  /** Stale-while-revalidate: serve the stale entry instantly and
+   *  refresh the cache in the background (UI never waits or flickers;
+   *  the next read gets fresh data). */
+  swr?: boolean
+  /** Internal: background revalidation — skip cache read, still write. */
+  refresh?: boolean
 }
 
 interface CacheEntry {
@@ -57,7 +66,7 @@ interface CacheEntry {
 interface HostState {
   active: number
   lastStart: number
-  queue: (() => void)[]
+  queue: { grant: () => void; high: boolean }[]
   ok: number
   fail: number
   lastLatencyMs: number | null
@@ -106,23 +115,31 @@ const sleep = (ms: number, signal?: AbortSignal) =>
  * non-fetch transports (Deezer JSONP) so every outbound call is limited
  * in one place. Aborted waiters leave the queue without consuming a slot.
  */
-export async function withRateLimit<T>(host: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+export async function withRateLimit<T>(
+  host: string,
+  fn: () => Promise<T>,
+  signal?: AbortSignal,
+  priority: 'high' | 'normal' = 'normal',
+): Promise<T> {
   const limit = HOST_LIMITS[host] ?? DEFAULT_LIMIT
   const s = hostState(host)
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   if (s.active >= limit.concurrency) {
     await new Promise<void>((resolve, reject) => {
-      const grant = () => {
-        signal?.removeEventListener('abort', onAbort)
-        resolve()
+      const entry = {
+        high: priority === 'high',
+        grant: () => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve()
+        },
       }
       const onAbort = () => {
-        const i = s.queue.indexOf(grant)
+        const i = s.queue.indexOf(entry)
         if (i >= 0) s.queue.splice(i, 1)
         reject(new DOMException('Aborted', 'AbortError'))
       }
       signal?.addEventListener('abort', onAbort, { once: true })
-      s.queue.push(grant)
+      s.queue.push(entry)
     })
   }
   // A granted waiter already owns the slot (handed over in finally
@@ -137,8 +154,10 @@ export async function withRateLimit<T>(host: string, fn: () => Promise<T>, signa
     s.lastStart = Date.now()
     return await fn()
   } finally {
-    const next = s.queue.shift()
-    if (next) next() // hand the slot over; active count unchanged
+    // Playback (high) waiters take the freed slot before browsing calls.
+    const hi = s.queue.findIndex((e) => e.high)
+    const next = hi >= 0 ? s.queue.splice(hi, 1)[0] : s.queue.shift()
+    if (next) next.grant() // hand the slot over; active count unchanged
     else s.active -= 1
   }
 }
@@ -351,7 +370,7 @@ async function attemptOnce(url: string, host: string, opts: HttpOptions): Promis
       opts.signal?.removeEventListener('abort', onAbort)
     }
   }
-  return opts.skipRateLimit ? execute() : withRateLimit(host, execute, opts.signal)
+  return opts.skipRateLimit ? execute() : withRateLimit(host, execute, opts.signal, opts.priority)
 }
 
 /**
@@ -369,10 +388,16 @@ export async function httpJson<T>(url: string, opts: HttpOptions = {}): Promise<
   pruneOnce()
 
   let stale: CacheEntry | null = null
-  if (cacheable) {
+  if (cacheable && !opts.refresh) {
     const hit = await readCache(key)
     if (hit && hit.exp > Date.now()) return hit.data as T
     if (hit && hit.staleExp > Date.now()) stale = hit
+    if (stale && opts.swr) {
+      // Cache-first: answer now, revalidate once in the background
+      // (in-flight de-dupe makes repeat calls share that refresh).
+      void httpJson(url, { ...opts, signal: undefined, swr: false, refresh: true, retries: 0 }).catch(() => {})
+      return stale.data as T
+    }
   }
 
   const run = async (): Promise<unknown> => {

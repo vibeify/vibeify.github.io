@@ -32,14 +32,35 @@ interface RawTrack {
 const cache = new Map<string, { at: number; data: Track[] }>()
 const inflight = new Map<string, Promise<Track[]>>()
 const streamCache = new Map<string, { at: number; url: string }>()
+const streamInflight = new Map<string, Promise<string>>()
+const resolveInflight = new Map<string, Promise<string>>()
+/** Brief negative cache: a failing/empty query must not spam retries
+ *  against the free daily API quota. */
+const negativeCache = new Map<string, number>()
 const STREAM_TTL = 30 * 60 * 1000 // CDN URLs expire; never serve stale ones
+const NEGATIVE_TTL = 60 * 1000
 
 /** Settings → Clear cache: drop in-memory catalog + stream-URL caches. */
 export function clearCatalogCache(): void {
   cache.clear()
   streamCache.clear()
+  negativeCache.clear()
+  resolvedIds.clear()
+  try { localStorage.removeItem(RESOLVED_KEY) } catch { /* ignore */ }
 }
-const TTL = 5 * 60 * 1000
+const TTL = 30 * 60 * 1000
+
+/* Prefetch budget: hover/next-track warming is a luxury, so cap it at
+ * 20 resolutions/minute per listener. Real playback is never capped. */
+const PREFETCH_PER_MIN = 20
+const prefetchStarts: number[] = []
+function takePrefetchBudget(): boolean {
+  const now = Date.now()
+  while (prefetchStarts.length && now - prefetchStarts[0] > 60 * 1000) prefetchStarts.shift()
+  if (prefetchStarts.length >= PREFETCH_PER_MIN) return false
+  prefetchStarts.push(now)
+  return true
+}
 
 /** True for user/navigation aborts — these must never surface as errors. */
 export const isAbortError = (e: unknown): boolean =>
@@ -55,8 +76,8 @@ export function friendlyApiError(_e: unknown, fallback = 'Could not load songs. 
 /**
  * All transport goes through the centralized client (rate limit,
  * timeout, retry, TTL cache — see ./http). Search results are cached
- * fresh for 10 min and served stale for a day if the network/provider
- * is down; empty lists are never cached (cold-worker quirk below).
+ * fresh for 6h in IndexedDB and served stale-while-revalidate for up
+ * to 7 days; empty lists are never cached (cold-worker quirk below).
  * Stream URLs are never persisted — they expire.
  */
 async function fetchJSON(
@@ -64,6 +85,7 @@ async function fetchJSON(
   signal?: AbortSignal,
   timeoutMs = 10000,
   cacheSearch = false,
+  priority: 'high' | 'normal' = 'normal',
 ): Promise<unknown> {
   // Retry policy lives with the callers that already loop (search x2,
   // stream x3, player) so retries never stack multiplicatively.
@@ -71,10 +93,16 @@ async function fetchJSON(
     signal,
     timeoutMs,
     retries: 0,
+    priority,
     ...(cacheSearch
       ? {
-          cacheTtlMs: 10 * 60 * 1000,
-          staleTtlMs: 24 * 60 * 60 * 1000,
+          // Cache-first (quota protection): song metadata barely
+          // changes, so serve fresh for 6h from IndexedDB, then
+          // stale-while-revalidate for up to 7 days — repeat plays
+          // of known songs cost zero API calls.
+          cacheTtlMs: 6 * 60 * 60 * 1000,
+          staleTtlMs: 7 * 24 * 60 * 60 * 1000,
+          swr: true,
           shouldCache: (d: unknown) =>
             Array.isArray((d as { tracks?: unknown[] })?.tracks) &&
             ((d as { tracks: unknown[] }).tracks.length > 0),
@@ -137,11 +165,17 @@ export async function searchTracks(rawQuery: string, signal?: AbortSignal): Prom
 async function searchSaavn(rawQuery: string, signal?: AbortSignal): Promise<Track[]> {
   // Input cap at the service boundary too (UI already caps at 120):
   // no caller can push an unbounded query into the catalog API.
-  const query = typeof rawQuery === 'string' ? rawQuery.slice(0, 120) : ''
-  const q = query.trim().toLowerCase()
+  const query = typeof rawQuery === 'string' ? rawQuery.slice(0, 120).replace(/\s+/g, ' ').trim() : ''
+  const q = query.toLowerCase()
   if (!q) return []
   const hit = cache.get(q)
-  if (hit && Date.now() - hit.at < TTL) return hit.data
+  if (hit && Date.now() - hit.at < TTL) {
+    cache.delete(q) // LRU touch: hot queries survive eviction
+    cache.set(q, hit)
+    return hit.data
+  }
+  const failedAt = negativeCache.get(q)
+  if (failedAt && Date.now() - failedAt < NEGATIVE_TTL) return []
   const existing = inflight.get(q)
   if (existing && !signal) return existing
 
@@ -164,8 +198,12 @@ async function searchSaavn(rawQuery: string, signal?: AbortSignal): Promise<Trac
           continue
         }
         if (tracks.length) {
+          negativeCache.delete(q)
           if (cache.size > 80) cache.delete(cache.keys().next().value as string)
           cache.set(q, { at: Date.now(), data: tracks })
+        } else {
+          if (negativeCache.size > 80) negativeCache.delete(negativeCache.keys().next().value as string)
+          negativeCache.set(q, Date.now())
         }
         return tracks
       } catch (e) {
@@ -175,6 +213,8 @@ async function searchSaavn(rawQuery: string, signal?: AbortSignal): Promise<Trac
         if (attempt === 0) await new Promise((r) => setTimeout(r, 650))
       }
     }
+    if (negativeCache.size > 80) negativeCache.delete(negativeCache.keys().next().value as string)
+    negativeCache.set(q, Date.now())
     throw new Error(friendlyApiError(lastErr, 'Search failed. Check your connection and try again.'))
   })()
 
@@ -244,32 +284,57 @@ export async function getStreamUrl(
   // Download/offline pass false: a 30s preview must never be saved
   // as if it were the full song when no Saavn match exists.
   allowPreview = true,
+  // Prefetch/warm-up callers pass 'prefetch': budgeted per minute so
+  // hovering rows can never burn the free daily API quota. Playback,
+  // download and offline calls are never budgeted.
+  origin: 'playback' | 'prefetch' = 'playback',
 ): Promise<string> {
   if (!id || typeof id !== 'string' || id.length > 512 || /[\s/\\]/.test(id)) throw new Error('Stream unavailable for this track')
+  const cachedHit = !force ? streamCache.get(id) : undefined
+  if (
+    origin === 'prefetch' && !force &&
+    !(cachedHit && Date.now() - cachedHit.at < STREAM_TTL) &&
+    !takePrefetchBudget()
+  ) {
+    throw new Error('Prefetch budget reached')
+  }
   if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs, allowPreview)
   if (!force) {
     const hit = streamCache.get(id)
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
+    // Prefetch + play of the same track share one network call.
+    const pending = streamInflight.get(id)
+    if (pending) return applyQuality(await pending, kbps)
   }
-  let lastErr: unknown
-  for (let attempt = 0; attempt < tries; attempt++) {
-    try {
-      const data = (await fetchJSON(`${BASE}/api/stream?id=${encodeURIComponent(id)}`, undefined, timeoutMs)) as {
-        url?: string
-        quality?: string
+  const run = (async (): Promise<string> => {
+    let lastErr: unknown
+    for (let attempt = 0; attempt < tries; attempt++) {
+      try {
+        const data = (await fetchJSON(
+          `${BASE}/api/stream?id=${encodeURIComponent(id)}`,
+          undefined,
+          timeoutMs,
+          false,
+          'high', // playback resolution jumps the host queue
+        )) as { url?: string; quality?: string }
+        if (!data.url || typeof data.url !== 'string' || !/^https:\/\//i.test(data.url)) {
+          throw new Error('Stream unavailable for this track')
+        }
+        if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value as string)
+        streamCache.set(id, { at: Date.now(), url: data.url })
+        return data.url
+      } catch (e) {
+        lastErr = e
+        if (attempt < tries - 1) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
       }
-      if (!data.url || typeof data.url !== 'string' || !/^https:\/\//i.test(data.url)) {
-        throw new Error('Stream unavailable for this track')
-      }
-      if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value as string)
-      streamCache.set(id, { at: Date.now(), url: data.url })
-      return applyQuality(data.url, kbps)
-    } catch (e) {
-      lastErr = e
-      if (attempt < tries - 1) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
     }
+    throw new Error(friendlyApiError(lastErr, 'Stream unavailable for this track'))
+  })()
+  if (!force) {
+    streamInflight.set(id, run)
+    run.finally(() => streamInflight.delete(id)).catch(() => {})
   }
-  throw new Error(friendlyApiError(lastErr, 'Stream unavailable for this track'))
+  return applyQuality(await run, kbps)
 }
 
 
@@ -279,10 +344,69 @@ export async function getStreamUrl(
  * match. Resolved Saavn id is cached against the external id.
  */
 const resolvedIds = new Map<string, string>()
+
+/* Persistent ext->Saavn id mapping (localStorage, versioned, bounded):
+ * after the first play, the same song resolves with zero search calls
+ * even across reloads/days — only the stream call remains. Keys are
+ * hashed so titles/artists are never stored in plain text. */
+const RESOLVED_KEY = 'vibeify-resolved-v1'
+const hashId = (input: string): string => {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193)
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b)
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}-${input.length}`
+}
+let resolvedLoaded = false
+function loadResolved(): void {
+  if (resolvedLoaded) return
+  resolvedLoaded = true
+  try {
+    const raw = localStorage.getItem(RESOLVED_KEY)
+    if (!raw || raw.length > 128 * 1024) return
+    const obj = JSON.parse(raw) as Record<string, unknown>
+    for (const [k, v] of Object.entries(obj).slice(-300)) {
+      if (typeof v === 'string' && v && v.length <= 64) resolvedIds.set(k, v)
+    }
+  } catch { /* private mode / corrupt — memory map still works */ }
+}
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+function saveResolved(): void {
+  if (saveTimer) return
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    try {
+      localStorage.setItem(RESOLVED_KEY, JSON.stringify(Object.fromEntries([...resolvedIds].slice(-300))))
+    } catch { /* quota — ignore */ }
+  }, 1000)
+}
 async function resolveExternalStream(
   id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
 ): Promise<string> {
-  const known = resolvedIds.get(id)
+  // Hover-prefetch + play of the same external track share one
+  // search+stream resolution. Key includes allowPreview so a download
+  // (preview forbidden) never joins a preview-allowed result.
+  const key = `${id}|${allowPreview ? 1 : 0}`
+  if (!force) {
+    const pending = resolveInflight.get(key)
+    if (pending) return applyQuality(await pending, kbps)
+  }
+  const run = resolveExternalStreamInner(id, force, kbps, tries, timeoutMs, allowPreview)
+  if (!force) {
+    resolveInflight.set(key, run)
+    run.finally(() => resolveInflight.delete(key)).catch(() => {})
+  }
+  return run
+}
+
+async function resolveExternalStreamInner(
+  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
+): Promise<string> {
+  loadResolved()
+  const known = resolvedIds.get(hashId(id))
   if (known && !force) return getStreamUrl(known, force, kbps, tries, timeoutMs)
   const meta = parseExtId(id)
   if (meta) {
@@ -300,7 +424,8 @@ async function resolveExternalStream(
           .sort((a, b) => b.score - a.score)[0]?.t
         if (match && !isExtId(match.id)) {
           if (resolvedIds.size > 300) resolvedIds.delete(resolvedIds.keys().next().value as string)
-          resolvedIds.set(id, match.id)
+          resolvedIds.set(hashId(id), match.id)
+          saveResolved()
           return getStreamUrl(match.id, force, kbps, tries, timeoutMs)
         }
       } catch { /* try next query / preview */ }
