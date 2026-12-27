@@ -181,11 +181,11 @@ export function useMoreTracks({
   const extra = current.extra
   const tracks = useMemo(
     () =>
-      extra.length
-        ? dedupe([...base, ...extra]).filter(
-            (t) => !exclude.some((x) => sameSong(x, t)),
-          )
-        : base,
+      // Base alone must dedupe too: before the first extra round the
+      // raw base (with its copies) was shown as-is.
+      dedupe(extra.length ? [...base, ...extra] : base).filter(
+        (t) => !exclude.some((x) => sameSong(x, t)),
+      ),
     [base, extra, exclude],
   )
   return {

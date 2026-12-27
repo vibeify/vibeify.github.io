@@ -4,13 +4,13 @@ import { TrackCard } from '../components/cards/TrackCard'
 import { CardSkeletons, EmptyState, ErrorState, PageShell, RowScroller, Section } from '../components/common/ui'
 import { useTracks } from '../hooks/useTracks'
 import { COLLECTIONS } from '../services/api/saavn'
-import { preferFullLength } from '../utils/format'
+import { dedupe, preferFullLength } from '../utils/format'
 
 const MOODS = ['happy', 'sad', 'romantic', 'energetic', 'relaxed', 'focus', 'late-night', 'nostalgic']
 
 export default function Vibe() {
   const raw = useTracks(COLLECTIONS.trending.query)
-  const tracks = useMemo(() => preferFullLength(raw.tracks), [raw.tracks])
+  const tracks = useMemo(() => dedupe(preferFullLength(raw.tracks)), [raw.tracks])
   return (
     <PageShell>
       <div className="px-5 pt-2 md:px-8">

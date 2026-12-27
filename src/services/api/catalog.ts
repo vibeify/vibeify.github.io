@@ -26,7 +26,8 @@ let activeReq = 0
 const reqQueue: (() => void)[] = []
 async function gated<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  if (activeReq >= 3) {
+  const maxReq = typeof document !== 'undefined' && document.documentElement.dataset.perf === 'lite' ? 2 : 3
+  if (activeReq >= maxReq) {
     // Slot is handed over directly on release (activeReq unchanged),
     // so a new caller can never jump in and push past the max-3 cap
     // in the gap before the waiter resumes. Aborted waiters leave

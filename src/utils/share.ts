@@ -236,7 +236,7 @@ export async function shareTrackCard(track: Track, toast: (m: string) => void) {
   }
 }
 
-/* ---------- Lyrics + Wrapped share cards (1080x1350, 4:5) ---------- */
+/* ---------- Wrapped share card (1080x1350, 4:5) ---------- */
 
 async function shareCanvas(
   canvas: HTMLCanvasElement,
@@ -283,92 +283,6 @@ function cardFooter(ctx: CanvasRenderingContext2D, W: number, H: number) {
   ctx.fillStyle = 'rgba(242,240,233,0.55)'
   ctx.font = '500 29px Inter, system-ui, sans-serif'
   ctx.fillText('Feel the Music · vibeify.github.io', W / 2, H - 46)
-}
-
-/** Premium lyrics quote card: the lines you love, ready for status/story. */
-export async function shareLyricsCard(track: Track, lines: string[], toast: (m: string) => void) {
-  try {
-    const clean = lines.map((l) => l.trim()).filter(Boolean).slice(0, 3)
-    if (!clean.length) {
-      toast('No lyrics line to share yet')
-      return
-    }
-    const W = 1080
-    const H = 1350
-    const canvas = document.createElement('canvas')
-    canvas.width = W
-    canvas.height = H
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('no canvas')
-    cardBase(ctx, W, H)
-
-    // Artwork, small and centred up top (gradient fallback like song cards).
-    const art = track.artwork?.startsWith('https://') ? await loadImage(track.artwork) : null
-    const size = 300
-    const x = (W - size) / 2
-    const y = 110
-    ctx.save()
-    ctx.beginPath()
-    ctx.roundRect(x, y, size, size, 40)
-    ctx.clip()
-    if (art) {
-      const scale = Math.max(size / art.width, size / art.height)
-      const w = art.width * scale
-      const h = art.height * scale
-      ctx.drawImage(art, x + (size - w) / 2, y + (size - h) / 2, w, h)
-    } else {
-      const grad = ctx.createLinearGradient(x, y, x + size, y + size)
-      grad.addColorStop(0, '#3454a1')
-      grad.addColorStop(1, '#1d2c52')
-      ctx.fillStyle = grad
-      ctx.fillRect(x, y, size, size)
-      ctx.fillStyle = 'rgba(242,240,233,0.92)'
-      ctx.font = '700 150px Inter, system-ui, sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText('♪', W / 2, y + size / 2 + 6)
-    }
-    ctx.restore()
-
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'alphabetic'
-    ctx.fillStyle = '#8fb0e8'
-    ctx.font = '800 30px Inter, system-ui, sans-serif'
-    ctx.fillText('L Y R I C S', W / 2, 500)
-
-    // The quote — shrink the type until every line fits the card.
-    let fontSize = 64
-    let wrapped: string[] = []
-    while (fontSize >= 40) {
-      ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`
-      wrapped = clean.flatMap((l) => wrapText(ctx, l, W - 170, 2))
-      if (wrapped.length <= 6) break
-      fontSize -= 6
-    }
-    ctx.fillStyle = '#f2f0e9'
-    const lineH = fontSize * 1.28
-    const quoteTop = 640
-    wrapped.slice(0, 6).forEach((line, i) => ctx.fillText(line, W / 2, quoteTop + i * lineH))
-
-    const metaY = Math.max(quoteTop + wrapped.slice(0, 6).length * lineH + 70, 1080)
-    ctx.font = '700 42px Inter, system-ui, sans-serif'
-    ctx.fillStyle = '#f2f0e9'
-    ctx.fillText(wrapText(ctx, cleanTitle(track.title), W - 200, 1)[0] ?? '', W / 2, metaY)
-    ctx.font = '500 34px Inter, system-ui, sans-serif'
-    ctx.fillStyle = 'rgba(242,240,233,0.7)'
-    ctx.fillText(wrapText(ctx, creditLine(track), W - 200, 1)[0] ?? '', W / 2, metaY + 52)
-
-    cardFooter(ctx, W, H)
-    await shareCanvas(
-      canvas,
-      `vibeify-lyrics-${cleanTitle(track.title).replace(/[^\w-]+/g, '-').slice(0, 40) || 'song'}.png`,
-      `“${clean.join(' / ')}” — ${cleanTitle(track.title)} on VIBEIFY ${trackShareUrl(track)}`,
-      toast,
-      'Lyrics card downloaded',
-    )
-  } catch {
-    toast('Could not create lyrics card')
-  }
 }
 
 export interface WrappedData {

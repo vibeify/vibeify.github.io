@@ -1049,7 +1049,7 @@ async function fetchPools(queries: { q: string; source: string }[]): Promise<Poo
     if (!q.trim() || seen.has(k)) return false
     seen.add(k)
     return true
-  }).slice(0, 10)
+  }).slice(0, typeof document !== 'undefined' && document.documentElement.dataset.perf === 'lite' ? 6 : 10)
   const results = await Promise.all(
     unique.map(async ({ q, source }) => ({
       source,
@@ -1233,6 +1233,12 @@ export function fetchRecommendations(profile: TasteProfile): Promise<RecoBundle>
   return promise
 }
 
+const yieldMain = () => new Promise<void>((resolve) => {
+  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler
+  if (sched?.yield) void sched.yield().then(resolve)
+  else setTimeout(resolve, 0)
+})
+
 async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   const top = profile.topArtists
   const topLang = (Object.entries(profile.languages) as [Language, number][])
@@ -1283,7 +1289,9 @@ async function buildBundle(profile: TasteProfile): Promise<RecoBundle> {
   }
 
   const pools = await fetchPools(queries)
+  await yieldMain() // scoring must not queue button presses behind it
   const scored = scoreAll(pools, profile)
+  await yieldMain()
   const used = new Set<string>()
   // "Because you listened to X" seeds are row HEADINGS on Home: if a
   // seed also lands in Made For You / Quick Picks / Continue, the same

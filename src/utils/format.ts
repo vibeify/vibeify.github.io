@@ -457,6 +457,37 @@ const betterCopy = (a: Track, b: Track): Track => {
   return score(b) > score(a) ? b : a
 }
 
+// Bucket keys: each title token plus its 4-letter prefix, so a
+// one-letter spelling variant (Kesariya/Kesaria) still lands in a
+// shared bucket and gets compared instead of slipping through.
+const titleBucketKeys = (title: string) => [...titleTokens(title)].flatMap((tok) =>
+  tok.length >= 5 ? [tok, `#${tok.slice(0, 4)}`] : [tok])
+
+/** Bucketed same-song index: has()/add() compare only tracks sharing
+ *  a title token, instead of scanning the whole claimed list with
+ *  fuzzy sameSong per candidate (Home cross-row dedupe). */
+export function makeSongIndex(initial: Track[] = []) {
+  const list: Track[] = []
+  const buckets = new Map<string, Track[]>()
+  const add = (t: Track) => {
+    list.push(t)
+    for (const tok of titleBucketKeys(t.title)) {
+      const b = buckets.get(tok) || []
+      b.push(t)
+      buckets.set(tok, b)
+    }
+  }
+  const has = (t: { title: string; artist: string }) => {
+    const cand = new Set<Track>()
+    for (const tok of titleBucketKeys(t.title))
+      for (const x of buckets.get(tok) || []) cand.add(x)
+    for (const x of cand) if (sameSong(x, t)) return true
+    return false
+  }
+  for (const t of initial) add(t)
+  return { list, add, has }
+}
+
 export function dedupe(tracks: Track[]): Track[] {
   const out: Track[] = []
   const seenIds = new Set<string>()
@@ -465,13 +496,8 @@ export function dedupe(tracks: Track[]): Track[] {
   // compared it with "Tum Hi Ho" in lists over 60 (artist page!) and
   // the same song showed again and again.
   const buckets = new Map<string, number[]>()
-  // Bucket keys: each token plus its 4-letter prefix, so a one-letter
-  // spelling variant (Kesariya/Kesaria) still lands in a shared bucket
-  // and gets compared instead of slipping through uncompared.
-  const bucketKeys = (t: Track) => [...titleTokens(t.title)].flatMap((tok) =>
-    tok.length >= 5 ? [tok, `#${tok.slice(0, 4)}`] : [tok])
   const indexTrack = (t: Track, idx: number) => {
-    for (const tok of bucketKeys(t)) {
+    for (const tok of titleBucketKeys(t.title)) {
       const b = buckets.get(tok) || []
       if (!b.includes(idx)) b.push(idx)
       buckets.set(tok, b)
@@ -481,7 +507,7 @@ export function dedupe(tracks: Track[]): Track[] {
     if (!t?.title) continue
     if (t.id && seenIds.has(t.id)) continue
     const cand = new Set<number>()
-    for (const tok of bucketKeys(t))
+    for (const tok of titleBucketKeys(t.title))
       for (const i of buckets.get(tok) || []) cand.add(i)
     let at = -1
     for (const i of cand) if (sameSong(out[i], t)) { at = i; break }
@@ -503,14 +529,27 @@ export function dedupe(tracks: Track[]): Track[] {
  *  test, so remix/cover copies of a shown song go too), deduped. */
 export function withoutSongs(tracks: Track[], exclude: Track[]): Track[] {
   if (!exclude.length) return dedupe(tracks)
-  return dedupe(tracks).filter((t) => !exclude.some((x) => sameSong(x, t)))
+  const idx = makeSongIndex(exclude)
+  return dedupe(tracks).filter((t) => !idx.has(t))
 }
 
 export function dedupeTitles(tracks: Track[]): Track[] {
   const out: Track[] = []
+  const buckets = new Map<string, Track[]>()
   for (const t of tracks) {
-    if (!t?.title || out.some((o) => sameSong(o, t))) continue
+    if (!t?.title) continue
+    const cand = new Set<Track>()
+    for (const tok of titleBucketKeys(t.title))
+      for (const o of buckets.get(tok) || []) cand.add(o)
+    let dup = false
+    for (const o of cand) if (sameSong(o, t)) { dup = true; break }
+    if (dup) continue
     out.push(t)
+    for (const tok of titleBucketKeys(t.title)) {
+      const b = buckets.get(tok) || []
+      b.push(t)
+      buckets.set(tok, b)
+    }
   }
   return out
 }

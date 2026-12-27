@@ -11,7 +11,7 @@ import { useTracks } from '../hooks/useTracks'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
-import { albumTitleOf, cleanTitle, deriveAlbums, displayArtist, fmtTime } from '../utils/format'
+import { albumTitleOf, cleanTitle, dedupe, deriveAlbums, displayArtist, fmtTime } from '../utils/format'
 
 export default function AlbumPage() {
   const { title = '' } = useParams()
@@ -30,7 +30,7 @@ export default function AlbumPage() {
     const albumTracks = album
       ? tracks.filter((t) => albumTitleOf(t).toLowerCase() === album.title.toLowerCase())
       : []
-    return albumTracks.length ? albumTracks : tracks
+    return dedupe(albumTracks.length ? albumTracks : tracks)
   }, [tracks, album])
   const total = useMemo(
     () => list.reduce((sum, t) => sum + (t.duration || 0), 0),

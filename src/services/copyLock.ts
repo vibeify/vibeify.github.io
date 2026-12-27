@@ -1,8 +1,8 @@
-// Copy lock (Krishna's request): website ke words/UI copy nahi honge.
-// Text selection, right-click menu, copy/cut aur image drag band —
-// lekin inputs/search/login me typing, paste aur select bilkul normal.
-// Share buttons ka programmatic clipboard (navigator.clipboard) isse
-// affect nahi hota, wo copy event fire hi nahi karta.
+// Copy lock: website text/UI cannot be copied. Text selection,
+// right-click menu, copy/cut and image drag are blocked — but typing,
+// paste and select stay fully normal in inputs/search/login.
+// Programmatic clipboard from share buttons is unaffected (it never
+// fires a copy event).
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -10,7 +10,7 @@ function isEditable(target: EventTarget | null): boolean {
   const el = target.closest('input, textarea, select, [contenteditable]')
   if (!el) return false
   if (el instanceof HTMLInputElement) {
-    // Range/checkbox/file inputs me text select hota hi nahi.
+    // Range/checkbox/file inputs have no text selection anyway.
     return !['range', 'checkbox', 'radio', 'file', 'button', 'submit'].includes(el.type)
   }
   if (el instanceof HTMLElement && el.isContentEditable) return true
@@ -28,7 +28,7 @@ export function installCopyLock() {
   document.addEventListener('selectstart', block)
   document.addEventListener('dragstart', block)
   // Keyboard: Ctrl/Cmd + C/X/A/U/S outside editable fields.
-  // Paste (Ctrl+V) inputs me allowed rehta hai, typing untouched.
+  // Paste (Ctrl+V) stays allowed in inputs; typing untouched.
   document.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return
     if (!['c', 'x', 'a', 'u', 's'].includes(e.key.toLowerCase())) return

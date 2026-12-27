@@ -17,7 +17,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useRecommendation } from '../store/recommendation'
 import type { Track } from '../types'
-import { artworkKey, cleanTitle, countLabel, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, preferFullLength, sameSong, sortByFreshness, splitArtists, withoutSongs } from '../utils/format'
+import { artworkKey, cleanTitle, countLabel, creditLine, dedupe, deriveAlbums, deriveArtists, fmtTime, makeSongIndex, preferFullLength, sameSong, sortByFreshness, splitArtists, withoutSongs } from '../utils/format'
 import { shouldRefreshSnapshot } from '../utils/stableInputs.ts'
 
 /** Gentle staggered fade-up as each home section scrolls into view. */
@@ -515,12 +515,15 @@ export default function Home() {
   // Trending, genre rows or Liked, and genre rows no longer repeat
   // each other either.
   const rows = useMemo(() => {
-    const claimed: Track[] = hero ? [hero] : []
+    const claimedIdx = makeSongIndex(hero ? [hero] : [])
+    const claimed = claimedIdx.list
+    const claim = (...ts: Track[]) => { for (const x of ts) claimedIdx.add(x) }
+    const isClaimed = (x: { title: string; artist: string }) => claimedIdx.has(x)
     // Because-row seeds are headings further down: claim them FIRST,
     // or the seed song also appears as a card in Quick Picks / Picked
     // / Continue above its own heading (same song, two places).
     for (const row of reco?.becauseRows || []) {
-      if (!claimed.some((x) => sameSong(x, row.seed))) claimed.push(row.seed)
+      if (!isClaimed(row.seed)) claim(row.seed)
     }
     // Artwork uniqueness across Home: the catalog often gives unrelated
     // tracks one generic compilation poster ("Trending Love Songs",
@@ -552,25 +555,25 @@ export default function Home() {
         const resolved = resolveArtwork(t)
         if (resolved) row.push(resolved)
       }
-      claimed.push(...row)
+      claim(...row)
       return row
     }
     const takeReco = (items: RecoTrack[], limit = 14) => {
       const row: RecoTrack[] = []
       for (const r of items) {
         if (row.length >= limit) break
-        if (claimed.some((x) => sameSong(x, r.track))) continue
+        if (isClaimed(r.track)) continue
         if (row.some((x) => sameSong(x.track, r.track))) continue
         const resolved = resolveArtwork(r.track)
         if (resolved) row.push(resolved === r.track ? r : { ...r, track: resolved })
       }
-      claimed.push(...row.map((r) => r.track))
+      claim(...row.map((r) => r.track))
       return row
     }
     const quickAll: typeof quickPicks = []
     for (const pick of quickPicks) {
       if (quickAll.length >= 8) break
-      if (claimed.some((x) => sameSong(x, pick.track))) continue
+      if (isClaimed(pick.track)) continue
       const resolved = resolveArtwork(pick.track)
       if (resolved) quickAll.push(resolved === pick.track ? pick : { ...pick, track: resolved })
     }
@@ -583,7 +586,7 @@ export default function Home() {
     for (const pick of quickAll.slice(quick.length)) {
       if (pick.track.artwork) claimedArtwork.delete(artworkKey(pick.track.artwork))
     }
-    claimed.push(...quick.map((pick) => pick.track))
+    claim(...quick.map((pick) => pick.track))
     // Your Mixes sits above Picked for You: its collage covers claim
     // artwork from the same pool, so no mix cover repeats a song card
     // (or another mix) anywhere on Home.
@@ -606,7 +609,7 @@ export default function Home() {
       .map((row) => {
         // The seed is the row heading; it must not reappear as a card
         // in its own row or any row below.
-        if (!claimed.some((x) => sameSong(x, row.seed))) claimed.push(row.seed)
+        if (!isClaimed(row.seed)) claim(row.seed)
         return { ...row, tracks: takeReco(row.tracks) }
       })
       .filter((row) => row.tracks.length > 0)
@@ -618,14 +621,14 @@ export default function Home() {
     // already on screen swaps to another of the album's covers, and
     // Popular Albums below can never repeat a Jump album.
     const jumpAlbumsRow = jumpAlbums.flatMap((a) => {
-      if (claimed.some((t) => sameSong(t, { title: a.title, artist: a.artist }))) return []
+      if (isClaimed({ title: a.title, artist: a.artist })) return []
       const covers = [...new Set(
         [a.artwork, ...a.tracks.flatMap((t) => [t.albumArtwork, t.artwork])].filter(Boolean) as string[],
       )]
       const cover = covers.find((c) => !claimedArtwork.has(artworkKey(c)))
       if (covers.length && !cover) return []
       if (cover) claimedArtwork.add(artworkKey(cover))
-      claimed.push({ id: `jump-album:${a.key}`, title: a.title, artist: a.artist, duration: 0, artwork: cover || '' })
+      claim({ id: `jump-album:${a.key}`, title: a.title, artist: a.artist, duration: 0, artwork: cover || '' })
       return [{ ...a, artwork: cover || '' }]
     })
     const jumpArtistsRow = jumpArtists
@@ -637,7 +640,7 @@ export default function Home() {
     // own tracks' covers, and is skipped if it has no unique cover —
     // never the same artwork under two different titles on screen.
     const albums = deriveAlbums([...newReleases.tracks, ...trendingTracks])
-      .filter((a) => !claimed.some((t) => sameSong(t, { title: a.title, artist: a.artist })))
+      .filter((a) => !isClaimed({ title: a.title, artist: a.artist }))
       .flatMap((a) => {
         const covers = [...new Set(
           a.tracks.flatMap((t) => [t.albumArtwork, t.artwork]).filter(Boolean) as string[],
@@ -649,7 +652,7 @@ export default function Home() {
       })
       .slice(0, 12)
     for (const a of albums) {
-      claimed.push({ id: `album:${a.key}`, title: a.title, artist: a.artist, duration: 0, artwork: a.artwork })
+      claim({ id: `album:${a.key}`, title: a.title, artist: a.artist, duration: 0, artwork: a.artwork })
     }
     // Popular Artists never repeats a Jump Back In artist.
     const jumpArtistNames = new Set(jumpArtistsRow.map((a) => a.name.toLowerCase()))
@@ -862,6 +865,7 @@ export default function Home() {
         </Reveal>
       )}
 
+      <Deferred minHeight={1200}>
       <RecoSection
         eyebrow="For you"
         title="Picked for You"
@@ -920,6 +924,8 @@ export default function Home() {
           to="/explore"
         />
       )}
+
+      </Deferred>
 
       {/* Advertisement (admin ads toggle; hidden when off) */}
       <div className="px-5 md:px-8">

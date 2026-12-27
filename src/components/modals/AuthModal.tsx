@@ -12,7 +12,7 @@ import { LogoMark } from '../common/Logo'
 import { useModalFocus } from '../../hooks/useModalFocus'
 
 const inputCls =
-  'w-full rounded-xl border border-line bg-ink px-4 py-3 text-[16px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
+  'h-[52px] w-full rounded-full border border-line bg-ink px-5 text-[15px] text-cream placeholder:text-fog/70 outline-none transition focus:border-cobalt-bright'
 
 
 /** Official multicolor Google "G" mark. */
@@ -342,22 +342,22 @@ export function AuthModal() {
                   onClick={google}
                   disabled={googleBusy || busy}
                   aria-label="Continue with Google" title="Continue with Google"
-                  className="btn-google flex min-h-[54px] w-full items-center justify-center gap-3 rounded-full bg-cream text-[15px] font-bold text-[#1f1f1f] transition hover:brightness-105 disabled:opacity-60"
+                  className="btn-google flex min-h-[52px] w-full items-center justify-center gap-3 rounded-full border border-black/10 bg-white text-[15px] font-semibold text-[#1f1f1f] shadow-sm transition disabled:opacity-60"
                 >
                   {googleBusy ? (
                     <Loader2 size={20} className="animate-spin text-cobalt" />
                   ) : (
                     <GoogleG size={21} />
                   )}
-                  {googleBusy ? 'Connecting to Google\u2026' : 'Continue with Google'}
+                  {googleBusy ? 'Connecting\u2026' : 'Continue with Google'}
                 </button>
                 <p className="mt-2.5 text-center text-[12px] text-fog">
-                  New here? Google sign-in creates your account automatically.
+                  New here? Google creates your account automatically.
                 </p>
                 <div className="my-5 flex items-center gap-3" aria-hidden="true">
                   <span className="h-px flex-1 bg-line" />
                   <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-fog">
-                    or continue with email
+                    or with email
                   </span>
                   <span className="h-px flex-1 bg-line" />
                 </div>
@@ -446,10 +446,11 @@ export function AuthModal() {
                     disabled={busy || googleBusy}
                     className="btn-cobalt flex min-h-[52px] w-full items-center justify-center rounded-full text-sm font-bold disabled:opacity-60"
                   >
+                    {busy && <Loader2 size={18} className="mr-2 animate-spin" />}
                     {busy
-                      ? 'Please wait…'
+                      ? 'Please wait\u2026'
                       : mode === 'login'
-                        ? 'Log in & sync library'
+                        ? 'Log in'
                         : 'Create account'}
                   </button>
                   <p className="pt-1 text-center text-[12px] leading-relaxed text-fog">

@@ -224,9 +224,9 @@ export function Deferred({
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect() }
       },
-      // Start mounting ~1.5 screens ahead so fast scrolling never
+      // Start mounting ~0.7 screens ahead so fast scrolling never
       // catches an empty placeholder, without mounting the whole page.
-      { rootMargin: '900px 0px' },
+      { rootMargin: '450px 0px' },
     )
     io.observe(ref.current)
     return () => io.disconnect()
