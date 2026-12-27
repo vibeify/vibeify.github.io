@@ -8,19 +8,46 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch staged files
+      - name: Unpack staged website zip (exclude version/apk)
         run: |
-          set -e
-          B=https://raw.githubusercontent.com/vibeify/vibeify-app/main
-          curl -fsSL $B/Home.tsx -o src/pages/Home.tsx
-          curl -fsSL $B/Layout.tsx -o src/components/layout/Layout.tsx
-          curl -fsSL $B/recommend.ts -o src/services/recommend.ts
-          wc -c src/pages/Home.tsx src/components/layout/Layout.tsx src/services/recommend.ts
-          
+          set -euo pipefail
+          ZIP="$(find staging -maxdepth 1 -type f -name '*.zip' | sort | head -n 1)"
+          test -n "$ZIP"
+          echo "Staged zip: $ZIP"
+          ls -lh "$ZIP"
+          unzip -l "$ZIP" | head -n 200
+          rm -rf /tmp/extracted
+          mkdir -p /tmp/extracted
+          unzip -q "$ZIP" -d /tmp/extracted
+          SRC=/tmp/extracted
+          if [ ! -f "$SRC/package.json" ]; then
+            PKG="$(find /tmp/extracted -maxdepth 3 -name package.json -not -path '*/node_modules/*' | sort | head -n 1)"
+            test -n "$PKG"
+            SRC="$(dirname "$PKG")"
+          fi
+          echo "Source root: $SRC"
+          test -f "$SRC/package.json"
+          test -f "$SRC/index.html"
+          test -d "$SRC/src"
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='staging/' \
+            --exclude='node_modules/' \
+            --exclude='dist/' \
+            --exclude='.env' \
+            --exclude='version.json' \
+            --exclude='*.apk' \
+            "$SRC/" ./
+          rm -rf staging
+          test -f public/version.json
+          test -f public/vibeify.apk
+          ls -lh public/version.json public/vibeify.apk
+          git status --short
       - name: Commit
         run: |
+          set -euo pipefail
           git config user.name github-actions
           git config user.email github-actions@github.com
           git add -A
-          git diff --cached --quiet && echo no-changes || git commit -m "Deploy Home Layout recommend"
-          git push
+          if git diff --cached --quiet; then echo no-changes; else git commit -m "Deploy website zip lag fix (exclude version/apk)"; git push; fi
