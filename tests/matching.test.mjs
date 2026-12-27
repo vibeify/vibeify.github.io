@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sameSong, dedupe, matchConfidence, normTitle } from '../src/utils/format.ts'
+import { sameSong, dedupe, matchConfidence, normTitle, pickBestMatch } from '../src/utils/format.ts'
+import { extId, parseExtId, isExtId } from '../src/services/api/catalog.ts'
 
 test('sameSong collapses movie-suffix copies', () => {
   assert.equal(sameSong(
@@ -109,4 +110,68 @@ test('rankTracks: artist intent unchanged — full name and typo artist', () => 
   const typo = rankTracks(tracks, 'arjit')
   assert.ok(typo.slice(0, 8).every((t) => t.id.startsWith('a')))
   assert.ok(typo.findIndex((t) => t.id === 'unrelated') >= 8)
+})
+
+test('pickBestMatch: same title+artist, different album/duration -> album+duration wins', () => {
+  const want = { title: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Aashiqui 2', duration: 262, releaseYear: 2013 }
+  const wrongAlbum = { id: 'wrong', title: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Romantic Hits', duration: 262, releaseYear: 2013 }
+  const right = { id: 'right', title: 'Tum Hi Ho (From "Aashiqui 2")', artist: 'Arijit Singh, Mithoon', album: 'Aashiqui 2', duration: 261, releaseYear: 2013 }
+  assert.equal(pickBestMatch(want, [wrongAlbum, right]).id, 'right')
+  // Duration alone separates when album is unknown on candidates.
+  const wantDur = { title: 'Heeriye', artist: 'Arijit Singh', duration: 194 }
+  const longEdit = { id: 'long', title: 'Heeriye', artist: 'Arijit Singh', duration: 251 }
+  const exact = { id: 'exact', title: 'Heeriye', artist: 'Arijit Singh', duration: 195 }
+  assert.equal(pickBestMatch(wantDur, [longEdit, exact]).id, 'exact')
+})
+
+test('pickBestMatch: remix/live/cover never beats the original (and vice versa)', () => {
+  const want = { title: 'Kesariya', artist: 'Arijit Singh', album: 'Brahmastra', duration: 268 }
+  const candidates = [
+    { id: 'remix', title: 'Kesariya (DJ Remix)', artist: 'Arijit Singh', album: 'Brahmastra', duration: 268 },
+    { id: 'live', title: 'Kesariya (Live)', artist: 'Arijit Singh', album: 'Brahmastra', duration: 268 },
+    { id: 'cover', title: 'Kesariya (Cover)', artist: 'Arijit Singh', album: 'Brahmastra', duration: 268 },
+    { id: 'slowed', title: 'Kesariya (Slowed + Reverb)', artist: 'Arijit Singh', album: 'Brahmastra', duration: 268 },
+    { id: 'orig', title: 'Kesariya', artist: 'Arijit Singh', album: 'Brahmastra', duration: 269 },
+  ]
+  assert.equal(pickBestMatch(want, candidates).id, 'orig')
+  const wantRemix = { ...want, title: 'Kesariya (DJ Remix)' }
+  assert.equal(pickBestMatch(wantRemix, candidates).id, 'remix')
+})
+
+test('pickBestMatch: same title, different artist is not the song', () => {
+  const want = { title: 'Pasoori', artist: 'Ali Sethi', duration: 224 }
+  const other = { id: 'other', title: 'Pasoori', artist: 'Cover Band', duration: 224 }
+  assert.ok(matchConfidence(want, other) < 60)
+  assert.equal(pickBestMatch(want, [other]), null)
+  const right = { id: 'right', title: 'Pasoori', artist: 'Ali Sethi, Shae Gill', duration: 225 }
+  assert.equal(pickBestMatch(want, [other, right]).id, 'right')
+  // Composer-vs-singer credit survives on album evidence.
+  const composer = { title: 'Tum Hi Ho', artist: 'Mithoon', album: 'Aashiqui 2', duration: 262 }
+  const singer = { id: 'singer', title: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Aashiqui 2', duration: 262 }
+  assert.equal(pickBestMatch(composer, [singer]).id, 'singer')
+})
+
+test('pickBestMatch: far duration rejected when a close candidate exists', () => {
+  const want = { title: 'Ilahi', artist: 'Arijit Singh', album: 'Yeh Jawaani Hai Deewani', duration: 219 }
+  const far = { id: 'far', title: 'Ilahi', artist: 'Arijit Singh', album: 'Yeh Jawaani Hai Deewani', duration: 300 }
+  const close = { id: 'close', title: 'Ilahi', artist: 'Arijit Singh', duration: 221 }
+  assert.equal(pickBestMatch(want, [far, close]).id, 'close')
+  // No better candidate: a moderately-off duration still plays rather
+  // than falling to a 30s preview.
+  const only = { id: 'only', title: 'Ilahi', artist: 'Arijit Singh', album: 'Yeh Jawaani Hai Deewani', duration: 239 }
+  assert.equal(pickBestMatch(want, [only]).id, 'only')
+})
+
+test('ext2 id carries album/duration/year; ext1 still parses', () => {
+  const id = extId('Tum Hi Ho', 'Arijit Singh', { album: 'Aashiqui 2', duration: 262, releaseYear: 2013, explicit: false })
+  assert.ok(isExtId(id))
+  assert.deepEqual(parseExtId(id), {
+    title: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Aashiqui 2',
+    duration: 262, releaseYear: 2013, explicit: false,
+  })
+  const otherAlbum = extId('Tum Hi Ho', 'Arijit Singh', { album: 'Romantic Hits', duration: 240, releaseYear: 2020 })
+  assert.notEqual(id, otherAlbum) // same name, distinct identity
+  const legacy = `ext1.${Buffer.from('Tum Hi Ho').toString('base64url')}.${Buffer.from('Arijit Singh').toString('base64url')}`
+  assert.ok(isExtId(legacy))
+  assert.deepEqual(parseExtId(legacy), { title: 'Tum Hi Ho', artist: 'Arijit Singh' })
 })
