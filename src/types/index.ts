@@ -10,6 +10,10 @@ export interface Track {
   /** Artist this track was surfaced for (search ranking / artist page).
    *  Kept so credit lines show them first instead of truncating them away. */
   primaryArtist?: string
+  /** Album/collection the catalog credits this recording to. Playback
+   *  matching uses it to separate same-title songs from different
+   *  albums; undefined = catalog did not state one. */
+  album?: string
   /** Catalog source. External (iTunes/Deezer) tracks resolve playback
    *  through Saavn by title+artist; absent = Saavn-native. */
   source?: 'saavn' | 'itunes' | 'deezer' | 'audius' | 'musicbrainz'
