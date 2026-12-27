@@ -35,7 +35,7 @@ cobalt-on-ink design — all in the browser, installable as an app.
 | 🔍 **Powerful search** | Ranked results, top-artist card with real artist photos, voice search, recent & trending searches |
 | 📚 **Your library** | Liked songs, playlists with cover collages, saved albums, followed artists, listening stats & weekly chart |
 | 🎨 **Accent themes** | Cobalt, Emerald, Amber, Rose, Violet — one tap re-skins the whole app |
-| 🎛️ **Pro player** | Queue with drag-reorder, shuffle, repeat, crossfade + gapless, playback speed, sleep timer with gentle fade-out, keyboard shortcuts, Media Session, resume on reload |
+| 🎛️ **Pro player** | Queue with drag-reorder, shuffle, repeat, crossfade + gapless, playback speed, keyboard shortcuts, Media Session, resume on reload |
 | 🤖 **AI DJ** | Pick a mood — a taste-aware set is sequenced warm-up → peak → cool-down and blended like a DJ |
 | 📻 **Song Radio** | Any song or artist becomes a personal station from similar artists + your taste |
 | ⬇️ **Offline downloads** | Save songs on-device and play them with no network |
@@ -145,7 +145,7 @@ config values.
 
 ## 🙏 Credits
 
-Crafted by **Krishna** — BCA student & developer.
+Crafted by **Krishna** — developer.
 Artist photos and lyrics are provided by public music APIs.
 VIBEIFY is an unofficial fan project; all music rights belong to
 their respective owners.
