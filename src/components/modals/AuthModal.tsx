@@ -97,9 +97,12 @@ export function AuthModal() {
   const google = async () => {
     setError('')
     try {
-      await signInWithGoogle()
-      toast('Welcome to VIBEIFY \u2014 your library now syncs to the cloud')
-      close()
+      const flow = await signInWithGoogle()
+      // Redirect flow navigates to Google and back; init toasts on return.
+      if (flow === 'popup') {
+        toast('Welcome to VIBEIFY \u2014 your library now syncs to the cloud')
+        close()
+      }
     } catch (err) {
       setError(friendlyAuthError(err))
     }
