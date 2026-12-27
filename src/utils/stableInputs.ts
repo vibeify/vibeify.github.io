@@ -126,3 +126,23 @@ export function createDeferredRefresher(opts: {
     get pending() { return timer !== null || cancelIdle !== null },
   }
 }
+
+/** Playback failure never advances the queue (Krishna: auto-skip rok do). */
+export function failureAdvancesQueue(): boolean {
+  return false
+}
+
+/** 'ended' advances exactly once, only at the genuine end. */
+export function shouldAdvanceOnEnded(opts: {
+  guardKey: string
+  lastGuardKey: string
+  duration: number
+  currentTime: number
+  loadInFlight: boolean
+  transitioning: boolean
+}): boolean {
+  if (opts.loadInFlight || opts.transitioning) return false
+  if (opts.guardKey && opts.guardKey === opts.lastGuardKey) return false
+  if (Number.isFinite(opts.duration) && opts.duration > 0 && opts.duration - opts.currentTime > 2) return false
+  return true
+}
