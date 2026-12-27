@@ -1,5 +1,5 @@
 import type { Track } from '../../types'
-import { dedupe, hidePreviewOnly, isPreviewDuration } from '../../utils/format.ts'
+import { dedupe, hideUnplayable, isPreviewDuration } from '../../utils/format.ts'
 import { httpJson } from './http.ts'
 
 /**
@@ -439,12 +439,12 @@ export async function searchCatalog(
       ...(it.status === 'fulfilled' ? it.value : []),
       ...(dz.status === 'fulfilled' ? dz.value : []),
     ])
-    if (main.length >= 12 || page !== 0) return hidePreviewOnly(main)
+    if (main.length >= 12 || page !== 0) return hideUnplayable(main)
     const extra = await Promise.allSettled([
       gated(() => audiusSearch(q)),
       gated(() => musicBrainzSearch(q)),
     ])
-    return hidePreviewOnly(dedupe([...main, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))]))
+    return hideUnplayable(dedupe([...main, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))]))
   }, signal)
 }
 
@@ -488,7 +488,7 @@ export async function searchArtistCatalog(name: string, page = 0, signal?: Abort
           gated(() => itunesSearch(`${q} ${['hits', 'songs', 'romantic', 'new', 'old'][page % 5]}`, 100)),
         ]
     const settled = await Promise.allSettled(jobs)
-    const pool = hidePreviewOnly(dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))))
+    const pool = hideUnplayable(dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))))
     return byArtist(pool, q)
   }, signal)
 }

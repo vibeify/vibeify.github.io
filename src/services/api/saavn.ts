@@ -1,5 +1,5 @@
 import type { Track } from '../../types'
-import { albumTitleOf, dedupe, dedupeTitles, hidePreviewOnly, hiResArtwork, isPreviewDuration, pickBestMatch, rankTracks, streamResolveQueries, type MatchMeta } from '../../utils/format.ts'
+import { albumTitleOf, clearUnresolvable, clearUnresolvableTrack, dedupe, dedupeTitles, hideUnplayable, hiResArtwork, isPreviewDuration, markUnresolvable, pickBestMatch, rankTracks, streamResolveQueries, type MatchMeta } from '../../utils/format.ts'
 import { httpJson } from './http.ts'
 import { catalogDuration, isExtId, parseExtId, searchArtistCatalog, searchCatalog, type ExtMeta } from './catalog.ts'
 
@@ -53,6 +53,7 @@ export function clearCatalogCache(): void {
   streamCache.clear()
   negativeCache.clear()
   resolvedIds.clear()
+  clearUnresolvable()
   try {
     localStorage.removeItem(RESOLVED_KEY)
     localStorage.removeItem(RESOLVED_KEY_V1)
@@ -171,7 +172,7 @@ export const normalizeSaavnTracks = (raw: unknown): Track[] => {
 export async function searchTracks(rawQuery: string, signal?: AbortSignal): Promise<Track[]> {
   const query = typeof rawQuery === 'string' ? rawQuery.slice(0, 120) : ''
   if (!query.trim()) return []
-  return rankTracks(hidePreviewOnly(await searchCatalog(query, 0, signal)), query)
+  return rankTracks(hideUnplayable(await searchCatalog(query, 0, signal)), query)
 }
 
 /** Private Saavn search — stream resolution only, never discovery. */
@@ -255,19 +256,19 @@ export async function searchRich(query: string, min = 14, signal?: AbortSignal):
     if (signal?.aborted) throw e
     first = await searchCatalog(query, 0, signal)
   }
-  if (first.length >= min) return rankTracks(hidePreviewOnly(dedupe(first)), query)
+  if (first.length >= min) return rankTracks(hideUnplayable(dedupe(first)), query)
   // Two widening lanes are enough; four doubled the request count of
   // every thin row on Home for near-identical pools.
   const extra = await Promise.allSettled([
     searchCatalog(`best of ${query}`, 0, signal),
     searchCatalog(query, 1, signal),
   ])
-  return rankTracks(hidePreviewOnly(dedupe([...first, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))])), query)
+  return rankTracks(hideUnplayable(dedupe([...first, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))])), query)
 }
 
 /** Artist page pool (iTunes+Deezer+Audius), paginated for infinite scroll. */
 export async function searchArtist(name: string, page = 0, signal?: AbortSignal): Promise<Track[]> {
-  return rankTracks(hidePreviewOnly(dedupe(await searchArtistCatalog(name, page, signal))), name, { artistIntent: true })
+  return rankTracks(hideUnplayable(dedupe(await searchArtistCatalog(name, page, signal))), name, { artistIntent: true })
 }
 
 /** Distinct English titles, one best track each (catalog returns covers). */
@@ -278,7 +279,7 @@ export async function englishHits(): Promise<Track[]> {
     searchCatalog('top english songs', 0),
   ])
   const pool = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
-  return hidePreviewOnly(dedupeTitles(pool)).slice(0, 14)
+  return hideUnplayable(dedupeTitles(pool)).slice(0, 14)
 }
 
 /**
@@ -498,6 +499,8 @@ async function resolveExternalStreamInner(
         // otherwise the next query variant / unavailable path runs.
         const match = pickBestMatch(meta, found.filter((t) => !isExtId(t.id)))
         if (match) {
+          // It resolves full after all — heal any stale verdict.
+          clearUnresolvableTrack({ ...meta, id })
           if (resolvedIds.size > 300) resolvedIds.delete(resolvedIds.keys().next().value as string)
           // Persist the resolved Saavn duration beside the id
           // ("id|286"): it is the canonical full-song length and
@@ -517,6 +520,12 @@ async function resolveExternalStreamInner(
       }
     }
     if (searchFailed) throw new Error('Stream unavailable for this track')
+    // Every variant searched cleanly, no confident full match:
+    // this recording is not upstream. Remember it so the song
+    // leaves listings instead of toasting on every click.
+    markUnresolvable({ ...meta, id })
+  } else {
+    markUnresolvable({ id, title: '', artist: '' })
   }
   throw new Error('Full song unavailable')
 }
