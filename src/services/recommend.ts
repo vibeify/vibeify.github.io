@@ -1,5 +1,5 @@
 import type { Album, Playlist, Track } from '../types'
-import { cleanTitle, dedupe, leadArtist, normTitle, sameSong, songKey } from '../utils/format.ts'
+import { cleanTitle, dedupe, leadArtist, mergeTrackCopies, normTitle, sameSong, songKey } from '../utils/format.ts'
 import { searchTracks } from './api/saavn.ts'
 import { listenBrainzSimilarArtists } from './api/freeServices.ts'
 
@@ -1080,9 +1080,9 @@ function toCandidates(pools: Pool[]): Candidate[] {
       if (existing) {
         existing.pools++
         existing.bestPos = Math.min(existing.bestPos, pos)
-        // Keep the fuller-length / artwork-bearing copy.
-        if ((track.duration >= 100 && existing.track.duration < 100) ||
-            (!existing.track.artwork && track.artwork)) existing.track = track
+        // Merge copies so the canonical full duration (and artwork)
+        // survives whichever copy arrived first.
+        existing.track = mergeTrackCopies(existing.track, track)
       } else {
         map.set(key, { track, bestPos: pos, pools: 1, source: pool.source, query: pool.query })
       }
