@@ -10,7 +10,6 @@ import { useLibrary } from '../store/library'
 import { useRecommendation } from '../store/recommendation'
 import { useStats } from '../store/stats'
 import { scheduleIdle } from '../utils/idle'
-import { createDeferredRefresher, tasteRefreshDelayMs } from '../utils/stableInputs.ts'
 
 /**
  * Personalized recommendations for Home/Search.
@@ -117,48 +116,15 @@ export function useRecommendations() {
     if (stateRef.current.bundle) load(stateRef.current.profile)
     else cancelFirst = scheduleIdle(() => { if (alive) load(stateRef.current.profile) }, { timeout: 2500, fallbackDelay: 1200 })
 
-    const refresher = createDeferredRefresher({
-      idle: (cb) => scheduleIdle(cb, { timeout: 3000, fallbackDelay: 1500 }),
-      run: () => {
-        if (!alive) return
-        const profile = buildProfile()
-        // Fingerprint unchanged (e.g. like+unlike netted out): the
-        // bundle on screen is already right — no fetch, no re-render.
-        if (profile.fingerprint === stateRef.current.profile.fingerprint) return
-        load(profile)
-      },
-    })
-
-    // Plain subscriptions, not React subscriptions: store writes do
-    // not re-render Home/Search at all. Only the deferred refresher
-    // above may swap the bundle, seconds later, on idle.
-    const unsubLibrary = useLibrary.subscribe((s, prev) => {
-      const changed = {
-        liked: s.liked !== prev.liked,
-        followedArtists: s.followedArtists !== prev.followedArtists,
-        playlists: s.playlists !== prev.playlists,
-        savedAlbums: s.savedAlbums !== prev.savedAlbums,
-      }
-      const delay = tasteRefreshDelayMs(changed)
-      if (delay) refresher.schedule(delay)
-    })
-    const unsubReco = useRecommendation.subscribe((s, prev) => {
-      const changed = {
-        notInterested: s.notInterested !== prev.notInterested,
-        tasteArtists: s.tasteArtists !== prev.tasteArtists,
-        personalized: s.personalized !== prev.personalized,
-      }
-      const delay = tasteRefreshDelayMs(changed)
-      if (delay) refresher.schedule(delay)
-    })
-
+    // Rows stay stable for the whole session on this page (Krishna:
+    // "page par song kyu change ho jate hain"): taste changes from
+    // playing/liking never swap the bundle mid-view. Fresh
+    // recommendations apply on next navigation/refresh, when this
+    // hook remounts and rebuilds the profile.
     return () => {
       alive = false
       generation++
       cancelFirst?.()
-      refresher.cancel()
-      unsubLibrary()
-      unsubReco()
     }
     // Mount-only: subscriptions + refresher own all later updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps

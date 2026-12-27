@@ -1,18 +1,9 @@
-import { useEffect, useState } from 'react'
-import { UNRESOLVABLE_EVENT } from '../utils/format'
-
 /**
- * Re-render tick when a song is marked/cleared unresolvable, so an
- * already-open listing (artist profile, search, Home row) drops the
- * dead song immediately instead of on the next navigation. Pair with
- * hideUnplayable() in the memo that builds the visible list.
+ * Rows stay stable mid-view (Krishna: page par song change nahi hone
+ * chahiye). A song marked unresolvable while this page is open is
+ * hidden on NEXT navigation by hideUnplayable() in the list memo —
+ * it never vanishes/shuffles the page under the listener.
  */
 export function useUnplayableTick(): number {
-  const [tick, setTick] = useState(0)
-  useEffect(() => {
-    const bump = () => setTick((t) => t + 1)
-    window.addEventListener(UNRESOLVABLE_EVENT, bump)
-    return () => window.removeEventListener(UNRESOLVABLE_EVENT, bump)
-  }, [])
-  return tick
+  return 0
 }
