@@ -238,21 +238,16 @@ function preloadNextArtwork(track: Track | undefined) {
 function preloadNext() {
   const { crossfadeSec, gapless, dataSaver } = useSettings.getState()
   if (crossfadeSec <= 0 && !gapless) {
-    // No standby-deck preload: still warm the next track's stream URL
-    // (one small API call, no audio bytes) so the handover is instant.
+    // Play-only API rule (Krishna, 2026-12-27): no next-track stream
+    // warm-up call before the song plays. Artwork (free CDN) still
+    // warms; the stream resolves cache-first at handover.
     if (dataSaver) return
     const { queue, current } = usePlayer.getState()
     const ni = plannedNextIndex()
     const nextTrack = ni >= 0 ? queue[ni] : undefined
     if (!nextTrack || nextTrack.id === current?.id || nextTrack.id === warmedNextId) return
-    if (useOffline.getState().items[nextTrack.id]) return
-    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-    if (conn?.saveData) return
     warmedNextId = nextTrack.id
     preloadNextArtwork(nextTrack)
-    void getStreamUrl(nextTrack.id, false, undefined, 1, 6000, true, 'prefetch').catch(() => {
-      if (warmedNextId === nextTrack.id) warmedNextId = ''
-    })
     return
   }
   if (transitioning) return // standby deck is busy fading the old song out
