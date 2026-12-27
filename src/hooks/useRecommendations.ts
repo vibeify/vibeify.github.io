@@ -1,121 +1,168 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   buildTasteProfile,
   fetchRecommendations,
   getCachedBundle,
   type RecoBundle,
+  type TasteProfile,
 } from '../services/recommend'
 import { useLibrary } from '../store/library'
 import { useRecommendation } from '../store/recommendation'
 import { useStats } from '../store/stats'
+import { scheduleIdle } from '../utils/idle'
+import { createDeferredRefresher, tasteRefreshDelayMs } from '../utils/stableInputs.ts'
 
 /**
- * Personalized recommendations for Home/Search. Builds the taste profile
- * from library + stats, serves the session cache instantly when present,
- * and refetches only when the taste fingerprint actually changes.
+ * Personalized recommendations for Home/Search.
+ *
+ * Render-stability rule (Krishna, 2026-12-27: "card ko dobara banna
+ * band kardo" + like press froze the page): this hook subscribes to
+ * NO store through React. It reads taste inputs via getState() once
+ * on mount, and deliberate taste changes (like/follow/playlist/hide)
+ * are observed through plain store subscriptions that schedule ONE
+ * coalesced rebuild on idle seconds later. A like therefore
+ * re-renders only the liked card (its boolean selector) and the
+ * sidebar count — Home, its rows and every other card stay exactly
+ * as they were, and the bundle on screen never shuffles mid-tap.
+ * The refreshed bundle swaps in quietly once it is ready.
  */
+
+function buildProfile(): TasteProfile {
+  const lib = useLibrary.getState()
+  const reco = useRecommendation.getState()
+  const { byArtist, byTrack } = useStats.getState()
+  // Personalization off (Settings): history is not used at all —
+  // trending-only guest profile. Explicit "Not interested" hides
+  // still apply, because that is a direct instruction, not tracking.
+  return buildTasteProfile(
+    reco.personalized
+      ? {
+          liked: lib.liked,
+          recent: lib.recent,
+          followedArtists: lib.followedArtists,
+          playlists: lib.playlists,
+          savedAlbums: lib.savedAlbums,
+          searchHistory: lib.searchHistory,
+          notInterested: reco.notInterested,
+          tasteArtists: reco.tasteArtists,
+          artistStats: Object.values(byArtist),
+          trackPlays: Object.fromEntries(
+            Object.values(byTrack).map((t) => [t.id, t.plays]),
+          ),
+          trackStats: Object.fromEntries(
+            Object.values(byTrack).map((t) => [t.id, { plays: t.plays, seconds: t.seconds }]),
+          ),
+        }
+      : {
+          liked: [], recent: [], followedArtists: [], playlists: [],
+          savedAlbums: [], searchHistory: [], notInterested: reco.notInterested,
+          artistStats: [], trackPlays: {}, trackStats: {},
+        },
+  )
+}
+
+interface RecoState {
+  profile: TasteProfile
+  bundle: RecoBundle | null
+  loading: boolean
+}
+
 export function useRecommendations() {
-  // Deliberate taste signals only. Play-driven data (recent,
-  // searchHistory, totalPlays, stats) is NOT subscribed: playing a
-  // song pushes recent + records a play, and rebuilding the profile
-  // then changed the fingerprint, refetched the bundle and shuffled
-  // every Home row — the page visibly "refreshed" on every play.
-  // Play-driven data is read fresh via getState() when a deliberate
-  // signal (like/follow/playlist/not-interested/taste picker) or a
-  // remount rebuilds the profile.
-  const liked = useLibrary((s) => s.liked)
-  const followedArtists = useLibrary((s) => s.followedArtists)
-  const playlists = useLibrary((s) => s.playlists)
-  const savedAlbums = useLibrary((s) => s.savedAlbums)
-  const personalized = useRecommendation((s) => s.personalized)
-  const notInterested = useRecommendation((s) => s.notInterested)
-  const tasteArtists = useRecommendation((s) => s.tasteArtists)
-
-  const profile = useMemo(
-    () => {
-      const { byArtist, byTrack } = useStats.getState()
-      const { recent, searchHistory } = useLibrary.getState()
-      // Personalization off (Settings): history is not used at all —
-      // trending-only guest profile. Explicit "Not interested" hides
-      // still apply, because that is a direct instruction, not tracking.
-      return buildTasteProfile(
-        personalized
-          ? {
-              liked,
-              recent,
-              followedArtists,
-              playlists,
-              savedAlbums,
-              searchHistory,
-              notInterested,
-              tasteArtists,
-              artistStats: Object.values(byArtist),
-              trackPlays: Object.fromEntries(
-                Object.values(byTrack).map((t) => [t.id, t.plays]),
-              ),
-              trackStats: Object.fromEntries(
-                Object.values(byTrack).map((t) => [t.id, { plays: t.plays, seconds: t.seconds }]),
-              ),
-            }
-          : {
-              liked: [], recent: [], followedArtists: [], playlists: [],
-              savedAlbums: [], searchHistory: [], notInterested,
-              artistStats: [], trackPlays: {}, trackStats: {},
-            },
-      )
-    },
-    // Play-driven inputs intentionally excluded (see subscription note).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liked, followedArtists, playlists, savedAlbums, personalized, notInterested, tasteArtists],
-  )
-
-  const fingerprint = profile.fingerprint
-  const [fetched, setFetched] = useState<{ fingerprint: string; bundle: RecoBundle } | null>(
-    null,
-  )
-  const [settledFingerprint, setSettledFingerprint] = useState<string | null>(null)
+  const [state, setState] = useState<RecoState>(() => {
+    const profile = buildProfile()
+    const cached = getCachedBundle(profile)
+    return { profile, bundle: cached, loading: !cached }
+  })
+  const stateRef = useRef(state)
+  useEffect(() => { stateRef.current = state }, [state])
 
   useEffect(() => {
     let alive = true
-    // Hard cap: loading can never stick on skeletons. If pools hang past
-    // 9s the section settles (stale bundle below keeps showing, or the
-    // row hides) instead of "Loading songs…" forever.
-    const cap = setTimeout(() => {
-      if (alive) setSettledFingerprint(fingerprint)
-    }, 9000)
-    // Defer heavy reco pools past first paint; cached bundle shows instantly.
-    let idleId = 0
-    const kick = () => fetchRecommendations(profile)
-      .then((b) => {
-        if (alive) setFetched({ fingerprint, bundle: b })
-      })
-      .catch(() => {
-        /* sections simply stay hidden; trending rows still carry Home */
-      })
-      .finally(() => {
-        if (alive) setSettledFingerprint(fingerprint)
-      })
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: object) => number }).requestIdleCallback
-    if (ric && !getCachedBundle(profile)) idleId = ric(() => { if (alive) kick() }, { timeout: 2500 })
-    else kick()
+    let generation = 0
+
+    const load = (profile: TasteProfile) => {
+      const gen = ++generation
+      // Hard cap: loading can never stick on skeletons. If pools hang
+      // past 9s the section settles (previous bundle keeps showing,
+      // or the row hides) instead of "Loading songs…" forever.
+      const cap = setTimeout(() => {
+        if (alive && gen === generation) {
+          setState((s) => (s.loading ? { ...s, loading: false } : s))
+        }
+      }, 9000)
+      fetchRecommendations(profile)
+        .then((bundle) => {
+          if (!alive || gen !== generation) return
+          setState((s) =>
+            s.bundle === bundle && s.profile === profile && !s.loading
+              ? s
+              : { profile, bundle, loading: false },
+          )
+        })
+        .catch(() => {
+          /* sections simply stay hidden; trending rows still carry Home */
+        })
+        .finally(() => {
+          clearTimeout(cap)
+          if (alive && gen === generation) {
+            setState((s) => (s.loading ? { ...s, loading: false } : s))
+          }
+        })
+    }
+
+    // First load: cached bundle already rendered synchronously above;
+    // pool fetching waits for idle so Home's first paint, scroll and
+    // buttons never compete with recommendation scoring.
+    let cancelFirst: (() => void) | null = null
+    if (stateRef.current.bundle) load(stateRef.current.profile)
+    else cancelFirst = scheduleIdle(() => { if (alive) load(stateRef.current.profile) }, { timeout: 2500, fallbackDelay: 1200 })
+
+    const refresher = createDeferredRefresher({
+      idle: (cb) => scheduleIdle(cb, { timeout: 3000, fallbackDelay: 1500 }),
+      run: () => {
+        if (!alive) return
+        const profile = buildProfile()
+        // Fingerprint unchanged (e.g. like+unlike netted out): the
+        // bundle on screen is already right — no fetch, no re-render.
+        if (profile.fingerprint === stateRef.current.profile.fingerprint) return
+        load(profile)
+      },
+    })
+
+    // Plain subscriptions, not React subscriptions: store writes do
+    // not re-render Home/Search at all. Only the deferred refresher
+    // above may swap the bundle, seconds later, on idle.
+    const unsubLibrary = useLibrary.subscribe((s, prev) => {
+      const changed = {
+        liked: s.liked !== prev.liked,
+        followedArtists: s.followedArtists !== prev.followedArtists,
+        playlists: s.playlists !== prev.playlists,
+        savedAlbums: s.savedAlbums !== prev.savedAlbums,
+      }
+      const delay = tasteRefreshDelayMs(changed)
+      if (delay) refresher.schedule(delay)
+    })
+    const unsubReco = useRecommendation.subscribe((s, prev) => {
+      const changed = {
+        notInterested: s.notInterested !== prev.notInterested,
+        tasteArtists: s.tasteArtists !== prev.tasteArtists,
+        personalized: s.personalized !== prev.personalized,
+      }
+      const delay = tasteRefreshDelayMs(changed)
+      if (delay) refresher.schedule(delay)
+    })
+
     return () => {
       alive = false
-      clearTimeout(cap)
-      const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback
-      if (idleId && cic) cic(idleId)
+      generation++
+      cancelFirst?.()
+      refresher.cancel()
+      unsubLibrary()
+      unsubReco()
     }
-    // Fingerprint is the real dependency: profile object identity changes
-    // on every stats tick, the fingerprint only when taste meaningfully does.
+    // Mount-only: subscriptions + refresher own all later updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fingerprint])
+  }, [])
 
-  // Session cache renders instantly; fetched bundle only counts for the
-  // fingerprint it was fetched for (no stale personalization flash).
-  // Keep the previous bundle on screen while a taste change refetches:
-  // fingerprint moves on every new song, and dropping to skeletons each
-  // time read as "Made for You stuck loading". Fresh bundle swaps in
-  // when it lands; loading only shows when we have nothing at all.
-  const bundle = getCachedBundle(profile) ?? fetched?.bundle ?? null
-  const loading = !bundle && settledFingerprint !== fingerprint
-  return { bundle, loading, profile }
+  return { bundle: state.bundle, loading: state.loading, profile: state.profile }
 }
