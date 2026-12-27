@@ -127,6 +127,7 @@ export default function Features() {
       text: 'Space to play or pause, arrows to seek and change volume, Ctrl+K to search instantly.',
       action: 'See shortcuts',
       onClick: () => setShortcutsOpen(true),
+      desktopOnly: true,
     },
   ]
 
@@ -151,7 +152,7 @@ export default function Features() {
         More to explore
       </h2>
       <div className="mt-4 grid gap-3.5 sm:grid-cols-2 md:gap-4">
-        {more.map(({ icon: Icon, title, text, action, to, onClick }) => {
+        {more.map(({ icon: Icon, title, text, action, to, onClick, desktopOnly }) => {
           const inner = (
             <>
               <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-cobalt/[0.18] text-cobalt-bright ring-1 ring-cobalt/40">
@@ -167,7 +168,7 @@ export default function Features() {
             </>
           )
           const cls =
-            'flex min-h-[44px] items-start gap-4 rounded-[24px] border border-line bg-panel p-5 text-left transition hover:border-cobalt/60 hover:bg-cobalt/[0.06]'
+            `${desktopOnly ? 'hidden md:flex' : 'flex'} min-h-[44px] items-start gap-4 rounded-[24px] border border-line bg-panel p-5 text-left transition hover:border-cobalt/60 hover:bg-cobalt/[0.06]`
           return to ? (
             <Link key={title} to={to} className={cls} aria-label={`${title} — ${action}`}>
               {inner}
