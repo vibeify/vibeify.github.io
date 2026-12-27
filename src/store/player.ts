@@ -41,7 +41,7 @@ interface PlayerState {
   sleepEndsAt: number | null
   sleepStartedAt: number | null
   sleepAtTrackEnd: boolean
-  /** What is driving the queue right now (AI DJ / Radio / Party), for UI labels. */
+  /** What is driving the queue right now (AI DJ / Radio), for UI labels. */
   sessionLabel: string | null
   history: Track[]
   playQueue: (tracks: Track[], startIndex?: number, shuffle?: boolean) => Promise<void>
@@ -156,7 +156,7 @@ async function resolveTrackUrl(
   // One bounded fetch per attempt — loadAndPlay retries with a fresh
   // URL; stacking getStreamUrl's own retries here hid failures behind
   // a minute of silent buffering.
-  return { url: await getStreamUrl(track.id, fresh, kbps, 1, 6000), offline: false }
+  return { url: await getStreamUrl(track.id, fresh, kbps, 1, 6000, true, 'playback', track), offline: false }
 }
 
 /**
@@ -1152,7 +1152,7 @@ usePlayer.subscribe((s, prev) => {
 /**
  * Smart Queue: instead of waiting for the queue to run dry, top it up
  * with similar songs when two or fewer remain, so playback never stops
- * and Up Next always shows what is coming. Radio/AI DJ/Party sessions
+ * and Up Next always shows what is coming. Radio/AI DJ sessions
  * drive their own queues and are left alone; repeat-all needs no help.
  */
 let smartTopUpFor = ''
@@ -1227,7 +1227,7 @@ async function reloadAtQuality(): Promise<void> {
   loadInFlight = true
   usePlayer.setState({ buffering: true })
   try {
-    const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality], 1, 6000)
+    const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality], 1, 6000, true, 'playback', current)
     if (seq !== loadSeq) return
     setDeckSrc(engine.audio, url, false)
     engine.setRate(useSettings.getState().speed)
