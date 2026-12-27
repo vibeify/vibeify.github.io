@@ -11,7 +11,6 @@ const rawLoaders = {
   Library: () => import('../pages/Library'),
   PlaylistPage: () => import('../pages/Playlist'),
   TrackPage: () => import('../pages/Track'),
-  PartyPage: () => import('../pages/Party'),
   FeaturesPage: () => import('../pages/Features'),
   AdminPage: () => import('../pages/Admin'),
   NotFound: () => import('../pages/NotFound'),
@@ -28,7 +27,6 @@ const byPath: Record<string, () => Promise<unknown>> = {
   '/search': rawLoaders.SearchPage,
   '/vibe': rawLoaders.Vibe,
   '/library': rawLoaders.Library,
-  '/party': rawLoaders.PartyPage,
   '/features': rawLoaders.FeaturesPage,
 }
 

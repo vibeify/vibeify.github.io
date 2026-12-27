@@ -14,7 +14,6 @@ const ArtistPage = lazy(loaders.ArtistPage)
 const Library = lazy(loaders.Library)
 const PlaylistPage = lazy(loaders.PlaylistPage)
 const TrackPage = lazy(loaders.TrackPage)
-const PartyPage = lazy(loaders.PartyPage)
 const FeaturesPage = lazy(loaders.FeaturesPage)
 const AdminPage = lazy(loaders.AdminPage)
 const NotFound = lazy(loaders.NotFound)
@@ -54,8 +53,8 @@ export default function App() {
       }
     ).connection
     if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return
-    // Only the most likely next pages: warming every chunk (Party,
-    // Admin-adjacent pages, Track…) competed with artwork/API traffic
+    // Only the most likely next pages: warming every chunk
+    // (Admin-adjacent pages, Track…) competed with artwork/API traffic
     // on phone connections. Hover/focus preload covers the rest.
     // Only the two most likely next pages, well after first paint:
     // warming four route chunks competed with artwork + catalog
@@ -88,8 +87,6 @@ export default function App() {
             <Route path="library" element={<Library />} />
             <Route path="playlist/:id" element={<PlaylistPage />} />
             <Route path="track/:id" element={<TrackPage />} />
-            <Route path="party" element={<PartyPage />} />
-            <Route path="party/:code" element={<PartyPage />} />
             <Route path="features" element={<FeaturesPage />} />
             <Route path="admin" element={<AdminPage />} />
             <Route path="*" element={<NotFound />} />
