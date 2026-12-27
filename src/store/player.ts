@@ -22,7 +22,7 @@ import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { getOfflineUrl, useOffline } from '../services/offline'
 import { cachePlayedAudio } from '../services/audioCache'
-import { cleanTitle, creditLine, dedupe, hiResArtwork, isPreviewDuration, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
+import { cleanTitle, creditLine, dedupe, hidePreviewOnly, hiResArtwork, isPreviewDuration, isPreviewStream, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 import { clampSeek, nextQueueIndex, prevQueueIndex } from '../utils/queue'
 
@@ -155,7 +155,7 @@ async function resolveTrackUrl(
   // One bounded fetch per attempt — loadAndPlay retries with a fresh
   // URL; stacking getStreamUrl's own retries here hid failures behind
   // a minute of silent buffering.
-  return { url: await getStreamUrl(track.id, fresh, kbps, 1, 6000, true, 'playback', track), offline: false }
+  return { url: await getStreamUrl(track.id, fresh, kbps, 1, 6000, false, 'playback', track), offline: false }
 }
 
 /**
@@ -295,6 +295,11 @@ async function transitionTo(track: Track, fadeSec: number): Promise<boolean> {
       }
       setDeckSrc(incoming, url, offline)
     }
+    // A preview-length incoming stream must never crossfade in.
+    if (incoming.readyState >= 1 && isPreviewStream(incoming.duration, track.duration)) {
+      transitioning = false
+      return false
+    }
     try { incoming.currentTime = 0 } catch { /* fresh resource */ }
     engine.setDeckVolume(incoming, 0)
     incoming.muted = usePlayer.getState().muted
@@ -428,11 +433,15 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     engine.setRate(useSettings.getState().speed)
     engine.setVolume(usePlayer.getState().volume)
     engine.setMuted(usePlayer.getState().muted)
-    if (startAt > 0) {
-      await waitForMetadata()
-      if (seq !== loadSeq) return
-      engine.seek(startAt)
+    await waitForMetadata()
+    if (seq !== loadSeq) return
+    // Last line of defence (stale cached/offline preview, wrong
+    // stream): preview-length audio for a full/unknown song is
+    // blocked before it becomes audible, never played as the song.
+    if (isPreviewStream(engine.audio.duration, peekResolvedDuration(track.id, track) || track.duration)) {
+      throw new Error('Full song unavailable')
     }
+    if (startAt > 0) engine.seek(startAt)
     await playWithTimeout(engine.audio)
     if (seq !== loadSeq) return
     loadInFlight = false
@@ -469,9 +478,12 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       usePlayer.setState({ playing: false, buffering: false })
       return
     }
+    const fullUnavailable = err instanceof Error && err.message === 'Full song unavailable'
     // Expired/broken stream: refetch a fresh URL up to twice with a
-    // short backoff before giving up on this track.
-    if (attempt < 2) {
+    // short backoff before giving up on this track. A full-song
+    // miss already tried every query variant; retrying only burns
+    // API quota, so it goes straight to skip/toast.
+    if (!fullUnavailable && attempt < 2) {
       await new Promise((r) => setTimeout(r, 500 * (attempt + 1)))
       if (seq !== loadSeq) return
       return loadAndPlay(track, attempt + 1, startAt)
@@ -481,14 +493,14 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     failureStreak += 1
     const { queue, index } = usePlayer.getState()
     if (failureStreak < 3 && queue.length > 1 && index + 1 < queue.length) {
-      useUi.getState().toast('Track unavailable — skipping to next')
+      useUi.getState().toast(fullUnavailable ? 'Full song unavailable — skipping to next' : 'Track unavailable — skipping to next')
       void usePlayer.getState().next()
     } else {
       failureStreak = 0
       useUi.getState().toast(
         navigator.onLine === false
           ? 'You are offline. Check your connection.'
-          : 'Could not play this track.',
+          : fullUnavailable ? 'Full song unavailable' : 'Could not play this track.',
         {
           actionLabel: 'Retry',
           onAction: () => void loadAndPlay(track, false, startAt),
@@ -563,7 +575,7 @@ export const usePlayer = create<PlayerState>()(
       history: [],
 
       playQueue: async (tracks, startIndex = 0, shuffle = false) => {
-        const sanitized = sanitizeTracks(tracks)
+        const sanitized = hidePreviewOnly(sanitizeTracks(tracks))
         if (!sanitized.length) return
         sessionSeq += 1 // manual play cancels any pending radio/DJ start
         const rawStart = Number.isInteger(startIndex)
@@ -589,9 +601,9 @@ export const usePlayer = create<PlayerState>()(
 
       playTrack: async (track, queue) => {
         const cleanTrack = sanitizeTrack(track)
-        if (!cleanTrack) return
+        if (!cleanTrack || hidePreviewOnly([cleanTrack]).length === 0) return
         sessionSeq += 1 // manual play cancels any pending radio/DJ start
-        const cleanQueue = dedupe(sanitizeTracks(queue))
+        const cleanQueue = dedupe(hidePreviewOnly(sanitizeTracks(queue)))
         const q = cleanQueue.length ? cleanQueue : [cleanTrack]
         let index = q.findIndex((t) => sameSong(t, cleanTrack))
         if (index < 0) { q.unshift(cleanTrack); index = 0 }
@@ -1189,7 +1201,7 @@ async function reloadAtQuality(): Promise<void> {
   loadInFlight = true
   usePlayer.setState({ buffering: true })
   try {
-    const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality], 1, 6000, true, 'playback', current)
+    const url = await getStreamUrl(current.id, false, QUALITY_KBPS[useSettings.getState().audioQuality], 1, 6000, false, 'playback', current)
     if (seq !== loadSeq) return
     setDeckSrc(engine.audio, url, false)
     engine.setRate(useSettings.getState().speed)
