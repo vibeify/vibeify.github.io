@@ -22,7 +22,7 @@ import { isAdminUser } from '../services/admin'
 import { prefetchLyrics } from '../services/lyrics'
 import { getOfflineUrl, useOffline } from '../services/offline'
 import { cachePlayedAudio } from '../services/audioCache'
-import { cleanTitle, creditLine, dedupe, hidePreviewOnly, hiResArtwork, isPreviewDuration, isPreviewStream, leadArtist, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
+import { cleanTitle, clearUnresolvableTrack, creditLine, dedupe, hidePreviewOnly, hideUnplayable, hiResArtwork, isPreviewDuration, isPreviewStream, isUnresolvableTrack, leadArtist, markUnresolvable, sameSong, sanitizeTrack, sanitizeTracks, songKey } from '../utils/format'
 import { safeJSONStorage } from '../utils/storage'
 import { clampSeek, nextQueueIndex, prevQueueIndex } from '../utils/queue'
 
@@ -448,6 +448,8 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
     clearSlowLoadTimer()
     failureStreak = 0
     usePlayer.setState({ playing: true, buffering: false, progress: engine.audio.currentTime })
+    // It plays full — heal any stale unresolvable verdict.
+    clearUnresolvableTrack(track)
     useLibrary.getState().pushRecent(track)
     useStats.getState().recordPlay(track)
     recordGlobalPlay(track)
@@ -479,6 +481,17 @@ async function loadAndPlay(track: Track, retried: boolean | number = false, star
       return
     }
     const fullUnavailable = err instanceof Error && err.message === 'Full song unavailable'
+    if (fullUnavailable) {
+      // Remember + purge: this song (and its title+artist variants)
+      // leaves listings and the rest of this queue, so the listener
+      // never taps into the same dead end again.
+      markUnresolvable(track)
+      const { queue: q0, index: i0 } = usePlayer.getState()
+      const kept = q0.filter((q, i) => i === i0 || !isUnresolvableTrack(q))
+      if (kept.length !== q0.length) {
+        usePlayer.setState({ queue: kept, index: Math.max(0, kept.findIndex((q) => q.id === q0[i0]?.id)) })
+      }
+    }
     // Expired/broken stream: refetch a fresh URL up to twice with a
     // short backoff before giving up on this track. A full-song
     // miss already tried every query variant; retrying only burns
@@ -575,7 +588,7 @@ export const usePlayer = create<PlayerState>()(
       history: [],
 
       playQueue: async (tracks, startIndex = 0, shuffle = false) => {
-        const sanitized = hidePreviewOnly(sanitizeTracks(tracks))
+        const sanitized = hideUnplayable(sanitizeTracks(tracks))
         if (!sanitized.length) return
         sessionSeq += 1 // manual play cancels any pending radio/DJ start
         const rawStart = Number.isInteger(startIndex)
@@ -603,7 +616,7 @@ export const usePlayer = create<PlayerState>()(
         const cleanTrack = sanitizeTrack(track)
         if (!cleanTrack || hidePreviewOnly([cleanTrack]).length === 0) return
         sessionSeq += 1 // manual play cancels any pending radio/DJ start
-        const cleanQueue = dedupe(hidePreviewOnly(sanitizeTracks(queue)))
+        const cleanQueue = dedupe(hideUnplayable(sanitizeTracks(queue)))
         const q = cleanQueue.length ? cleanQueue : [cleanTrack]
         let index = q.findIndex((t) => sameSong(t, cleanTrack))
         if (index < 0) { q.unshift(cleanTrack); index = 0 }
