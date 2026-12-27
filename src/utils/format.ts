@@ -199,6 +199,7 @@ export function sanitizeTrack(v: unknown): Track | null {
     artwork: art(t.artwork),
     albumArtwork: art(t.albumArtwork) || undefined,
     primaryArtist: asText(t.primaryArtist).trim().slice(0, 120) || undefined,
+    album: asText(t.album).trim().slice(0, 160) || undefined,
     source: t.source === 'itunes' || t.source === 'deezer' || t.source === 'audius' || t.source === 'musicbrainz' ? t.source : undefined,
     previewUrl: art(t.previewUrl) || undefined,
     explicit: typeof t.explicit === 'boolean' ? t.explicit : undefined,
@@ -788,27 +789,62 @@ export const slugify = (s: string) => asText(s).toLowerCase().replace(/[^a-z0-9]
 /**
  * Confidence that a catalog candidate is the SAME recording the
  * listener picked (stream resolution). 0 = do not play it.
- * Title must be the same song (sameSong), version tags must agree
- * (a remix/lofi/karaoke request must not silently play the original
- * or vice versa), and an artist-token match raises confidence.
- * Callers require >= 60 and pick the highest scorer — never the
- * first search result.
+ *
+ * Same-title songs are the dangerous case (Krishna, 2026-12-27: name
+ * and lyrics right, a different song playing): title alone used to
+ * score 75+ with NO artist/album/duration evidence, because the
+ * external id carried only title+artist and duration never reached
+ * this function. Now the id carries album/duration/year too, and
+ * scoring weighs all of it:
+ *   base (sameSong)            45
+ *   exact normalised title    +15   (fuzzy/contained +5)
+ *   primary artist exact      +20   (any credited artist +15,
+ *                                    shared token only +5,
+ *                                    NO artist evidence -25)
+ *   album exact               +20   (both known, different -30;
+ *                                    compilation vs film album can
+ *                                    still pass if all else agrees)
+ *   duration <=2s +15, <=5s +12, <=8s +8, <=15s -5,
+ *            <=30s -20, >30s -45
+ *   year exact +5, >=2y apart -10, >=5y apart -20
+ * Version tags must agree exactly (remix/live/cover/slowed/...):
+ * a mismatch is a different recording, score 0. Callers require
+ * >= 60 and pick via pickBestMatch — never the first search result.
  */
+export interface MatchMeta {
+  title: string
+  artist: string
+  album?: string
+  duration?: number
+  releaseYear?: number
+  explicit?: boolean
+}
 const VERSION_TAGS = [
-  'remix', 'lofi', 'slowed', 'sped up', 'karaoke', 'instrumental',
-  'live', 'cover', 'reprise', 'acoustic', 'mashup', 'jhankar',
+  'remix', 'lofi', 'lo-fi', 'slowed', 'reverb', 'sped up', 'sped-up',
+  'nightcore', 'karaoke', 'instrumental', 'live', 'cover', 'reprise',
+  'acoustic', 'unplugged', 'mashup', 'medley', 'jhankar', 'dj',
+  '8d', 'bass boosted', 'piano version', 'guitar version',
+  'flute version', 'male version', 'female version',
   // Explicit/clean are different recordings to a listener who picked
   // one: "(Explicit)" must not silently resolve to the clean edit.
   'explicit', 'clean version', 'clean edit',
 ]
 const versionTagsOf = (title: string): Set<string> => {
-  const t = ` ${asText(title).toLowerCase()} `
-  return new Set(VERSION_TAGS.filter((tag) => t.includes(tag)))
+  // Word-boundary match: substring matching flagged "Alive" as live
+  // and "Discovery" as cover.
+  const t = ` ${asText(title).toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `
+  return new Set(VERSION_TAGS.filter((tag) => t.includes(` ${tag.replace(/-/g, ' ')} `)))
 }
-export function matchConfidence(
-  want: { title: string; artist: string; duration?: number; explicit?: boolean },
-  candidate: { title: string; artist: string; duration?: number; explicit?: boolean },
-): number {
+const normNameKey = (s: string): string =>
+  asText(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+/** Album identity: normalised, "(From X)" suffix and "- Single/EP"
+ *  packaging labels ignored so "Brahmastra" == "Brahmastra - Single". */
+const albumKey = (album?: string): string =>
+  normNameKey(asText(album).replace(/\s*\(From\s+[^)]+\)\s*/gi, ' '))
+    .replace(/\b(single|ep|original motion picture soundtrack|soundtrack|ost)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+export function matchConfidence(want: MatchMeta, candidate: MatchMeta): number {
   if (!sameSong(want, candidate)) return 0
   // Known explicit/clean mismatch = wrong recording, however close the
   // title. Unknown on either side (Saavn candidates) never blocks.
@@ -818,19 +854,76 @@ export function matchConfidence(
   const candTags = versionTagsOf(candidate.title)
   for (const tag of wantTags) if (!candTags.has(tag)) return 0
   for (const tag of candTags) if (!wantTags.has(tag)) return 0
-  let score = 60
-  if (normTitle(want.title) === normTitle(candidate.title)) score += 15
-  const wantArtists = artistTokens(want.artist)
-  if ([...artistTokens(candidate.artist)].some((tok) => wantArtists.has(tok))) score += 20
+  let score = 45
+  score += normTitle(want.title) === normTitle(candidate.title) ? 15 : 5
+  // Artist evidence: full-name credit beats a shared token ("Singh"
+  // alone proves nothing), and no evidence at all is penalised so a
+  // same-title song by someone else cannot clear the floor on title
+  // + duration alone. Composer-vs-singer credits (want "Mithoon",
+  // candidate "Arijit Singh") survive via the album bonus below.
+  const wantArtists = splitArtists(want.artist).map(normNameKey).filter(Boolean)
+  const candArtists = splitArtists(candidate.artist).map(normNameKey).filter(Boolean)
+  if (wantArtists[0] && candArtists[0] === wantArtists[0]) score += 20
+  else if (wantArtists.some((a) => candArtists.includes(a))) score += 15
+  else {
+    const wantTokens = artistTokens(want.artist)
+    score += [...artistTokens(candidate.artist)].some((tok) => wantTokens.has(tok)) ? 5 : -25
+  }
+  const wantAlbum = albumKey(want.album)
+  const candAlbum = albumKey(candidate.album)
+  if (wantAlbum && candAlbum) {
+    score += wantAlbum === candAlbum ||
+      (Math.min(wantAlbum.length, candAlbum.length) >= 3 &&
+        (wantAlbum.includes(candAlbum) || candAlbum.includes(wantAlbum)))
+      ? 20
+      : -30
+  }
   if (want.duration && candidate.duration) {
     const diff = Math.abs(want.duration - candidate.duration)
-    if (diff <= 3) score += 5
-    // >45s apart is a different edit/recording (extended, live, clip):
-    // penalise below the >=60 acceptance floor even for exact
-    // title+artist, so it can never silently play instead.
-    else if (diff > 45) score -= 40
+    if (diff <= 2) score += 15
+    else if (diff <= 5) score += 12
+    else if (diff <= 8) score += 8
+    else if (diff <= 15) score -= 5
+    else if (diff <= 30) score -= 20
+    else score -= 45
+  }
+  if (want.releaseYear && candidate.releaseYear) {
+    const dy = Math.abs(want.releaseYear - candidate.releaseYear)
+    if (dy === 0) score += 5
+    else if (dy >= 5) score -= 20
+    else if (dy >= 2) score -= 10
   }
   return Math.max(0, Math.min(100, score))
+}
+
+/**
+ * Pick the candidate that is the picked recording, or null.
+ * Duration is a hard preference, not just points: when any candidate
+ * is within 8s of the picked duration, farther edits are excluded
+ * however well they score on title/artist — that is exactly how a
+ * same-name different recording used to win. With no close-duration
+ * candidate, the best scorer >= 60 still plays (catalog durations
+ * vary by intro/outro across sources).
+ */
+export function pickBestMatch<T extends MatchMeta>(want: MatchMeta, candidates: T[]): T | null {
+  const scored = candidates
+    .map((t, i) => ({ t, i, score: matchConfidence(want, t) }))
+    .filter((x) => x.score >= 60)
+  if (!scored.length) return null
+  let pool = scored
+  if (want.duration) {
+    const close = scored.filter(
+      (x) => x.t.duration && Math.abs(x.t.duration - (want.duration as number)) <= 8,
+    )
+    if (close.length) pool = close
+  }
+  pool.sort((a, b) =>
+    b.score - a.score ||
+    Math.abs((a.t.duration || 0) - (want.duration || 0)) -
+      Math.abs((b.t.duration || 0) - (want.duration || 0)) ||
+    a.i - b.i,
+  )
+  return pool[0].t
 }
 
 /**
