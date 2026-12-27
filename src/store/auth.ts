@@ -6,6 +6,14 @@ import { recordUserProfile, setPresenceIdentity } from '../services/admin'
 import { useUi } from './ui'
 import { scheduleIdle } from '../utils/idle'
 import { cleanDisplayName, cleanText, safeHttpsUrl } from '../utils/validate'
+import {
+  authErrorCode,
+  friendlyAuthError,
+  googleSignInStrategy,
+  shouldFallbackToRedirect,
+} from '../utils/authFlow'
+
+export { friendlyAuthError }
 
 export interface AuthUser {
   uid: string
@@ -39,7 +47,7 @@ interface AuthState {
   init: () => void
   /** Start auth right now (auth modal, /admin, maintenance, actions). */
   initNow: () => void
-  signInWithGoogle: () => Promise<void>
+  signInWithGoogle: () => Promise<'popup' | 'redirect'>
   signIn: (email: string, password: string) => Promise<void>
   register: (name: string, email: string, password: string) => Promise<void>
   logout: () => Promise<void>
@@ -98,54 +106,6 @@ function writeCachedUser(u: AuthUser | null) {
   }
 }
 
-/** Turn Firebase auth error codes into messages a human can act on. */
-export function friendlyAuthError(err: unknown): string {
-  const code = (err as { code?: string })?.code ?? ''
-  switch (code) {
-    case 'auth/operation-not-allowed':
-      return 'This sign-in method is not available yet. Please try another way to log in.'
-    case 'auth/popup-closed-by-user':
-      return 'Google sign-in was cancelled \u2014 the popup was closed before finishing.'
-    case 'auth/cancelled-popup-request':
-      return 'Google sign-in was cancelled. Please try again.'
-    case 'auth/popup-blocked':
-      return 'Your browser blocked the Google popup. Allow popups for this site, or try again \u2014 we will redirect you instead.'
-    case 'auth/account-exists-with-different-credential':
-      return 'An account already exists with this email using a different sign-in method. Log in with email/password instead.'
-    case 'auth/credential-already-in-use':
-      return 'This Google account is already linked to another VIBEIFY account.'
-    case 'auth/user-disabled':
-      return 'This account has been disabled.'
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Email or password is incorrect.'
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists \u2014 try logging in.'
-    case 'auth/weak-password':
-      return 'Password is too weak \u2014 use at least 6 characters.'
-    case 'auth/invalid-email':
-      return 'That email address does not look valid.'
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Wait a bit and try again.'
-    case 'auth/network-request-failed':
-      return 'Network error \u2014 check your connection and try again.'
-    case 'auth/unauthorized-domain':
-      return 'Sign-in is not available on this site yet. Please try again later.'
-    case 'auth/requires-recent-login':
-      return 'For security, log in again and then retry.'
-    case 'auth/missing-email':
-      return 'Enter your email address first.'
-    case 'auth/invalid-action-code':
-    case 'auth/expired-action-code':
-      return 'That link has expired. Request a new one.'
-    case 'auth/user-mismatch':
-      return 'That is a different account. Use the account you are signed in with.'
-    default:
-      return 'Something went wrong. Please try again.'
-  }
-}
-
 let initialized = false
 let initScheduled = false
 let sessionCheckPending = false
@@ -158,7 +118,8 @@ function hasStoredSessionMarker(): boolean {
         const key = store.key(i) ?? ''
         if (
           key.startsWith('firebase:authUser:') ||
-          key.startsWith('firebase:redirectUser:')
+          key.startsWith('firebase:redirectUser:') ||
+          key.startsWith('firebase:pendingRedirect:')
         ) {
           return true
         }
@@ -320,11 +281,19 @@ export const useAuth = create<AuthState>((set, get) => {
 
   /**
    * Google login AND sign-up in one: first time creates the account.
-   * Popup first; if the browser blocks it, fall back to redirect
-   * (completed by getRedirectResult in init on return).
+   * Mobile / installed PWA: redirect flow (popups are blocked or
+   * storage-partitioned there). Desktop: popup, with redirect fallback
+   * for browser-blocked popup failures. Returns which flow ran so the
+   * modal does not toast/close while a redirect is navigating away;
+   * getRedirectResult in init completes the redirect on return.
    */
   signInWithGoogle: async () => {
     get().initNow()
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw Object.assign(new Error('offline'), {
+        code: 'auth/network-request-failed',
+      })
+    }
     set({ googleBusy: true })
     try {
       const [
@@ -333,13 +302,25 @@ export const useAuth = create<AuthState>((set, get) => {
       ] = await Promise.all([loadFirebase(), import('firebase/auth')])
       const provider = new GoogleAuthProvider()
       provider.setCustomParameters({ prompt: 'select_account' })
+      const strategy = googleSignInStrategy({
+        userAgent: navigator.userAgent,
+        width: window.innerWidth,
+        coarsePointer: window.matchMedia('(pointer: coarse)').matches,
+        standalone:
+          window.matchMedia('(display-mode: standalone)').matches ||
+          (navigator as { standalone?: boolean }).standalone === true,
+      })
+      if (strategy === 'redirect') {
+        await signInWithRedirect(auth, provider)
+        return 'redirect' as const
+      }
       try {
         await signInWithPopup(auth, provider)
+        return 'popup' as const
       } catch (err) {
-        const code = (err as { code?: string })?.code ?? ''
-        if (code === 'auth/popup-blocked') {
+        if (shouldFallbackToRedirect(authErrorCode(err))) {
           await signInWithRedirect(auth, provider)
-          return
+          return 'redirect' as const
         }
         throw err
       }
