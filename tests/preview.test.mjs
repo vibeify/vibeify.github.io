@@ -58,14 +58,23 @@ test('preview stream guard blocks clips, allows genuine short songs', () => {
   assert.equal(isPreviewStream(286, 286), false)
 })
 
-test('resolve queries widen: album, lead artist, bare title, folded spelling', () => {
+test('resolve queries widen: title+artist first, then lead/album/bare/folded', () => {
   const q = streamResolveQueries({
     title: 'Raataan Lambiyan (From "Shershaah")',
     artist: 'Jubin Nautiyal, Asees Kaur',
     album: 'Shershaah',
   })
-  assert.ok(q[0].includes('Shershaah'))
+  // Title+artist first: album-first burned a search per play on
+  // compilation names and multiplied calls into rate limits.
+  assert.equal(q[0], 'Raataan Lambiyan Jubin Nautiyal, Asees Kaur')
+  assert.ok(q.some((x) => x.includes('Shershaah')))
   assert.ok(q.some((x) => x === 'Raataan Lambiyan Jubin Nautiyal'))
+  // Compilation albums never become a query variant.
+  const comp = streamResolveQueries({
+    title: 'Zaroori Tha', artist: 'Rahat Fateh Ali Khan',
+    album: 'Best of Rahat Fateh Ali Khan',
+  })
+  assert.ok(!comp.some((x) => x.includes('Best of')))
   assert.ok(q.some((x) => x.startsWith('ratan lambiyan')))
   assert.equal(new Set(q.map((x) => x.toLowerCase())).size, q.length)
   assert.ok(q.length <= 6)

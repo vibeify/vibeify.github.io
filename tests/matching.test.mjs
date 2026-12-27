@@ -175,3 +175,57 @@ test('ext2 id carries album/duration/year; ext1 still parses', () => {
   assert.ok(isExtId(legacy))
   assert.deepEqual(parseExtId(legacy), { title: 'Tum Hi Ho', artist: 'Arijit Singh' })
 })
+
+test('regression: artist-profile full songs resolve despite compilation album', () => {
+  // Live regression 2026-12-27: Rahat Fateh Ali Khan profile songs
+  // toasted "Full song unavailable" after preview-hide deploy.
+  // Want shapes = iTunes/Deezer catalog copies (compilation/single
+  // albums, canonical duration); candidates = own-API search shape
+  // (no album/year fields, album only via '(From "…")' suffix,
+  // primary-artists credit, duration seconds).
+  const cases = [
+    { // Dekhte Dekhte 4:16 — single-packaging album, composer first
+      want: { title: 'Dekhte Dekhte', artist: 'Atif Aslam', album: 'Dekhte Dekhte (From "Batti Gul Meter Chalu") - Single', duration: 256, releaseYear: 2018 },
+      cand: { id: 'a', title: 'Dekhte Dekhte (From "Batti Gul Meter Chalu")', artist: 'Rochak Kohli, Atif Aslam', album: 'Batti Gul Meter Chalu', duration: 249 },
+    },
+    { // Dekhte Dekhte via compilation copy, duration off by 7s
+      want: { title: 'Dekhte Dekhte', artist: 'Atif Aslam', album: 'Best of Atif Aslam', duration: 256 },
+      cand: { id: 'b', title: 'Dekhte Dekhte (From "Batti Gul Meter Chalu")', artist: 'Rochak Kohli, Atif Aslam', album: 'Batti Gul Meter Chalu', duration: 249 },
+    },
+    { // Zaroori Tha 5:42 — compilation want, single-title candidate album, 14s gap
+      want: { title: 'Zaroori Tha', artist: 'Rahat Fateh Ali Khan', album: 'Best of Rahat Fateh Ali Khan', duration: 342 },
+      cand: { id: 'c', title: 'Zaroori Tha', artist: 'Rahat Fateh Ali Khan', album: 'Zaroori Tha', duration: 356 },
+    },
+    { // Mann Ki Lagan 4:52
+      want: { title: 'Mann Ki Lagan', artist: 'Rahat Fateh Ali Khan', album: 'Romantic Hits', duration: 292 },
+      cand: { id: 'd', title: 'Mann Ki Lagan (From "Paap")', artist: 'Rahat Fateh Ali Khan', album: 'Paap', duration: 293 },
+    },
+    { // Tere Mast Mast Do Nain 5:58 — duet credit order differs
+      want: { title: 'Tere Mast Mast Do Nain', artist: 'Rahat Fateh Ali Khan', album: 'Dabangg', duration: 358 },
+      cand: { id: 'e', title: 'Tere Mast Mast Do Nain (From "Dabangg")', artist: 'Shreya Ghoshal, Rahat Fateh Ali Khan', album: 'Dabangg', duration: 355 },
+    },
+    { // Dil To Bachcha Hai — compilation want album
+      want: { title: 'Dil To Bachcha Hai', artist: 'Rahat Fateh Ali Khan', album: 'Rahat Fateh Ali Khan - Hits', duration: 334 },
+      cand: { id: 'f', title: 'Dil To Bachcha Hai (From "Ishqiya")', artist: 'Rahat Fateh Ali Khan', album: 'Ishqiya', duration: 330 },
+    },
+  ]
+  for (const { want, cand } of cases) {
+    assert.ok(matchConfidence(want, cand) >= 60, `${want.title} scored ${matchConfidence(want, cand)}`)
+    assert.equal(pickBestMatch(want, [cand])?.id, cand.id, want.title)
+  }
+})
+
+test('regression guards: wrong artist / preview clip still never play', () => {
+  const want = { title: 'Zaroori Tha', artist: 'Rahat Fateh Ali Khan', album: 'Best of Rahat Fateh Ali Khan', duration: 342 }
+  const cover = { id: 'cover', title: 'Zaroori Tha', artist: 'Cover Band', duration: 342 }
+  assert.equal(pickBestMatch(want, [cover]), null)
+  const clip = { id: 'clip', title: 'Zaroori Tha', artist: 'Rahat Fateh Ali Khan', duration: 30 }
+  assert.equal(pickBestMatch(want, [clip]), null)
+  const live = { id: 'live', title: 'Zaroori Tha (Live)', artist: 'Rahat Fateh Ali Khan', duration: 342 }
+  assert.equal(pickBestMatch(want, [live]), null)
+  // Same title+artist, right album still beats wrong album.
+  const wantAlbum = { title: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Aashiqui 2', duration: 262 }
+  const wrong = { id: 'wrong', title: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Romantic Hits', duration: 262 }
+  const right = { id: 'right', title: 'Tum Hi Ho (From "Aashiqui 2")', artist: 'Arijit Singh', album: 'Aashiqui 2', duration: 262 }
+  assert.equal(pickBestMatch(wantAlbum, [wrong, right]).id, 'right')
+})
