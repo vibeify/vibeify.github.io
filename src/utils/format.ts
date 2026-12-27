@@ -779,7 +779,7 @@ export function deriveArtists(tracks: Track[]): Artist[] {
 }
 
 export const uid = () =>
-  // Crypto-random ids: playlist/party-item ids end up in RTDB paths
+  // Crypto-random ids: playlist ids end up in RTDB paths
   // and shareable state, so they must not be Math.random-predictable.
   crypto.randomUUID?.().replace(/-/g, '').slice(0, 20) ??
   Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
