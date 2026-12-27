@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { hideUnplayable } from '../utils/format'
+import { useUnplayableTick } from './useUnplayable'
 import type { Track } from '../types'
 import { friendlyApiError, isAbortError, searchRich } from '../services/api/saavn'
 
@@ -54,8 +56,11 @@ export function useTracks(query: string, min = 14, delayMs = 0) {
     : state.key === key
       ? state
       : { key, tracks: state.tracks, loading: true, error: null }
+  const unplayableTick = useUnplayableTick()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- tick drops newly-unresolvable songs live
+  const visibleTracks = useMemo(() => hideUnplayable(current.tracks), [current.tracks, unplayableTick])
   return {
-    tracks: current.tracks,
+    tracks: visibleTracks,
     loading: current.loading,
     error: current.error,
     // Stable identity so memoized sections receiving retry can skip renders.
