@@ -1,13 +1,14 @@
 import {
-  Activity, Ban, CalendarClock, Download, Lock, Megaphone, Music2, Play, Power, RefreshCw,
+  Activity, Ban, CalendarClock, Copy, Download, Lock, Megaphone, Music2, Play, Power, RefreshCw,
   Search, Timer, ShieldCheck, Trophy, UserPlus, Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { PageShell, Section } from '../components/common/ui'
 import { getApiHealth } from '../services/api/http'
 import {
-  AdminApiError, loadAntispamConfig, loadBans, loadStats, setAntispamEnabled, unblockBan,
-  type AntispamConfig, type ApiBan, type ApiProtectionStats,
+  AdminApiError, loadActiveUsers, loadAntispamConfig, loadBans, loadStats,
+  setAntispamEnabled, unblockBan,
+  type ActiveUser, type AntispamConfig, type ApiBan, type ApiProtectionStats,
 } from '../services/api/adminProtection'
 import { loadFirebase } from '../services/firebase'
 import { clearErrorLog, getErrorLog, getVitals } from '../services/observability'
@@ -324,6 +325,8 @@ function ApiProtection() {
     try { return sessionStorage.getItem(ADMIN_TOKEN_KEY) ?? '' } catch { return '' }
   })
   const [bans, setBans] = useState<ApiBan[] | null>(null)
+  const [active, setActive] = useState<ActiveUser[] | null>(null)
+  const [activeUnavailable, setActiveUnavailable] = useState(false)
   const [stats, setStats] = useState<ApiProtectionStats | null>(null)
   const [config, setConfig] = useState<AntispamConfig | null>(null)
   const [busy, setBusy] = useState(false)
@@ -345,8 +348,18 @@ function ApiProtection() {
       setBans(b)
       setStats(s)
       setConfig(c)
+      try {
+        const a = await loadActiveUsers(t)
+        setActive(a)
+        setActiveUnavailable(a === null)
+      } catch {
+        setActive(null)
+        setActiveUnavailable(true)
+      }
     } catch (e) {
       setBans(null)
+      setActive(null)
+      setActiveUnavailable(false)
       setStats(null)
       setConfig(null)
       fail(e)
@@ -359,14 +372,25 @@ function ApiProtection() {
     try { sessionStorage.removeItem(ADMIN_TOKEN_KEY) } catch { /* ignore */ }
     setToken('')
     setBans(null)
+    setActive(null)
+    setActiveUnavailable(false)
     setStats(null)
     setConfig(null)
     setError('')
   }
 
+  const copyIp = async (ip: string) => {
+    try {
+      await navigator.clipboard.writeText(ip)
+      toast('IP copied.')
+    } catch {
+      toast('Could not copy the IP.')
+    }
+  }
+
   const unblock = async (ban: ApiBan) => {
     if (!window.confirm(
-      `Remove this ban (${ban.identityHash.slice(0, 8)}…)? The user will be able to use the API again immediately.`,
+      `Remove this ban (${ban.ip ?? `${ban.identityHash.slice(0, 8)}…`})? The user will be able to use the API again immediately.`,
     )) return
     setBusy(true)
     setError('')
@@ -479,13 +503,25 @@ function ApiProtection() {
                       <Ban size={18} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-semibold text-cream">
-                        {b.identityHash.slice(0, 8)}…
-                        <span className="ml-2 text-[12px] font-normal text-fog">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-mono text-[15px] font-semibold text-cream">
+                          {b.ip ?? `${b.identityHash.slice(0, 8)}…`}
+                        </span>
+                        {b.ip && (
+                          <button
+                            onClick={() => void copyIp(b.ip as string)}
+                            aria-label={`Copy IP ${b.ip}`}
+                            className="btn-glass grid h-8 w-8 flex-none place-items-center rounded-full text-fog"
+                          >
+                            <Copy size={14} />
+                          </button>
+                        )}
+                        <span className="flex-none text-[12px] text-fog">
                           {b.strikes} strike{b.strikes === 1 ? '' : 's'}
                         </span>
                       </span>
                       <span className="block truncate text-[12px] text-fog">
+                        {b.ip ? `ID ${b.identityHash.slice(0, 8)}… · ` : ''}
                         Banned until {fmtDate(Date.parse(b.expiresAt))} · {remainingLabel(b.retryAfterSec)}
                         {b.reason ? ` · ${b.reason}` : ''}
                       </span>
@@ -501,6 +537,84 @@ function ApiProtection() {
                 ))}
               </ul>
             )
+          )}
+
+          {(active !== null || activeUnavailable) && (
+            <div className="mt-6">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-[15px] font-semibold text-cream">
+                  Active users{active ? ` (${active.length})` : ''}
+                </h3>
+                <button
+                  onClick={() => void load()}
+                  disabled={busy}
+                  className="btn-glass flex min-h-[44px] flex-none items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-cream disabled:opacity-50"
+                >
+                  <RefreshCw size={15} /> Refresh
+                </button>
+              </div>
+              {activeUnavailable ? (
+                <p className="mt-3 text-[13px] text-fog">
+                  Active users list is not available on the deployed API yet.
+                </p>
+              ) : active && active.length === 0 ? (
+                <p className="mt-3 text-[14px] text-fog">No active users right now.</p>
+              ) : (
+                <ul className="mt-3 divide-y divide-line rounded-3xl border border-line">
+                  {(active ?? []).map((u) => (
+                    <li key={u.identityHash} className="flex items-center gap-3 px-4 py-3">
+                      <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-white/[0.06] text-fog ring-1 ring-line">
+                        <Users size={18} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate font-mono text-[15px] font-semibold text-cream">
+                            {u.ip ?? `${u.identityHash.slice(0, 8)}…`}
+                          </span>
+                          {u.ip && (
+                            <button
+                              onClick={() => void copyIp(u.ip as string)}
+                              aria-label={`Copy IP ${u.ip}`}
+                              className="btn-glass grid h-8 w-8 flex-none place-items-center rounded-full text-fog"
+                            >
+                              <Copy size={14} />
+                            </button>
+                          )}
+                          <span className={`flex-none rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            u.status === 'banned'
+                              ? 'bg-red-500/[0.16] text-red-300'
+                              : u.status === 'restricted'
+                                ? 'bg-orange-500/[0.16] text-orange-300'
+                                : u.status === 'warning'
+                                  ? 'bg-yellow-500/[0.16] text-yellow-200'
+                                  : 'bg-emerald-500/[0.14] text-emerald-300'
+                          }`}>
+                            {u.status}
+                          </span>
+                        </span>
+                        <span className="block truncate text-[12px] text-fog">
+                          Last seen {ago(u.lastSeen ? Date.parse(u.lastSeen) : undefined)}
+                          {' · '}{u.requests} request{u.requests === 1 ? '' : 's'}
+                          {u.lastEndpoint ? ` · ${u.lastEndpoint}` : ''}
+                        </span>
+                      </span>
+                      {u.status === 'banned' && (
+                        <button
+                          onClick={() => void unblock({
+                            identityHash: u.identityHash, ip: u.ip, strikes: 0,
+                            expiresAt: '', retryAfterSec: 0,
+                          })}
+                          disabled={busy}
+                          className="btn-glass flex min-h-[44px] flex-none items-center rounded-full px-4 text-[13px] font-semibold text-cream disabled:opacity-50"
+                        >
+                          Unblock
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </div>
       </div>
