@@ -1299,3 +1299,23 @@ input[type="range"] {
   main .group { transition-property: transform, translate, scale, opacity !important; }
   article.group:hover .card-art, a.group:hover .card-art { will-change: transform; }
 }
+
+/* Phone full-player action row (2026-12-27): Lyrics pill, volume,
+   download and the 3-dot More button stay on ONE row at 360-430px,
+   More immediately right of download. The volume slider is the only
+   flexible piece: it shrinks (min-width:0) instead of pushing More
+   onto a second line. Buttons keep 44px tap targets; desktop layout
+   is untouched. Width math inside the lyrics glass card
+   (viewport - 32px page padding - 24px card padding):
+   360px -> 304px row: pill ~102 + volume btn 44 + download 44 +
+   More 44 + gaps 16 = 250, slider gets ~54px. 390/430px: slider
+   simply grows. Without the card (lyrics closed) there is 24px more. */
+@media (max-width: 767px) {
+  .player-actions { flex-wrap: nowrap; gap: 4px; }
+  .player-actions > * { flex: none; }
+  .player-actions .toggle-btn.lg { width: 44px; height: 44px; }
+  .player-actions .player-volume { flex: 1 1 auto; min-width: 0; }
+  .player-actions .player-volume input[type="range"] {
+    flex: 1 1 0; width: auto; min-width: 0;
+  }
+}
