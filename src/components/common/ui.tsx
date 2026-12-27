@@ -36,7 +36,7 @@ export function Section({
           <h2 className="font-display text-[23px] font-semibold leading-tight text-cream sm:text-[26px] md:text-[30px]">
             {title}
           </h2>
-          {subtitle && <p className="mt-1 text-[13px] leading-relaxed text-fog">{subtitle}</p>}
+          {subtitle && <p className="mt-1 hidden text-[13px] leading-relaxed text-fog md:block">{subtitle}</p>}
         </div>
         {to && (
           <Link
