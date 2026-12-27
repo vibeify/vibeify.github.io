@@ -1,5 +1,5 @@
 import {
-  Cloud, Compass, Download, Code2, Heart, Home, Keyboard, LayoutGrid, Library, ListMusic, Moon,
+  Cloud, Compass, Download, Code2, Heart, Home, Keyboard, LayoutGrid, Library, ListMusic,
   Plus, Radio, Search, Settings, ShieldCheck, Sparkles, WifiOff, Wrench, X,
 } from 'lucide-react'
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -14,6 +14,7 @@ import { Toasts } from '../modals/Toasts'
 import { preloadRoute } from '../../app/routes'
 import { isAdOverlayOpen } from '../../services/adGate'
 import { usePwa } from '../../services/pwa'
+import { InstallHelpModal } from '../common/InstallApp'
 import { isAdminUser, startPresence, updatePresencePage } from '../../services/admin'
 import { useSiteConfig } from '../../store/siteConfig'
 import { countLabel, safeDecode } from '../../utils/format'
@@ -78,7 +79,6 @@ const NAV_MOBILE = NAV.filter((n) => n.to !== '/vibe')
 /** New-feature shortcuts under Features in the sidebar menu. */
 const FEATURE_LINKS = [
   { to: '/features?section=ai-dj', label: 'AI DJ', icon: Sparkles },
-  { to: '/features?section=sleep', label: 'Sleep Timer', icon: Moon },
   { to: '/features?section=radio', label: 'Song Radio', icon: Radio },
 ]
 
@@ -300,6 +300,7 @@ export function Layout() {
   ) setModalsEverOpened(true)
   const installEvent = usePwa((s) => s.installEvent)
   const promptInstall = usePwa((s) => s.promptInstall)
+  const requestInstall = usePwa((s) => s.requestInstall)
   const installDismissed = usePwa((s) => s.installDismissed)
   const dismissInstall = usePwa((s) => s.dismissInstall)
   const pwaInstalled = usePwa((s) => s.installed)
@@ -382,7 +383,7 @@ export function Layout() {
       '/search': ['Search · VIBEIFY', 'Search songs, albums and artists on VIBEIFY.'],
       '/vibe': ['Discover Your Vibe · VIBEIFY', 'Pick a mood and let VIBEIFY play it.'],
       '/library': ['Your Library · VIBEIFY', 'Liked songs, playlists and listening history.'],
-      '/features': ['Features · VIBEIFY', 'AI DJ mood mixes, sleep timer, song radio, crossfade, offline downloads and Wrapped.'],
+      '/features': ['Features · VIBEIFY', 'AI DJ mood mixes, song radio, crossfade, offline downloads and Wrapped.'],
       '/admin': ['Admin · VIBEIFY', 'VIBEIFY admin dashboard.'],
     }
     const known =
@@ -565,14 +566,13 @@ export function Layout() {
               </button>
             </div>
             <SidebarPlaylists />
-            {!navigator.userAgent.includes('VIBEIFY-Android') && (
-              <a
-                href="/vibeify.apk"
-                download="VIBEIFY.apk"
+            {!pwaInstalled && !navigator.userAgent.includes('VIBEIFY-Android') && (
+              <button
+                onClick={() => void requestInstall()}
                 className="mt-3 flex min-h-[48px] flex-none items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-cream/25 bg-transparent px-3 text-[13px] font-semibold text-cream transition hover:border-cobalt-bright hover:bg-white/[0.04]"
               >
-                <Download size={16} /> Download App (APK)
-              </a>
+                <Download size={16} /> Install App
+              </button>
             )}
             <button
               onClick={() => setSettingsOpen(true)}
@@ -682,14 +682,14 @@ export function Layout() {
                 <ShieldCheck size={19} />
               </button>
             )}
-            {!isDesktop && !navigator.userAgent.includes('VIBEIFY-Android') && (
-              <a
-                href="/vibeify.apk" download="VIBEIFY.apk"
+            {!isDesktop && !pwaInstalled && !navigator.userAgent.includes('VIBEIFY-Android') && (
+              <button
+                onClick={() => void requestInstall()}
                 className="grid h-11 w-11 flex-none place-items-center rounded-full border border-cobalt/50 bg-cobalt/[0.15] text-cobalt-bright"
-                aria-label="Download VIBEIFY app" title="Download App"
+                aria-label="Install VIBEIFY app" title="Install App"
               >
                 <Download size={19} />
-              </a>
+              </button>
             )}
             {!isDesktop && (
             <button
@@ -843,6 +843,7 @@ export function Layout() {
           </button>
         </div>
       )}
+      <InstallHelpModal />
       <PlayerBar />
       <LazyPlayerMount />
       <Suspense fallback={null}>
