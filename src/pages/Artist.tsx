@@ -13,7 +13,8 @@ import { useUi } from '../store/ui'
 import { friendlyApiError, isAbortError, searchArtist } from '../services/api/saavn'
 import { wikipediaArtist, type WikipediaArtist } from '../services/api/freeServices'
 import type { Track } from '../types'
-import { countLabel, dedupe, deriveAlbums, hiResArtwork } from '../utils/format'
+import { countLabel, dedupe, deriveAlbums, hideUnplayable, hiResArtwork } from '../utils/format'
+import { useUnplayableTick } from '../hooks/useUnplayable'
 
 export default function ArtistPage() {
   const { name = '' } = useParams()
@@ -75,16 +76,18 @@ export default function ArtistPage() {
   // show them first instead of truncating them behind composers etc.
   // Memoized: this map (new track objects) + deriveAlbums previously
   // reran on every render, defeating every row/card memo below.
+  const unplayableTick = useUnplayableTick()
   const tracks = useMemo(
     () =>
-      rawTracks.map((t) => {
+      hideUnplayable(rawTracks).map((t) => {
         const credit = t.artist
           .split(',')
           .map((x) => x.trim())
           .find((x) => x.toLowerCase() === decoded.toLowerCase())
         return credit ? { ...t, primaryArtist: credit } : t
       }),
-    [rawTracks, decoded],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tick drops newly-unresolvable songs live
+    [rawTracks, decoded, unplayableTick],
   )
   const playQueue = usePlayer((s) => s.playQueue)
   const startArtistRadio = usePlayer((s) => s.startArtistRadio)

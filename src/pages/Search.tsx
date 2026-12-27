@@ -12,7 +12,7 @@ import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUi } from '../store/ui'
 import type { Track } from '../types'
-import { cleanTitle, countLabel, dedupe, deriveAlbums, deriveArtists, editDist1, rankTracks, searchFallbackQueries, splitArtists } from '../utils/format'
+import { cleanTitle, countLabel, dedupe, deriveAlbums, deriveArtists, editDist1, hideUnplayable, rankTracks, searchFallbackQueries, splitArtists, UNRESOLVABLE_EVENT } from '../utils/format'
 
 type Tab = 'songs' | 'albums' | 'artists' | 'playlists'
 type SortMode = 'relevance' | 'title' | 'shortest' | 'longest'
@@ -128,6 +128,13 @@ export default function SearchPage() {
       toast('Voice search is not available here')
     }
   }
+
+  // A song proven unresolvable leaves the visible results at once.
+  useEffect(() => {
+    const prune = () => setTracks((prev) => hideUnplayable(prev))
+    window.addEventListener(UNRESOLVABLE_EVENT, prune)
+    return () => window.removeEventListener(UNRESOLVABLE_EVENT, prune)
+  }, [])
 
   // Debounced instant search
   useEffect(() => {
