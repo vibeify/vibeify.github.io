@@ -19,15 +19,9 @@ jobs:
           mkdir -p /tmp/extracted
           unzip -q "$ZIP" -d /tmp/extracted
           find /tmp/extracted -maxdepth 2 | sort
-          if [ -f /tmp/extracted/package.json ]; then
-            rsync -a --exclude='.git/' --exclude='.github/' --exclude='staging/' --exclude='node_modules/' --exclude='dist/' --exclude='.env' --exclude='version.json' --exclude='*.apk' /tmp/extracted/ ./
-          elif [ -d /tmp/extracted/src ]; then
-            test -f /tmp/extracted/src/App.tsx
-            rsync -a --exclude='version.json' --exclude='*.apk' /tmp/extracted/src/ src/
-          else
-            echo "Unrecognized zip layout" >&2
-            exit 1
-          fi
+          test -d /tmp/extracted/src
+          test -f /tmp/extracted/index.html
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='staging/' --exclude='node_modules/' --exclude='dist/' --exclude='.env' --exclude='version.json' --exclude='*.apk' /tmp/extracted/ ./
           rm -rf staging
           test -f public/version.json
           test -f public/vibeify.apk
