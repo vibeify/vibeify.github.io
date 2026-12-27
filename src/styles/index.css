@@ -1199,6 +1199,10 @@ html[data-reduce-motion="true"] aside[aria-label="Queue"] {
   .skeleton::after, .artwork-placeholder::after { animation: none !important; }
   .group:hover .card-art, .group:hover .artwork-fade.is-loaded { transform: none !important; }
   .card-art { box-shadow: none !important; }
+  /* Card hover transitions animate box-shadow/background on desktop;
+     on touch they only repaint during taps and scroll. Keep the
+     transform/opacity feel, drop the paint-heavy properties. */
+  main .group { transition-property: transform, opacity !important; }
 }
 
 /* Premium finishing touches (locked UI/buttons untouched): typography
