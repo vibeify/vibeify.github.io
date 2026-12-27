@@ -917,11 +917,10 @@ export const slugify = (s: string) => asText(s).toLowerCase().replace(/[^a-z0-9]
  *   primary artist exact      +20   (any credited artist +15,
  *                                    shared token only +5,
  *                                    NO artist evidence -25)
- *   album exact               +20   (both known, different -30;
- *                                    compilation vs film album can
- *                                    still pass if all else agrees)
- *   duration <=2s +15, <=5s +12, <=8s +8, <=15s -5,
- *            <=30s -20, >30s -45
+ *   album exact               +20   (both known, different -12;
+ *                                    compilation album neutral)
+ *   duration <=2s +15, <=5s +12, <=8s +8, <=15s 0,
+ *            <=30s -10, >30s -45
  *   year exact +5, >=2y apart -10, >=5y apart -20
  * Version tags must agree exactly (remix/live/cover/slowed/...):
  * a mismatch is a different recording, score 0. Callers require
@@ -955,11 +954,28 @@ const normNameKey = (s: string): string =>
   asText(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim()
 /** Album identity: normalised, "(From X)" suffix and "- Single/EP"
- *  packaging labels ignored so "Brahmastra" == "Brahmastra - Single". */
-const albumKey = (album?: string): string =>
-  normNameKey(asText(album).replace(/\s*\(From\s+[^)]+\)\s*/gi, ' '))
+ *  packaging labels ignored so "Brahmastra" == "Brahmastra - Single".
+ *  A single-packaging album named after the song itself
+ *  ('Dekhte Dekhte (From "Batti Gul Meter Chalu") - Single', the
+ *  iTunes collection shape) carries its real album in the From
+ *  suffix — that is the identity, not the song title. */
+const albumKey = (album?: string): string => {
+  const raw = asText(album)
+  const from = raw.match(/\(From\s+"([^"]+)"/i)?.[1] || raw.match(/\(From\s+([^)]+)\)/i)?.[1]
+  return normNameKey(from || raw.replace(/\s*\(From\s+[^)]+\)\s*/gi, ' '))
     .replace(/\b(single|ep|original motion picture soundtrack|soundtrack|ost)\b/g, ' ')
     .replace(/\s+/g, ' ').trim()
+}
+/** Compilation/packaging albums ("Best of …", "… Hits", "Romantic
+ *  Collection") say nothing about which recording a track is: the
+ *  same recording legitimately sits on the film album on Saavn and
+ *  a compilation on iTunes/Deezer. Treating that as an album
+ *  mismatch (-30) sank correct full candidates below the bar on
+ *  artist profiles (Rahat Fateh Ali Khan regression, 2026-12-27),
+ *  so compilation evidence is neutral, never a penalty. */
+const isCompilationAlbum = (key: string): boolean =>
+  /\b(best of|greatest hits|hits|collection|compilation|top \d+|all time|evergreen|romantic hits|love hits|sad hits|party hits|bollywood hits|superhit|superhits|gold|classics|essentials|anthology|jukebox)\b/.test(key) ||
+  key.startsWith('best ') || key.endsWith(' hits')
 export function matchConfidence(want: MatchMeta, candidate: MatchMeta): number {
   if (!sameSong(want, candidate)) return 0
   // Known explicit/clean mismatch = wrong recording, however close the
@@ -988,11 +1004,16 @@ export function matchConfidence(want: MatchMeta, candidate: MatchMeta): number {
   const wantAlbum = albumKey(want.album)
   const candAlbum = albumKey(candidate.album)
   if (wantAlbum && candAlbum) {
-    score += wantAlbum === candAlbum ||
+    if (wantAlbum === candAlbum ||
       (Math.min(wantAlbum.length, candAlbum.length) >= 3 &&
-        (wantAlbum.includes(candAlbum) || candAlbum.includes(wantAlbum)))
-      ? 20
-      : -30
+        (wantAlbum.includes(candAlbum) || candAlbum.includes(wantAlbum)))) score += 20
+    // Compilation on either side is no evidence either way. A real
+    // album mismatch still separates same-title recordings when a
+    // right-album candidate exists (exact +20 beats -12), but no
+    // longer blocks the only full candidate when title, artist and
+    // duration already agree — the same recording is reissued on
+    // many albums.
+    else if (!isCompilationAlbum(wantAlbum) && !isCompilationAlbum(candAlbum)) score -= 12
   }
   // A preview-length want duration (stored ext2 ids from before the
   // fix embed 30) is no evidence at all: it used to penalise the real
@@ -1003,8 +1024,13 @@ export function matchConfidence(want: MatchMeta, candidate: MatchMeta): number {
     if (diff <= 2) score += 15
     else if (diff <= 5) score += 12
     else if (diff <= 8) score += 8
-    else if (diff <= 15) score -= 5
-    else if (diff <= 30) score -= 20
+    // Catalog durations differ by intro/outro trimming and radio
+    // edits of the SAME recording; mid-range gaps are weak evidence,
+    // not a block. Only a far gap (>30s) marks a different edit —
+    // and pickBestMatch still excludes far candidates whenever a
+    // close-duration one exists.
+    else if (diff <= 15) score += 0
+    else if (diff <= 30) score -= 10
     else score -= 45
   }
   if (want.releaseYear && candidate.releaseYear) {
@@ -1013,7 +1039,10 @@ export function matchConfidence(want: MatchMeta, candidate: MatchMeta): number {
     else if (dy >= 5) score -= 20
     else if (dy >= 2) score -= 10
   }
-  return Math.max(0, Math.min(100, score))
+  // No 100 cap: capping tied a compilation-album copy (100) with
+  // the right-album copy (115) and duration tiebreak then picked
+  // the wrong album. Ranking needs the headroom; >= 60 is the bar.
+  return Math.max(0, score)
 }
 
 /**
@@ -1087,10 +1116,20 @@ export function streamResolveQueries(meta: MatchMeta): string[] {
       ? w.replace(/ph/g, 'f').replace(/v/g, 'w').replace(/z/g, 'j')
           .replace(/q/g, 'k').replace(/(.)\1+/g, '$1')
       : w).join(' ')
+  // Title+artist FIRST: it is the query Saavn search answers best
+  // and usually the only call a play needs. Album-first ordering
+  // burned a search on compilation album names ("Best of …") that
+  // return junk/no match, then widened through every variant —
+  // multiplying API calls per song until gateway rate limits made
+  // whole artist profiles toast unavailable. The album variant now
+  // runs only as a later disambiguator, and never for compilations.
+  const albumForQuery = meta.album && !isCompilationAlbum(albumKey(meta.album))
+    ? (meta.album.match(/\(From\s+"([^"]+)"/i)?.[1] || meta.album)
+    : ''
   const queries = [
-    ...(meta.album ? [`${title} ${meta.artist} ${meta.album}`] : []),
     `${title} ${meta.artist}`,
     ...(lead !== meta.artist ? [`${title} ${lead}`] : []),
+    ...(albumForQuery ? [`${title} ${lead} ${albumForQuery}`] : []),
     ...(bareTitle && bareTitle !== title ? [`${bareTitle} ${lead}`] : []),
     `${folded(bareTitle || title)} ${folded(lead)}`,
     bareTitle || title,
