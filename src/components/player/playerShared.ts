@@ -6,7 +6,7 @@ export function haptic(ms = 8) {
 }
 
 /**
- * Outside-click + Escape dismissal for the sleep/speed popovers.
+ * Outside-click + Escape dismissal for the speed popover.
  * Attach the returned ref to the wrapper holding trigger + popover.
  * Escape also returns focus to the trigger button.
  */

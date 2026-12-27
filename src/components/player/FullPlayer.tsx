@@ -29,38 +29,9 @@ export function FullPlayer() {
   const next = usePlayer((s) => s.next)
   const prev = usePlayer((s) => s.prev)
   const setQueueOpen = usePlayer((s) => s.setQueueOpen)
-  const sleepEndsAt = usePlayer((s) => s.sleepEndsAt)
-  const sleepStartedAt = usePlayer((s) => s.sleepStartedAt)
-  const sleepAtTrackEnd = usePlayer((s) => s.sleepAtTrackEnd)
-  const setSleepAtTrackEnd = usePlayer((s) => s.setSleepAtTrackEnd)
-  const setSleepTimer = usePlayer((s) => s.setSleepTimer)
   const setSpeed = usePlayer((s) => s.setSpeed)
   const startRadio = usePlayer((s) => s.startRadio)
   const sessionLabel = usePlayer((s) => s.sessionLabel)
-  const [sleepNow, setSleepNow] = useState(() => Date.now())
-  useEffect(() => {
-    // FullPlayer stays mounted while collapsed: only tick (1s, the
-    // label's precision) while it is actually on screen. The 0ms
-    // refresh makes the label exact on reopen, not up to 1s stale.
-    if (!sleepEndsAt || !expanded) return
-    const first = setTimeout(() => setSleepNow(Date.now()), 0)
-    const t = setInterval(() => setSleepNow(Date.now()), 1000)
-    return () => { clearTimeout(first); clearInterval(t) }
-  }, [sleepEndsAt, expanded])
-  // Cap at the set duration: a stale mount-time clock made a fresh
-  // 15 min timer read 15:20 until the first tick.
-  const sleepLeftSec = sleepEndsAt
-    ? Math.max(0, Math.min(
-        Math.ceil((sleepEndsAt - sleepNow) / 1000),
-        sleepStartedAt ? Math.ceil((sleepEndsAt - sleepStartedAt) / 1000) : Number.POSITIVE_INFINITY,
-      ))
-    : 0
-  const sleepLeft = sleepLeftSec * 1000
-  const sleepLeftLabel = sleepAtTrackEnd
-    ? 'End of track'
-    : sleepEndsAt
-      ? `${Math.floor(sleepLeft / 60000)}:${String(Math.floor((sleepLeft % 60000) / 1000)).padStart(2, '0')} left`
-      : null
   const speed = useSettings((s) => s.speed)
   const audioQuality = useSettings((s) => s.audioQuality)
   const isAdmin = useAuth((s) => isAdminUser(s.user))
@@ -68,7 +39,6 @@ export function FullPlayer() {
   const canDownload = isAdmin || downloadForAll
   const offlineSaved = useOffline((st) => (current ? Boolean(st.items[current.id]) : false))
   const offlineProgress = useOffline((st) => (current ? st.downloading[current.id] : undefined))
-  const [sleepOpen, setSleepOpen] = useState(false)
   const lyricsOpen = usePlayer((s) => s.lyricsOpen)
   const setLyricsOpen = usePlayer((s) => s.setLyricsOpen)
   const [speedOpen, setSpeedOpen] = useState(false)
@@ -96,8 +66,7 @@ export function FullPlayer() {
   }
   // Never reopen the player with a stale popover still up
   // (adjust-state-during-render pattern, as in Layout).
-  if (!expanded && (sleepOpen || speedOpen || moreOpen)) {
-    setSleepOpen(false)
+  if (!expanded && (speedOpen || moreOpen)) {
     setSpeedOpen(false)
     setMoreOpen(false)
   }
@@ -105,8 +74,7 @@ export function FullPlayer() {
   const panelRef = useModalFocus<HTMLDivElement>(
     expanded && !!current,
     () => {
-      if (sleepOpen || speedOpen || moreOpen) {
-        setSleepOpen(false)
+      if (speedOpen || moreOpen) {
         setSpeedOpen(false)
         setMoreOpen(false)
       } else {
@@ -246,7 +214,7 @@ export function FullPlayer() {
               <div className="relative" ref={moreRef}>
                 <button className="toggle-btn lg" aria-label="More options" title="More options"
                   aria-haspopup="menu" aria-expanded={moreOpen}
-                  onClick={() => { setMoreOpen((v) => !v); setSleepOpen(false); setSpeedOpen(false) }}>
+                  onClick={() => { setMoreOpen((v) => !v); setSpeedOpen(false) }}>
                   <MoreVertical size={21} strokeWidth={2.1} />
                 </button>
                 {moreOpen && (
@@ -272,21 +240,6 @@ export function FullPlayer() {
                           {rate}×
                         </button>
                       ))}
-                    </div>
-                    <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-[0.18em] text-fog">Sleep timer{sleepLeftLabel ? ` · ${sleepLeftLabel}` : ''}</p>
-                    <div className="grid grid-cols-4 gap-1 px-1.5 pb-1.5">
-                      {[5, 15, 30, 60].map((m) => (
-                        <button key={m} onClick={() => { setSleepTimer(m); setMoreOpen(false) }}
-                          className="min-h-[40px] rounded-lg text-[12px] font-bold text-fog transition hover:bg-white/[0.06] hover:text-cream">
-                          {m}m
-                        </button>
-                      ))}
-                      <button onClick={() => { setSleepAtTrackEnd(true); setMoreOpen(false) }}
-                        className="col-span-2 min-h-[40px] rounded-lg text-[12px] font-bold text-fog transition hover:bg-white/[0.06] hover:text-cream">End of track</button>
-                      {(sleepEndsAt || sleepAtTrackEnd) && (
-                        <button onClick={() => { setSleepTimer(null); setMoreOpen(false) }}
-                          className="col-span-2 min-h-[40px] rounded-lg text-[12px] font-bold text-red-300 transition hover:bg-white/[0.06]">Turn off</button>
-                      )}
                     </div>
                   </div>
                 )}
