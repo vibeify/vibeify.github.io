@@ -100,7 +100,7 @@ export const Artwork = memo(function Artwork({
             ? [50, 100, 150, 250]
             : eager
               ? [50, 100, 150, 250, 400, 500, 600, 800, 1000]
-              : [50, 100, 150, 250, 400, 500, 600],
+              : [50, 100, 150, 250, 400],
         )
       : undefined
   const sizesAttr = srcSet

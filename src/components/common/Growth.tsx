@@ -31,9 +31,8 @@ export function TrackShareRow({ track }: { track: Track }) {
 /** Invite-friends card (viral loop) + install entry point. Home footer. */
 export function InviteCard() {
   const toast = useUi((s) => s.toast)
-  const installEvent = usePwa((s) => s.installEvent)
   const installed = usePwa((s) => s.installed)
-  const promptInstall = usePwa((s) => s.promptInstall)
+  const requestInstall = usePwa((s) => s.requestInstall)
   return (
     <section aria-label="Share VIBEIFY" className="mx-5 mt-12 md:mx-8">
       <div className="relative overflow-hidden rounded-[28px] border border-cobalt/35 bg-panel px-6 py-8 text-center sm:px-10">
@@ -65,10 +64,10 @@ export function InviteCard() {
             <button className={chip} onClick={() => void shareApp(toast)}>
               <Link2 size={16} /> Copy invite link
             </button>
-            {!installed && installEvent && (
+            {!installed && (
               <button
                 className={chip}
-                onClick={() => void promptInstall()}
+                onClick={() => void requestInstall()}
               >
                 <Download size={16} /> Install app
               </button>
