@@ -1,7 +1,7 @@
 import type { Track } from '../../types'
-import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, matchConfidence, rankTracks } from '../../utils/format.ts'
+import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, pickBestMatch, rankTracks, type MatchMeta } from '../../utils/format.ts'
 import { httpJson } from './http.ts'
-import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog } from './catalog.ts'
+import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog, type ExtMeta } from './catalog.ts'
 
 /**
  * VIBEIFY API service — Krishna's own VIBEIFY API (Created by Krishna),
@@ -28,6 +28,12 @@ interface RawTrack {
   duration: number
   artworkURL?: string
   albumArtworkURL?: string
+  // Present when the API provides them; matching also derives the
+  // album from a '(From "Album")' title suffix when absent.
+  album?: string | { title?: string }
+  year?: number
+  releaseYear?: number
+  explicit?: boolean
 }
 
 const cache = new Map<string, { at: number; data: Track[] }>()
@@ -47,7 +53,10 @@ export function clearCatalogCache(): void {
   streamCache.clear()
   negativeCache.clear()
   resolvedIds.clear()
-  try { localStorage.removeItem(RESOLVED_KEY) } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(RESOLVED_KEY)
+    localStorage.removeItem(RESOLVED_KEY_V1)
+  } catch { /* ignore */ }
 }
 const TTL = 30 * 60 * 1000
 
@@ -111,10 +120,16 @@ const normalize = (raw: unknown): Track[] => {
     .filter((t) => t && (typeof t.id === 'string' || typeof t.id === 'number') && typeof t.title === 'string' && t.title.trim())
     .map((t) => {
       const dur = Number(t.duration)
+      const albumRaw = typeof t.album === 'string' ? t.album : t.album?.title
+      const fromAlbum = t.title.match(/\(From\s+"([^"]+)"/i)?.[1]
+      const year = Number(t.releaseYear ?? t.year)
       return {
         id: String(t.id),
         title: t.title,
         artist: typeof t.artist === 'string' && t.artist.trim() ? t.artist : 'Unknown artist',
+        album: (typeof albumRaw === 'string' && albumRaw.trim() ? albumRaw.trim() : fromAlbum?.trim()) || undefined,
+        releaseYear: Number.isInteger(year) && year >= 1900 && year <= 2100 ? year : undefined,
+        explicit: typeof t.explicit === 'boolean' ? t.explicit : undefined,
         duration: Number.isFinite(dur) && dur > 0 ? dur : 0,
         artwork: hiResArtwork(typeof t.artworkURL === 'string' ? t.artworkURL : typeof t.albumArtworkURL === 'string' ? t.albumArtworkURL : '') || '',
         albumArtwork: hiResArtwork(typeof t.albumArtworkURL === 'string' ? t.albumArtworkURL : '') || undefined,
@@ -271,12 +286,12 @@ export function applyQuality(url: string, kbps?: number): string {
  * null. Download uses this to decide between a cached-audio save and
  * a CDN fetch that costs no Cloudflare API call.
  */
-export function peekStreamCache(id: string, kbps?: number): string | null {
+export function peekStreamCache(id: string, kbps?: number, matchMeta?: MatchMeta): string | null {
   if (!id || typeof id !== 'string') return null
   let key = id
   if (isExtId(id)) {
     loadResolved()
-    const known = resolvedIds.get(hashId(id))
+    const known = resolvedIds.get(resolvedKey(id, matchMeta))
     if (!known) return null
     key = known
   }
@@ -300,6 +315,9 @@ export async function getStreamUrl(
   // Prefetch/warm-up callers pass 'prefetch': cache-only, zero network
   // (play-only rule). Playback/download/offline resolve for real.
   origin: 'playback' | 'prefetch' = 'playback',
+  // Stored-track metadata (album/duration/year) so same-title songs
+  // resolve to the right recording even for legacy ext1 ids.
+  matchMeta?: MatchMeta,
 ): Promise<string> {
   if (!id || typeof id !== 'string' || id.length > 512 || /[\s/\\]/.test(id)) throw new Error('Stream unavailable for this track')
   if (origin === 'prefetch') {
@@ -307,7 +325,7 @@ export async function getStreamUrl(
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
     throw new Error('Prefetch disabled: API is play-only')
   }
-  if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs, allowPreview)
+  if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs, allowPreview, matchMeta)
   if (!force) {
     const hit = streamCache.get(id)
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
@@ -358,7 +376,18 @@ const resolvedIds = new Map<string, string>()
  * after the first play, the same song resolves with zero search calls
  * even across reloads/days — only the stream call remains. Keys are
  * hashed so titles/artists are never stored in plain text. */
-const RESOLVED_KEY = 'vibeify-resolved-v1'
+/* v2 (2026-12-27): v1 mappings were made by title+artist-only
+ * matching and can point at a same-name different song forever.
+ * They are discarded, never migrated; songs re-resolve once with
+ * album/duration evidence and cache again under v2. */
+const RESOLVED_KEY = 'vibeify-resolved-v2'
+const RESOLVED_KEY_V1 = 'vibeify-resolved-v1'
+/** Mapping key: id + album/duration/year, so two same-title songs
+ *  (even sharing a legacy ext1 id) never share a resolved Saavn id. */
+const resolvedKey = (id: string, meta?: MatchMeta | ExtMeta | null): string => {
+  const m = meta ?? parseExtId(id)
+  return hashId(`${id}|${(m?.album || '').toLowerCase()}|${m?.duration || 0}|${m?.releaseYear || 0}`)
+}
 const hashId = (input: string): string => {
   let h1 = 0x811c9dc5
   let h2 = 0x01000193
@@ -374,6 +403,7 @@ function loadResolved(): void {
   if (resolvedLoaded) return
   resolvedLoaded = true
   try {
+    localStorage.removeItem(RESOLVED_KEY_V1)
     const raw = localStorage.getItem(RESOLVED_KEY)
     if (!raw || raw.length > 128 * 1024) return
     const obj = JSON.parse(raw) as Record<string, unknown>
@@ -394,16 +424,17 @@ function saveResolved(): void {
 }
 async function resolveExternalStream(
   id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
+  matchMeta?: MatchMeta,
 ): Promise<string> {
   // Hover-prefetch + play of the same external track share one
   // search+stream resolution. Key includes allowPreview so a download
   // (preview forbidden) never joins a preview-allowed result.
-  const key = `${id}|${allowPreview ? 1 : 0}`
+  const key = `${resolvedKey(id, matchMeta)}|${allowPreview ? 1 : 0}`
   if (!force) {
     const pending = resolveInflight.get(key)
     if (pending) return applyQuality(await pending, kbps)
   }
-  const run = resolveExternalStreamInner(id, force, kbps, tries, timeoutMs, allowPreview)
+  const run = resolveExternalStreamInner(id, force, kbps, tries, timeoutMs, allowPreview, matchMeta)
   if (!force) {
     resolveInflight.set(key, run)
     run.finally(() => resolveInflight.delete(key)).catch(() => {})
@@ -413,13 +444,32 @@ async function resolveExternalStream(
 
 async function resolveExternalStreamInner(
   id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
+  matchMeta?: MatchMeta,
 ): Promise<string> {
   loadResolved()
-  const known = resolvedIds.get(hashId(id))
+  const parsed = parseExtId(id)
+  // Stored-track metadata wins over the id payload: it is what the
+  // listener sees (album/duration/year on the card they tapped).
+  const meta: ExtMeta | null = parsed
+    ? {
+        ...parsed,
+        ...(matchMeta?.album ? { album: matchMeta.album } : {}),
+        ...(matchMeta?.duration ? { duration: matchMeta.duration } : {}),
+        ...(matchMeta?.releaseYear ? { releaseYear: matchMeta.releaseYear } : {}),
+        ...(typeof matchMeta?.explicit === 'boolean' ? { explicit: matchMeta.explicit } : {}),
+      }
+    : null
+  const key = resolvedKey(id, meta)
+  const known = resolvedIds.get(key)
   if (known && !force) return getStreamUrl(known, force, kbps, tries, timeoutMs)
-  const meta = parseExtId(id)
   if (meta) {
-    const queries = [`${meta.title} ${meta.artist}`, meta.title]
+    // Album in the first query narrows same-title candidates at the
+    // source; still one search call in the common case.
+    const queries = [...new Set([
+      ...(meta.album ? [`${meta.title} ${meta.artist} ${meta.album}`] : []),
+      `${meta.title} ${meta.artist}`,
+      meta.title,
+    ])]
     for (const q of queries) {
       try {
         const found = await searchSaavn(q)
@@ -427,13 +477,10 @@ async function resolveExternalStreamInner(
         // to found[0] when no title matched. Now a candidate must
         // clear the confidence bar (same song + same version tags);
         // otherwise the preview / unavailable path is used instead.
-        const match = found
-          .map((t) => ({ t, score: matchConfidence(meta, t) }))
-          .filter((x) => x.score >= 60 && !isExtId(x.t.id))
-          .sort((a, b) => b.score - a.score)[0]?.t
-        if (match && !isExtId(match.id)) {
+        const match = pickBestMatch(meta, found.filter((t) => !isExtId(t.id)))
+        if (match) {
           if (resolvedIds.size > 300) resolvedIds.delete(resolvedIds.keys().next().value as string)
-          resolvedIds.set(hashId(id), match.id)
+          resolvedIds.set(key, match.id)
           saveResolved()
           return getStreamUrl(match.id, force, kbps, tries, timeoutMs)
         }

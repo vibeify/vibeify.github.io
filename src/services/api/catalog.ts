@@ -148,19 +148,54 @@ const unb64url = (s: string): string => {
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))
 }
 
-/** External-catalog id carrying title+artist, so a liked/queued track
- *  still resolves after reload with no registry. Format:
- *  ext1.<b64url title>.<b64url artist> */
-export const extId = (title: string, artist: string): string =>
-  `ext1.${b64url(title.slice(0, 120))}.${b64url(artist.slice(0, 120))}`
-export const isExtId = (id: string): boolean => id.startsWith('ext1.')
-export function parseExtId(id: string): { title: string; artist: string } | null {
+/** External-catalog id carrying the recording identity, so a
+ *  liked/queued track still resolves after reload with no registry
+ *  AND same-title songs stay distinct. Format:
+ *  ext2.<b64url title>.<b64url artist>.<b64url album|->.<duration s>.
+ *       <release year|0>.<explicit -|0|1>
+ *  ext1 (title+artist only) ids from older saves still parse, with
+ *  album/duration unknown — callers pass the stored track metadata
+ *  as an override so those resolve with full evidence too. */
+export interface ExtMeta {
+  title: string
+  artist: string
+  album?: string
+  duration?: number
+  releaseYear?: number
+  explicit?: boolean
+}
+export const extId = (
+  title: string,
+  artist: string,
+  meta: { album?: string; duration?: number; releaseYear?: number; explicit?: boolean } = {},
+): string => {
+  const album = (meta.album || '').trim().slice(0, 80)
+  const duration = Number.isFinite(meta.duration) && (meta.duration as number) > 0
+    ? Math.round(meta.duration as number) : 0
+  const year = Number.isInteger(meta.releaseYear) ? (meta.releaseYear as number) : 0
+  const explicit = typeof meta.explicit === 'boolean' ? (meta.explicit ? '1' : '0') : '-'
+  return `ext2.${b64url(title.slice(0, 100))}.${b64url(artist.slice(0, 100))}.${album ? b64url(album) : '-'}.${duration}.${year}.${explicit}`
+}
+export const isExtId = (id: string): boolean => id.startsWith('ext1.') || id.startsWith('ext2.')
+export function parseExtId(id: string): ExtMeta | null {
   const parts = id.split('.')
-  if (parts.length !== 3 || parts[0] !== 'ext1') return null
   try {
-    const title = unb64url(parts[1])
-    const artist = unb64url(parts[2])
-    return title ? { title, artist } : null
+    if (parts[0] === 'ext1' && parts.length === 3) {
+      const title = unb64url(parts[1])
+      const artist = unb64url(parts[2])
+      return title ? { title, artist } : null
+    }
+    if (parts[0] === 'ext2' && parts.length === 7) {
+      const title = unb64url(parts[1])
+      const artist = unb64url(parts[2])
+      if (!title) return null
+      const album = parts[3] && parts[3] !== '-' ? unb64url(parts[3]) : undefined
+      const duration = Number(parts[4]) > 0 ? Number(parts[4]) : undefined
+      const releaseYear = Number(parts[5]) >= 1900 ? Number(parts[5]) : undefined
+      const explicit = parts[6] === '1' ? true : parts[6] === '0' ? false : undefined
+      return { title, artist, album, duration, releaseYear, explicit }
+    }
+    return null
   } catch {
     return null
   }
@@ -208,20 +243,24 @@ async function itunesSearch(query: string, limit: number, signal?: AbortSignal):
     .map((r) => {
       const title = r.trackName!.trim()
       const artist = r.artistName!.trim()
-      const id = extId(title, artist)
+      const album = r.collectionName?.trim() || undefined
+      const duration = r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0
+      const releaseYear = releaseYearOf(r.releaseDate)
+      const explicit = r.trackExplicitness === 'explicit' ? true
+        : r.trackExplicitness === 'cleaned' || r.trackExplicitness === 'notExplicit' ? false
+        : undefined
+      const id = extId(title, artist, { album, duration, releaseYear, explicit })
       rememberPreview(id, r.previewUrl)
       return {
-        id, title, artist,
-        duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0,
+        id, title, artist, album,
+        duration,
         // Canonical 600px; Artwork/ArtistAvatar srcset downsizes per
         // tile via hiResArtwork (mzstatic serves any ladder size).
         artwork: (r.artworkUrl100 || '').replace('100x100', '600x600'),
         source: 'itunes' as const,
         previewUrl: r.previewUrl,
-        releaseYear: releaseYearOf(r.releaseDate),
-        explicit: r.trackExplicitness === 'explicit' ? true
-          : r.trackExplicitness === 'cleaned' || r.trackExplicitness === 'notExplicit' ? false
-          : undefined,
+        releaseYear,
+        explicit,
       }
     })
 }
@@ -233,7 +272,7 @@ interface DeezerTrack {
   preview?: string
   explicit_lyrics?: boolean
   artist?: { name?: string }
-  album?: { cover_big?: string; cover_medium?: string }
+  album?: { title?: string; cover_big?: string; cover_medium?: string }
 }
 
 let jsonpSeq = 0
@@ -289,18 +328,22 @@ const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
     .map((r) => {
       const title = r.title!.trim()
       const artist = r.artist!.name!.trim()
-      const id = extId(title, artist)
+      const album = r.album?.title?.trim() || undefined
+      const duration = Number(r.duration) || 0
+      const releaseYear = releaseYearOf(r.release_date)
+      const explicit = typeof r.explicit_lyrics === 'boolean' ? r.explicit_lyrics : undefined
+      const id = extId(title, artist, { album, duration, releaseYear, explicit })
       rememberPreview(id, r.preview)
       return {
-        id, title, artist,
-        duration: Number(r.duration) || 0,
+        id, title, artist, album,
+        duration,
         // cover_big is 500px canonical; renderers request 56-500px
         // variants from the same dzcdn URL (see hiResArtwork).
         artwork: r.album?.cover_big || r.album?.cover_medium || '',
         source: 'deezer' as const,
         previewUrl: r.preview,
-        releaseYear: releaseYearOf(r.release_date),
-        explicit: typeof r.explicit_lyrics === 'boolean' ? r.explicit_lyrics : undefined,
+        releaseYear,
+        explicit,
       }
     })
 
@@ -329,12 +372,14 @@ async function audiusSearch(query: string): Promise<Track[]> {
   })) as { data?: AudiusTrack[] }
   return (data.data||[]).filter(r=>r.title?.trim()&&r.user?.name?.trim()).slice(0,25).map(r=>{
     const title=r.title!.trim(), artist=r.user!.name!.trim()
-    return { id: extId(title,artist), title, artist, duration: Number(r.duration)||0,
+    const duration = Number(r.duration)||0
+    const releaseYear = releaseYearOf(r.release_date || r.created_at)
+    return { id: extId(title,artist,{ duration, releaseYear }), title, artist, duration,
       artwork: r.artwork?.['480x480']||r.artwork?.['150x150']||'', source:'audius' as const,
-      releaseYear: releaseYearOf(r.release_date || r.created_at) }
+      releaseYear }
   })
 }
-interface MbRecording { title?: string; length?: number; 'first-release-date'?: string; 'artist-credit'?: {name?:string}[]; releases?: {id?:string; date?:string}[] }
+interface MbRecording { title?: string; length?: number; 'first-release-date'?: string; 'artist-credit'?: {name?:string}[]; releases?: {id?:string; title?:string; date?:string}[] }
 async function musicBrainzSearch(query: string): Promise<Track[]> {
   const data = (await httpJson(`https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=25`, {
     timeoutMs: 9000, retries: 0, cacheTtlMs: 60*60*1000, staleTtlMs: 24*60*60*1000, swr: true,
@@ -342,9 +387,12 @@ async function musicBrainzSearch(query: string): Promise<Track[]> {
   })) as { recordings?: MbRecording[] }
   return (data.recordings||[]).filter(r=>r.title?.trim()&&r['artist-credit']?.[0]?.name?.trim()).map(r=>{
     const title=r.title!.trim(), artist=r['artist-credit']![0].name!.trim(), rel=r.releases?.[0]?.id
-    return { id: extId(title,artist), title, artist, duration: r.length?Math.round(r.length/1000):0,
+    const album = r.releases?.[0]?.title?.trim() || undefined
+    const duration = r.length?Math.round(r.length/1000):0
+    const releaseYear = releaseYearOf(r['first-release-date'] || r.releases?.[0]?.date)
+    return { id: extId(title,artist,{ album, duration, releaseYear }), title, artist, album, duration,
       artwork: rel?`https://coverartarchive.org/release/${rel}/front-500`:'', source:'musicbrainz' as const,
-      releaseYear: releaseYearOf(r['first-release-date'] || r.releases?.[0]?.date) }
+      releaseYear }
   })
 }
 
