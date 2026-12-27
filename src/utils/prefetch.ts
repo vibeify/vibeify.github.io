@@ -14,5 +14,5 @@ export const prefetchAlbum = (title: string) => {
 }
 /** Warm the stream-URL cache on hover/focus so play starts instantly. */
 export const prefetchStream = (track: Track) => {
-  if (!saverOn() && track?.id) void getStreamUrl(track.id).catch(() => {})
+  if (!saverOn() && track?.id) void getStreamUrl(track.id, false, undefined, 1, 6000, true, 'prefetch').catch(() => {})
 }
