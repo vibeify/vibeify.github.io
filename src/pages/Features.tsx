@@ -9,7 +9,7 @@ import { useUi } from '../store/ui'
 /**
  * Features — every new VIBEIFY feature in one place, reached from the
  * menu (sidebar on desktop, bottom nav on mobile), not buried in Home.
- * Menu shortcuts deep-link here with ?section=ai-dj|party|sleep|radio.
+ * Menu shortcuts deep-link here with ?section=ai-dj|sleep|radio.
  */
 export default function Features() {
   const [params] = useSearchParams()
@@ -22,7 +22,7 @@ export default function Features() {
     // Scroll the app's own scroll container (not the window) and
     // highlight the card. Retried because page-enter animation /
     // scroll restoration on navigation can undo a single early
-    // scrollIntoView, which left ?section=party at the page top.
+    // scrollIntoView, which left deep-linked sections at the page top.
     const timers: ReturnType<typeof setTimeout>[] = []
     const go = () => {
       const el = document.getElementById(`feature-${section}`)
@@ -139,7 +139,7 @@ export default function Features() {
         Features
       </h1>
       <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-fog">
-        AI DJ, Party Mode, sleep timer, song radio and more — everything new,
+        AI DJ, sleep timer, song radio and more — everything new,
         in one place, straight from the menu.
       </p>
 
