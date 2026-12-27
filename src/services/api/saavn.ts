@@ -201,6 +201,10 @@ async function searchSaavn(rawQuery: string, signal?: AbortSignal): Promise<Trac
           signal,
           10000,
           true,
+          // Resolve search IS playback: high priority so a 429
+          // cooldown waits-and-tries instead of failing fast into a
+          // false "Full song unavailable" skip cascade.
+          'high',
         )) as { tracks?: RawTrack[] }
         const tracks = dedupe(normalizeSaavnTracks(data.tracks || []))
         // The catalog occasionally answers 200 with an empty list on the
@@ -226,8 +230,10 @@ async function searchSaavn(rawQuery: string, signal?: AbortSignal): Promise<Trac
         if (attempt === 0) await new Promise((r) => setTimeout(r, 650))
       }
     }
-    if (negativeCache.size > 80) negativeCache.delete(negativeCache.keys().next().value as string)
-    negativeCache.set(q, Date.now())
+    // Errors are NOT negative-cached: a 429/cooldown/network blip
+    // remembered for 60s turned every retry (and the next songs in
+    // the queue) into an instant empty result and a false
+    // unavailable toast. Only genuinely empty answers are cached.
     throw new Error(friendlyApiError(lastErr, 'Search failed. Check your connection and try again.'))
   })()
 
@@ -477,11 +483,12 @@ async function resolveExternalStreamInner(
   const known = resolvedIds.get(key)
   if (known && !force) return getStreamUrl(known.split('|')[0], force, kbps, tries, timeoutMs)
   if (meta) {
-    // Album in the first query narrows same-title candidates at the
-    // source; still one search call in the common case. Later
-    // variants (lead artist, bare title, transliteration-folded)
-    // run only when no confident full match was found yet.
+    // Title+artist first (one search call in the common case);
+    // later variants (lead artist, album, bare title,
+    // transliteration-folded) run only when no confident full
+    // match was found yet.
     const queries = streamResolveQueries(meta)
+    let searchFailed = false
     for (const q of queries) {
       try {
         const found = await searchSaavn(q)
@@ -500,8 +507,16 @@ async function resolveExternalStreamInner(
           saveResolved()
           return getStreamUrl(match.id, force, kbps, tries, timeoutMs)
         }
-      } catch { /* try next query variant */ }
+      } catch {
+        // A failed search (429/cooldown/network) is not proof the
+        // full song does not exist. Remember it: if no variant
+        // matches and searches errored, surface a retryable stream
+        // error so the player retries instead of toasting
+        // unavailable and skipping through the whole queue.
+        searchFailed = true
+      }
     }
+    if (searchFailed) throw new Error('Stream unavailable for this track')
   }
   throw new Error('Full song unavailable')
 }
