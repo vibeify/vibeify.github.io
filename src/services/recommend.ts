@@ -1,5 +1,5 @@
 import type { Album, Playlist, Track } from '../types'
-import { cleanTitle, dedupe, leadArtist, mergeTrackCopies, normTitle, sameSong, songKey } from '../utils/format.ts'
+import { cleanTitle, dedupe, isPreviewOnlyTrack, leadArtist, mergeTrackCopies, normTitle, sameSong, songKey } from '../utils/format.ts'
 import { searchTracks } from './api/saavn.ts'
 import { listenBrainzSimilarArtists } from './api/freeServices.ts'
 
@@ -1155,7 +1155,10 @@ const BUNDLE_STORAGE_KEY = 'vibeify-reco-cache-v1'
 function filterBundle(bundle: RecoBundle, profile: TasteProfile): RecoBundle {
   const keep = (r: RecoTrack) => {
     const key = normTitle(r.track.title)
-    return !profile.notInterestedIds.has(r.track.id) && !profile.notInterestedTitles.has(key)
+    // Cached bundles from before the preview ban may still carry
+    // preview-only tracks; they must not be visible anywhere.
+    return !isPreviewOnlyTrack(r.track) &&
+      !profile.notInterestedIds.has(r.track.id) && !profile.notInterestedTitles.has(key)
   }
   const mix = (m: RecoMix | null): RecoMix | null => {
     if (!m) return null
@@ -1172,7 +1175,7 @@ function filterBundle(bundle: RecoBundle, profile: TasteProfile): RecoBundle {
     becauseYouListened: because[0] || null,
     moreLikeFavourites: bundle.moreLikeFavourites.filter(keep),
     hiddenGems: (bundle.hiddenGems || []).filter(keep),
-    heavyRotation: bundle.heavyRotation || [],
+    heavyRotation: (bundle.heavyRotation || []).filter(keep),
     dailyMix: bundle.dailyMix.filter(keep),
     dailyMixes: bundle.dailyMixes.map(mix).filter((m): m is RecoMix => m !== null),
     discoverWeekly: mix(bundle.discoverWeekly),
