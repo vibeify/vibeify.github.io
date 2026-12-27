@@ -415,7 +415,7 @@ export function VolumeControl({ full = false }: { full?: boolean }) {
   // Volume dragged to 0 is muted too: icon, label and pressed state agree.
   const isMuted = muted || volume === 0
   return (
-    <div className={full ? 'player-volume flex items-center gap-1' : 'hidden items-center gap-1 lg:flex'}>
+    <div className={full ? 'player-volume hidden items-center gap-1 md:flex' : 'hidden items-center gap-1 lg:flex'}>
       <button
         className={full ? 'toggle-btn lg' : 'icon-btn h-10 w-10'}
         data-active={isMuted}
