@@ -225,7 +225,8 @@ export function sanitizeTrack(v: unknown): Track | null {
     primaryArtist: asText(t.primaryArtist).trim().slice(0, 120) || undefined,
     album: asText(t.album).trim().slice(0, 160) || undefined,
     source: t.source === 'saavn' || t.source === 'itunes' || t.source === 'deezer' || t.source === 'audius' || t.source === 'musicbrainz' ? t.source : undefined,
-    previewUrl: art(t.previewUrl) || undefined,
+    // Preview URLs are never carried: a 30s preview must never play
+    // as the song (Krishna, 2026-12-27: fix it or block it).
     explicit: typeof t.explicit === 'boolean' ? t.explicit : undefined,
     releaseYear:
       Number.isInteger(t.releaseYear) && (t.releaseYear as number) >= 1900 && (t.releaseYear as number) <= 2100
@@ -235,9 +236,13 @@ export function sanitizeTrack(v: unknown): Track | null {
 }
 
 export const sanitizeTracks = (v: unknown): Track[] =>
-  (Array.isArray(v) ? v : [])
-    .map(sanitizeTrack)
-    .filter((t): t is Track => t !== null)
+  // Stored/synced/imported lists also hide preview-only tracks:
+  // they must not be visible in Library, playlists or the queue.
+  hidePreviewOnly(
+    (Array.isArray(v) ? v : [])
+      .map(sanitizeTrack)
+      .filter((t): t is Track => t !== null),
+  )
 
 export const albumTitleOf = (t: Track) => {
   const m = t.title.match(/\(From\s+"([^"]+)"\)/i) || t.title.match(/\(From\s+([^)]+)\)/i)
@@ -317,6 +322,27 @@ export function preferFullLength(tracks: Track[], minCount = 12): Track[] {
   const short = tracks.filter((t) => t.duration > 0 && t.duration < 100)
   return [...full, ...short]
 }
+
+
+/**
+ * True when a catalog entry is preview-only: iTunes/Deezer reported
+ * only the ~30s preview length (mapped to unknown 0, or a raw 29-31s
+ * value on a stored copy) and no merged copy supplied the real full
+ * duration. Krishna (2026-12-27): such songs must not be VISIBLE at
+ * all — not skipped with a toast, simply never listed. A track whose
+ * full duration is known from any source is not preview-only and
+ * stays; Audius/MusicBrainz/Saavn entries have no preview concept,
+ * so an unknown duration there is not hidden.
+ */
+export const isPreviewOnlyTrack = (t: Track): boolean =>
+  (t.source === 'itunes' || t.source === 'deezer') &&
+  (!t.duration || isPreviewDuration(t.duration))
+
+/** Listings (Home/search/artist/album/mixes/radio) never show
+ *  preview-only tracks. Apply AFTER dedupe/merge so a full-length
+ *  copy from another source rescues the song. */
+export const hidePreviewOnly = (tracks: Track[]): Track[] =>
+  tracks.filter((t) => !isPreviewOnlyTrack(t))
 
 const SUFFIXES = [
   'trending version', 'slowed reverb', 'slowed+reverb', 'slowed and reverb', 'sped up', 'bass boosted',
@@ -528,8 +554,7 @@ export function mergeTrackCopies(a: Track, b: Track): Track {
     (winner.album || !loser.album) &&
     (winner.artwork || !loser.artwork) &&
     (winner.releaseYear || !loser.releaseYear) &&
-    (typeof winner.explicit === 'boolean' || typeof loser.explicit !== 'boolean') &&
-    (winner.previewUrl || !loser.previewUrl)
+    (typeof winner.explicit === 'boolean' || typeof loser.explicit !== 'boolean')
   ) return winner
   return {
     ...winner,
@@ -539,7 +564,6 @@ export function mergeTrackCopies(a: Track, b: Track): Track {
     albumArtwork: winner.albumArtwork || loser.albumArtwork,
     releaseYear: winner.releaseYear || loser.releaseYear,
     explicit: typeof winner.explicit === 'boolean' ? winner.explicit : loser.explicit,
-    previewUrl: winner.previewUrl || loser.previewUrl,
   }
 }
 
@@ -1003,6 +1027,11 @@ export function matchConfidence(want: MatchMeta, candidate: MatchMeta): number {
  */
 export function pickBestMatch<T extends MatchMeta>(want: MatchMeta, candidates: T[]): T | null {
   const scored = candidates
+    // A preview-length candidate is never the full song unless the
+    // picked track is itself a known ~30s recording (genuine short
+    // interlude with a real duration from a non-preview source).
+    // Unknown want duration + 30s candidate = clip, blocked.
+    .filter((t) => !isPreviewDuration(t.duration) || isPreviewDuration(want.duration))
     .map((t, i) => ({ t, i, score: matchConfidence(want, t) }))
     .filter((x) => x.score >= 60)
   if (!scored.length) return null
@@ -1021,6 +1050,58 @@ export function pickBestMatch<T extends MatchMeta>(want: MatchMeta, candidates: 
     a.i - b.i,
   )
   return pool[0].t
+}
+
+
+/**
+ * True when a loaded stream is really a 30s preview/clip, not the
+ * picked song: preview-length audio while the track is a known full
+ * song (>=60s) or of unknown length. A track whose real duration is
+ * itself ~30s (genuine short recording) is allowed.
+ */
+export const isPreviewStream = (streamDuration: unknown, wantDuration?: number): boolean =>
+  isPreviewDuration(streamDuration) && !isPreviewDuration(wantDuration)
+
+/**
+ * Search queries for resolving an external catalog track to its full
+ * Saavn recording, most-specific first. Extra variants run ONLY when
+ * earlier ones found no confident match, so the common play still
+ * costs one search call; they exist so a hard-to-match song resolves
+ * full instead of falling back to a preview (which no longer exists).
+ */
+export function streamResolveQueries(meta: MatchMeta): string[] {
+  const title = cleanTitle(meta.title).replace(/\s+/g, ' ').trim()
+  const bareTitle = title
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b(feat\.?|ft\.?|featuring)\b.*$/i, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const artists = splitArtists(meta.artist)
+  const lead = artists[0] || meta.artist
+  // Transliteration-folded spelling (Raataan->Ratan, Phir->Fir,
+  // Woh->Woh/w, Zindagi->Jindagi): Saavn search sometimes indexes
+  // only the other spelling.
+  const folded = (v: string) => v.toLowerCase().split(' ').map((w) =>
+    /^[a-z0-9]+$/.test(w)
+      ? w.replace(/ph/g, 'f').replace(/v/g, 'w').replace(/z/g, 'j')
+          .replace(/q/g, 'k').replace(/(.)\1+/g, '$1')
+      : w).join(' ')
+  const queries = [
+    ...(meta.album ? [`${title} ${meta.artist} ${meta.album}`] : []),
+    `${title} ${meta.artist}`,
+    ...(lead !== meta.artist ? [`${title} ${lead}`] : []),
+    ...(bareTitle && bareTitle !== title ? [`${bareTitle} ${lead}`] : []),
+    `${folded(bareTitle || title)} ${folded(lead)}`,
+    bareTitle || title,
+  ]
+  const seen = new Set<string>()
+  return queries.filter((q) => {
+    const key = q.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(0, 6)
 }
 
 /**
