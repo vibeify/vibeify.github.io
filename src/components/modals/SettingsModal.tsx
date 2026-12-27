@@ -3,6 +3,7 @@ import { Ban, Check, Download, Gauge, History, Mic2, MonitorSmartphone, Moon, Pa
 import { useEffect, useState } from 'react'
 import { clearHttpCache } from '../../services/api/http'
 import { clearCatalogCache } from '../../services/api/saavn'
+import { clearExternalCatalogCache } from '../../services/api/catalog'
 import { clearLyricsCache } from '../../services/lyrics'
 import { clearArtistImageCache } from '../../services/artistImage'
 import { fmtMB } from '../../services/offline'
@@ -113,6 +114,7 @@ export function SettingsModal() {
     setClearingCache(true)
     try {
       clearCatalogCache()
+      clearExternalCatalogCache()
       clearLyricsCache()
       clearArtistImageCache()
       await clearHttpCache()
