@@ -299,7 +299,6 @@ export function Layout() {
     !modalsEverOpened
   ) setModalsEverOpened(true)
   const installEvent = usePwa((s) => s.installEvent)
-  const promptInstall = usePwa((s) => s.promptInstall)
   const requestInstall = usePwa((s) => s.requestInstall)
   const installDismissed = usePwa((s) => s.installDismissed)
   const dismissInstall = usePwa((s) => s.dismissInstall)
@@ -755,7 +754,7 @@ export function Layout() {
                   <p className="eyebrow">VIBEIFY</p>
                   <ul className="mt-3.5 space-y-2.5">
                     <li><button className="footer-link inline-block py-1.5" onClick={() => useUi.getState().setAboutOpen(true)}>About</button></li>
-                    <li><button className="footer-link inline-block py-1.5" onClick={() => useUi.getState().setShortcutsOpen(true)}>Keyboard shortcuts</button></li>
+                    <li className="hidden md:list-item"><button className="footer-link inline-block py-1.5" onClick={() => useUi.getState().setShortcutsOpen(true)}>Keyboard shortcuts</button></li>
                     <li><button className="footer-link inline-block py-1.5" onClick={() => setSettingsOpen(true)}>Settings</button></li>
                     <li><a className="footer-link inline-block py-1.5" href="/terms/">Terms</a></li>
                     <li><a className="footer-link inline-block py-1.5" href="/privacy/">Privacy Policy</a></li>
@@ -769,7 +768,7 @@ export function Layout() {
               </div>
               <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-5 text-[12px] text-fog/70">
                 <p>© {YEAR} VIBEIFY · v1.0.0 · Unofficial fan project</p>
-                <p className="font-semibold tracking-[0.24em]">MUSIC HAS A NEW FEELING</p>
+                <p className="hidden font-semibold tracking-[0.24em] md:block">MUSIC HAS A NEW FEELING</p>
               </div>
             </footer>
             {/* Clearance spacer for the fixed mobile bars only: bottom
@@ -832,7 +831,7 @@ export function Layout() {
           </span>
           {installEvent && (
             <button
-              onClick={() => void promptInstall()}
+              onClick={() => void requestInstall()}
               className="btn-primary flex min-h-[44px] flex-none items-center rounded-full px-4 text-[12px] font-bold"
             >
               Install
