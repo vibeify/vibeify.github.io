@@ -1,5 +1,5 @@
 import type { Track } from '../../types'
-import { dedupe, isPreviewDuration } from '../../utils/format.ts'
+import { dedupe, hidePreviewOnly, isPreviewDuration } from '../../utils/format.ts'
 import { httpJson } from './http.ts'
 
 /**
@@ -13,9 +13,11 @@ import { httpJson } from './http.ts'
  *   Audius         discoveryprovider.audius.co/v1/tracks/search (CORS, no key)
  *   MusicBrainz    musicbrainz.org/ws/2/recording + Cover Art Archive
  *                  artwork, thin-result metadata fallback only.
- * These are catalog/metadata only. Playback still resolves through the
- * Saavn API by title+artist match (see getStreamUrl in ./saavn); the
- * 30s preview URL is kept only as a last-resort fallback.
+ * These are catalog/metadata only. Playback resolves the FULL song
+ * through the Saavn API by title+artist match (see getStreamUrl in
+ * ./saavn). Preview URLs are never kept or played, and preview-only
+ * entries (no full duration from any source) are hidden from every
+ * listing (Krishna, 2026-12-27).
  */
 
 // Global gate: Home+reco used to fire ~100 catalog requests at once,
@@ -201,15 +203,6 @@ export function parseExtId(id: string): ExtMeta | null {
   }
 }
 
-/** Preview fallback registry (session-only; previews expire). */
-const previews = new Map<string, string>()
-export const previewFor = (id: string): string | undefined => previews.get(id)
-const rememberPreview = (id: string, url?: string) => {
-  if (url && /^https:\/\//i.test(url)) {
-    if (previews.size > 400) previews.delete(previews.keys().next().value as string)
-    previews.set(id, url)
-  }
-}
 
 /** Year from an ISO-ish catalog date ("2026-01-15", "2026"); junk -> undefined. */
 const releaseYearOf = (v?: string): number | undefined => {
@@ -277,7 +270,6 @@ export function mapItunesResult(r: ItunesResult): Track {
         : r.trackExplicitness === 'cleaned' || r.trackExplicitness === 'notExplicit' ? false
         : undefined
       const id = extId(title, artist, { album, duration, releaseYear, explicit })
-      rememberPreview(id, r.previewUrl)
       return {
         id, title, artist, album,
         duration,
@@ -285,7 +277,6 @@ export function mapItunesResult(r: ItunesResult): Track {
         // tile via hiResArtwork (mzstatic serves any ladder size).
         artwork: (r.artworkUrl100 || '').replace('100x100', '600x600'),
         source: 'itunes' as const,
-        previewUrl: r.previewUrl,
         releaseYear,
         explicit,
       }
@@ -361,7 +352,6 @@ export const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
       const releaseYear = releaseYearOf(r.release_date)
       const explicit = typeof r.explicit_lyrics === 'boolean' ? r.explicit_lyrics : undefined
       const id = extId(title, artist, { album, duration, releaseYear, explicit })
-      rememberPreview(id, r.preview)
       return {
         id, title, artist, album,
         duration,
@@ -369,7 +359,6 @@ export const mapDeezer = (list: DeezerTrack[] = []): Track[] =>
         // variants from the same dzcdn URL (see hiResArtwork).
         artwork: r.album?.cover_big || r.album?.cover_medium || '',
         source: 'deezer' as const,
-        previewUrl: r.preview,
         releaseYear,
         explicit,
       }
@@ -450,12 +439,12 @@ export async function searchCatalog(
       ...(it.status === 'fulfilled' ? it.value : []),
       ...(dz.status === 'fulfilled' ? dz.value : []),
     ])
-    if (main.length >= 12 || page !== 0) return main
+    if (main.length >= 12 || page !== 0) return hidePreviewOnly(main)
     const extra = await Promise.allSettled([
       gated(() => audiusSearch(q)),
       gated(() => musicBrainzSearch(q)),
     ])
-    return dedupe([...main, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))])
+    return hidePreviewOnly(dedupe([...main, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))]))
   }, signal)
 }
 
@@ -499,7 +488,7 @@ export async function searchArtistCatalog(name: string, page = 0, signal?: Abort
           gated(() => itunesSearch(`${q} ${['hits', 'songs', 'romantic', 'new', 'old'][page % 5]}`, 100)),
         ]
     const settled = await Promise.allSettled(jobs)
-    const pool = dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
+    const pool = hidePreviewOnly(dedupe(settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))))
     return byArtist(pool, q)
   }, signal)
 }

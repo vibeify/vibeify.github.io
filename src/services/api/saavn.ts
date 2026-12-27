@@ -1,7 +1,7 @@
 import type { Track } from '../../types'
-import { albumTitleOf, dedupe, dedupeTitles, hiResArtwork, isPreviewDuration, pickBestMatch, rankTracks, type MatchMeta } from '../../utils/format.ts'
+import { albumTitleOf, dedupe, dedupeTitles, hidePreviewOnly, hiResArtwork, isPreviewDuration, pickBestMatch, rankTracks, streamResolveQueries, type MatchMeta } from '../../utils/format.ts'
 import { httpJson } from './http.ts'
-import { catalogDuration, isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog, type ExtMeta } from './catalog.ts'
+import { catalogDuration, isExtId, parseExtId, searchArtistCatalog, searchCatalog, type ExtMeta } from './catalog.ts'
 
 /**
  * VIBEIFY API service — Krishna's own VIBEIFY API (Created by Krishna),
@@ -171,7 +171,7 @@ export const normalizeSaavnTracks = (raw: unknown): Track[] => {
 export async function searchTracks(rawQuery: string, signal?: AbortSignal): Promise<Track[]> {
   const query = typeof rawQuery === 'string' ? rawQuery.slice(0, 120) : ''
   if (!query.trim()) return []
-  return rankTracks(await searchCatalog(query, 0, signal), query)
+  return rankTracks(hidePreviewOnly(await searchCatalog(query, 0, signal)), query)
 }
 
 /** Private Saavn search — stream resolution only, never discovery. */
@@ -249,19 +249,19 @@ export async function searchRich(query: string, min = 14, signal?: AbortSignal):
     if (signal?.aborted) throw e
     first = await searchCatalog(query, 0, signal)
   }
-  if (first.length >= min) return rankTracks(dedupe(first), query)
+  if (first.length >= min) return rankTracks(hidePreviewOnly(dedupe(first)), query)
   // Two widening lanes are enough; four doubled the request count of
   // every thin row on Home for near-identical pools.
   const extra = await Promise.allSettled([
     searchCatalog(`best of ${query}`, 0, signal),
     searchCatalog(query, 1, signal),
   ])
-  return rankTracks(dedupe([...first, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))]), query)
+  return rankTracks(hidePreviewOnly(dedupe([...first, ...extra.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))])), query)
 }
 
 /** Artist page pool (iTunes+Deezer+Audius), paginated for infinite scroll. */
 export async function searchArtist(name: string, page = 0, signal?: AbortSignal): Promise<Track[]> {
-  return rankTracks(dedupe(await searchArtistCatalog(name, page, signal)), name, { artistIntent: true })
+  return rankTracks(hidePreviewOnly(dedupe(await searchArtistCatalog(name, page, signal))), name, { artistIntent: true })
 }
 
 /** Distinct English titles, one best track each (catalog returns covers). */
@@ -272,7 +272,7 @@ export async function englishHits(): Promise<Track[]> {
     searchCatalog('top english songs', 0),
   ])
   const pool = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
-  return dedupeTitles(pool).slice(0, 14)
+  return hidePreviewOnly(dedupeTitles(pool)).slice(0, 14)
 }
 
 /**
@@ -313,9 +313,9 @@ export async function getStreamUrl(
   // and leave the UI buffering with no error for over a minute.
   tries = 3,
   timeoutMs = 10000,
-  // Download/offline pass false: a 30s preview must never be saved
-  // as if it were the full song when no Saavn match exists.
-  allowPreview = true,
+  // Legacy position kept for callers; previews are NEVER returned
+  // for playback, download or offline (Krishna, 2026-12-27).
+  _allowPreview = false,
   // Prefetch/warm-up callers pass 'prefetch': cache-only, zero network
   // (play-only rule). Playback/download/offline resolve for real.
   origin: 'playback' | 'prefetch' = 'playback',
@@ -329,7 +329,7 @@ export async function getStreamUrl(
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
     throw new Error('Prefetch disabled: API is play-only')
   }
-  if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs, allowPreview, matchMeta)
+  if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs, matchMeta)
   if (!force) {
     const hit = streamCache.get(id)
     if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
@@ -370,9 +370,10 @@ export async function getStreamUrl(
 
 
 /**
- * External catalog track (iTunes/Deezer): find the same song on Saavn
- * by title+artist and stream that; 30s preview only if Saavn has no
- * match. Resolved Saavn id is cached against the external id.
+ * External catalog track (iTunes/Deezer): find the same FULL song on
+ * Saavn by title+artist and stream that. No preview fallback exists:
+ * no confident full match means FullSongUnavailable, never 30s.
+ * Resolved Saavn id is cached against the external id.
  */
 const resolvedIds = new Map<string, string>()
 
@@ -439,18 +440,15 @@ export function peekResolvedDuration(id: string, matchMeta?: MatchMeta): number 
 }
 
 async function resolveExternalStream(
-  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
+  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000,
   matchMeta?: MatchMeta,
 ): Promise<string> {
-  // Hover-prefetch + play of the same external track share one
-  // search+stream resolution. Key includes allowPreview so a download
-  // (preview forbidden) never joins a preview-allowed result.
-  const key = `${resolvedKey(id, matchMeta)}|${allowPreview ? 1 : 0}`
+  const key = resolvedKey(id, matchMeta)
   if (!force) {
     const pending = resolveInflight.get(key)
     if (pending) return applyQuality(await pending, kbps)
   }
-  const run = resolveExternalStreamInner(id, force, kbps, tries, timeoutMs, allowPreview, matchMeta)
+  const run = resolveExternalStreamInner(id, force, kbps, tries, timeoutMs, matchMeta)
   if (!force) {
     resolveInflight.set(key, run)
     run.finally(() => resolveInflight.delete(key)).catch(() => {})
@@ -459,7 +457,7 @@ async function resolveExternalStream(
 }
 
 async function resolveExternalStreamInner(
-  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000, allowPreview = true,
+  id: string, force: boolean, kbps?: number, tries = 3, timeoutMs = 10000,
   matchMeta?: MatchMeta,
 ): Promise<string> {
   loadResolved()
@@ -480,19 +478,17 @@ async function resolveExternalStreamInner(
   if (known && !force) return getStreamUrl(known.split('|')[0], force, kbps, tries, timeoutMs)
   if (meta) {
     // Album in the first query narrows same-title candidates at the
-    // source; still one search call in the common case.
-    const queries = [...new Set([
-      ...(meta.album ? [`${meta.title} ${meta.artist} ${meta.album}`] : []),
-      `${meta.title} ${meta.artist}`,
-      meta.title,
-    ])]
+    // source; still one search call in the common case. Later
+    // variants (lead artist, bare title, transliteration-folded)
+    // run only when no confident full match was found yet.
+    const queries = streamResolveQueries(meta)
     for (const q of queries) {
       try {
         const found = await searchSaavn(q)
         // Never silently play a wrong track: the old code fell back
         // to found[0] when no title matched. Now a candidate must
         // clear the confidence bar (same song + same version tags);
-        // otherwise the preview / unavailable path is used instead.
+        // otherwise the next query variant / unavailable path runs.
         const match = pickBestMatch(meta, found.filter((t) => !isExtId(t.id)))
         if (match) {
           if (resolvedIds.size > 300) resolvedIds.delete(resolvedIds.keys().next().value as string)
@@ -504,12 +500,10 @@ async function resolveExternalStreamInner(
           saveResolved()
           return getStreamUrl(match.id, force, kbps, tries, timeoutMs)
         }
-      } catch { /* try next query / preview */ }
+      } catch { /* try next query variant */ }
     }
   }
-  const preview = allowPreview ? previewFor(id) : undefined
-  if (preview) return preview
-  throw new Error('Stream unavailable for this track')
+  throw new Error('Full song unavailable')
 }
 
 export const COLLECTIONS: Record<string, { title: string; query: string; blurb: string }> = {
