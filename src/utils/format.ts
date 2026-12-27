@@ -1,5 +1,23 @@
 import type { Album, Artist, Track } from '../types'
 
+/**
+ * True for a duration that is really a 30s preview length, not the
+ * song. iTunes/Deezer preview-only entries report ~30s as the track
+ * duration for full songs (Krishna, 2026-12-27: "Tum Jo Aaye" is 4:46
+ * but showed 0:30); that value then also poisoned stream matching —
+ * the real 286s candidate scored as a far-duration edit, no match
+ * cleared the bar, and the 30s preview itself played. Preview-source
+ * durations in this window are treated as UNKNOWN (0), never as the
+ * song length. Genuine ~30s interludes from those sources likewise
+ * show unknown until playback, when the real stream duration is
+ * written back (player loadedmetadata). Audius/MusicBrainz/Saavn
+ * durations have no preview and are never rewritten by this rule.
+ */
+export const isPreviewDuration = (d: unknown): boolean => {
+  const n = Number(d)
+  return Number.isFinite(n) && n >= 29 && n <= 31
+}
+
 export const fmtTime = (s: number) => {
   if (!Number.isFinite(s) || s < 0) return '0:00'
   const h = Math.floor(s / 3600)
@@ -195,12 +213,18 @@ export function sanitizeTrack(v: unknown): Track | null {
     id: id.slice(0, 512),
     title: title.slice(0, 300),
     artist: (asText(t.artist).trim() || 'Unknown artist').slice(0, 300),
-    duration: Number.isFinite(duration) && duration > 0 && duration < 86400 ? duration : 0,
+    // Stored iTunes/Deezer tracks saved before the preview-duration
+    // fix carry 0:30 for full songs; heal them to unknown on load so
+    // liked/queue rows stop showing (and matching against) 30s.
+    duration:
+      (t.source === 'itunes' || t.source === 'deezer') && isPreviewDuration(duration)
+        ? 0
+        : Number.isFinite(duration) && duration > 0 && duration < 86400 ? duration : 0,
     artwork: art(t.artwork),
     albumArtwork: art(t.albumArtwork) || undefined,
     primaryArtist: asText(t.primaryArtist).trim().slice(0, 120) || undefined,
     album: asText(t.album).trim().slice(0, 160) || undefined,
-    source: t.source === 'itunes' || t.source === 'deezer' || t.source === 'audius' || t.source === 'musicbrainz' ? t.source : undefined,
+    source: t.source === 'saavn' || t.source === 'itunes' || t.source === 'deezer' || t.source === 'audius' || t.source === 'musicbrainz' ? t.source : undefined,
     previewUrl: art(t.previewUrl) || undefined,
     explicit: typeof t.explicit === 'boolean' ? t.explicit : undefined,
     releaseYear:
@@ -449,14 +473,77 @@ export function sameSong(
 export const songKey = (t: { title: string; artist: string }) =>
   normTitle(t.title) || asText(t.title).toLowerCase().trim()
 
-const betterCopy = (a: Track, b: Track): Track => {
+/**
+ * Merge two copies of the same song (cross-source dedupe): keep the
+ * better copy's identity, but never lose evidence the other copy
+ * carries. The old whole-copy pick could keep an artwork-bearing
+ * 0:30 preview-duration copy and discard the copy that knew the real
+ * 4:46 — the card then showed 30s for a full song. A full-length
+ * duration (>=100s) always beats a short/unknown one; album, year,
+ * explicit, artwork and preview gaps are filled from either copy.
+ */
+const SOURCE_RANK: Record<string, number> = {
+  saavn: 5, itunes: 4, deezer: 3, musicbrainz: 2, audius: 1,
+}
+/**
+ * One canonical duration for a song seen from several sources.
+ * Sources disagree by a few seconds (intro/outro trimming, rounding)
+ * and the same song used to show 4:46 on one row and 4:43 on another
+ * depending on which copy survived. Rules:
+ *  - preview-length (29-31s) from iTunes/Deezer is not a duration;
+ *  - an implausible winner duration (0/preview/<60s) takes the other
+ *    copy's full length — that is the 0:30-for-4:46 case;
+ *  - copies within 15s are the same recording: the higher-trust
+ *    source wins (Saavn > iTunes > Deezer > MusicBrainz > Audius),
+ *    so every surface shows the same number;
+ *  - copies >15s apart are different edits: keep the winner's own
+ *    duration, never attach a different recording's length.
+ */
+export function canonicalDuration(winner: Track, loser: Track): number {
+  const usable = (t: Track) =>
+    t.duration > 0 &&
+    !((t.source === 'itunes' || t.source === 'deezer') && isPreviewDuration(t.duration))
+      ? t.duration
+      : 0
+  const w = usable(winner)
+  const l = usable(loser)
+  if (!w) return l
+  if (!l) return w
+  if (w < 60 && l >= 60) return l
+  if (Math.abs(w - l) > 15) return w
+  return (SOURCE_RANK[loser.source || ''] || 0) > (SOURCE_RANK[winner.source || ''] || 0) ? l : w
+}
+
+export function mergeTrackCopies(a: Track, b: Track): Track {
   const score = (t: Track) =>
     // Saavn-native copy plays directly; external copy must resolve first.
     (t.artwork ? 3 : 0) +
     (t.duration >= 100 ? 2 : 0) + (t.artwork ? 1 : 0) +
     (/\b(cover|karaoke|remix|lofi|slowed|sped up)\b/i.test(t.title) ? -2 : 0)
-  return score(b) > score(a) ? b : a
+  const winner = score(b) > score(a) ? b : a
+  const loser = winner === a ? b : a
+  const duration = canonicalDuration(winner, loser)
+  if (
+    duration === winner.duration &&
+    (winner.album || !loser.album) &&
+    (winner.artwork || !loser.artwork) &&
+    (winner.releaseYear || !loser.releaseYear) &&
+    (typeof winner.explicit === 'boolean' || typeof loser.explicit !== 'boolean') &&
+    (winner.previewUrl || !loser.previewUrl)
+  ) return winner
+  return {
+    ...winner,
+    duration,
+    album: winner.album || loser.album,
+    artwork: winner.artwork || loser.artwork,
+    albumArtwork: winner.albumArtwork || loser.albumArtwork,
+    releaseYear: winner.releaseYear || loser.releaseYear,
+    explicit: typeof winner.explicit === 'boolean' ? winner.explicit : loser.explicit,
+    previewUrl: winner.previewUrl || loser.previewUrl,
+  }
 }
+
+const betterCopy = mergeTrackCopies
 
 // Bucket keys: each title token plus its 4-letter prefix, so a
 // one-letter spelling variant (Kesariya/Kesaria) still lands in a
@@ -542,9 +629,14 @@ export function dedupeTitles(tracks: Track[]): Track[] {
     const cand = new Set<Track>()
     for (const tok of titleBucketKeys(t.title))
       for (const o of buckets.get(tok) || []) cand.add(o)
-    let dup = false
-    for (const o of cand) if (sameSong(o, t)) { dup = true; break }
-    if (dup) continue
+    let dupAt = -1
+    for (const o of cand) if (sameSong(o, t)) { dupAt = out.indexOf(o); break }
+    if (dupAt >= 0) {
+      // Merge, don't just drop: the later copy may carry the real
+      // full duration the first (preview-length) copy lacked.
+      out[dupAt] = mergeTrackCopies(out[dupAt], t)
+      continue
+    }
     out.push(t)
     for (const tok of titleBucketKeys(t.title)) {
       const b = buckets.get(tok) || []
@@ -878,8 +970,12 @@ export function matchConfidence(want: MatchMeta, candidate: MatchMeta): number {
       ? 20
       : -30
   }
-  if (want.duration && candidate.duration) {
-    const diff = Math.abs(want.duration - candidate.duration)
+  // A preview-length want duration (stored ext2 ids from before the
+  // fix embed 30) is no evidence at all: it used to penalise the real
+  // full-length candidate by -45 and force preview playback.
+  const wantDuration = want.duration && !isPreviewDuration(want.duration) ? want.duration : 0
+  if (wantDuration && candidate.duration) {
+    const diff = Math.abs(wantDuration - candidate.duration)
     if (diff <= 2) score += 15
     else if (diff <= 5) score += 12
     else if (diff <= 8) score += 8
@@ -911,16 +1007,17 @@ export function pickBestMatch<T extends MatchMeta>(want: MatchMeta, candidates: 
     .filter((x) => x.score >= 60)
   if (!scored.length) return null
   let pool = scored
-  if (want.duration) {
+  const wantDuration = want.duration && !isPreviewDuration(want.duration) ? want.duration : 0
+  if (wantDuration) {
     const close = scored.filter(
-      (x) => x.t.duration && Math.abs(x.t.duration - (want.duration as number)) <= 8,
+      (x) => x.t.duration && Math.abs(x.t.duration - wantDuration) <= 8,
     )
     if (close.length) pool = close
   }
   pool.sort((a, b) =>
     b.score - a.score ||
-    Math.abs((a.t.duration || 0) - (want.duration || 0)) -
-      Math.abs((b.t.duration || 0) - (want.duration || 0)) ||
+    Math.abs((a.t.duration || 0) - wantDuration) -
+      Math.abs((b.t.duration || 0) - wantDuration) ||
     a.i - b.i,
   )
   return pool[0].t

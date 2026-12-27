@@ -1,5 +1,5 @@
 import type { Playlist, Track } from '../types'
-import { sameSong } from './format.ts'
+import { mergeTrackCopies, sameSong } from './format.ts'
 
 /**
  * Pure library-sync merge logic, extracted from services/sync.ts so
@@ -14,7 +14,13 @@ import { sameSong } from './format.ts'
 
 export function unionTracks(a: Track[], b: Track[]): Track[] {
   const out = [...a]
-  for (const t of b) if (!out.some((x) => sameSong(x, t))) out.push(t)
+  for (const t of b) {
+    const at = out.findIndex((x) => sameSong(x, t))
+    // Merge duplicate copies so a stale 0:30 preview duration from
+    // one device cannot outlive the real full duration from another.
+    if (at >= 0) out[at] = mergeTrackCopies(out[at], t)
+    else out.push(t)
+  }
   return out
 }
 
