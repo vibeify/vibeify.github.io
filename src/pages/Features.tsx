@@ -9,7 +9,7 @@ import { useUi } from '../store/ui'
 /**
  * Features — every new VIBEIFY feature in one place, reached from the
  * menu (sidebar on desktop, bottom nav on mobile), not buried in Home.
- * Menu shortcuts deep-link here with ?section=ai-dj|sleep|radio.
+ * Menu shortcuts deep-link here with ?section=ai-dj|radio.
  */
 export default function Features() {
   const [params] = useSearchParams()
@@ -139,7 +139,7 @@ export default function Features() {
         Features
       </h1>
       <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-fog">
-        AI DJ, sleep timer, song radio and more — everything new,
+        AI DJ, song radio and more — everything new,
         in one place, straight from the menu.
       </p>
 
