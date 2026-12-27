@@ -5,7 +5,8 @@ import { isExtId, parseExtId, previewFor, searchArtistCatalog, searchCatalog } f
 
 /**
  * VIBEIFY API service — Krishna's own VIBEIFY API (Created by Krishna),
- * the primary API for search/stream resolution on this website.
+ * called ONLY when a song plays/downloads (stream resolution).
+ * Browsing/search/discovery use free services only.
  * Verified live API (2026-12-27):
  *   GET https://vibeify-backup-api.rishabh951932.workers.dev/api/search?q=<query>
  *     -> { tracks: [{ id, title, artist, duration, artworkURL, albumArtworkURL }] }
@@ -50,17 +51,10 @@ export function clearCatalogCache(): void {
 }
 const TTL = 30 * 60 * 1000
 
-/* Prefetch budget: hover/next-track warming is a luxury, so cap it at
- * 20 resolutions/minute per listener. Real playback is never capped. */
-const PREFETCH_PER_MIN = 20
-const prefetchStarts: number[] = []
-function takePrefetchBudget(): boolean {
-  const now = Date.now()
-  while (prefetchStarts.length && now - prefetchStarts[0] > 60 * 1000) prefetchStarts.shift()
-  if (prefetchStarts.length >= PREFETCH_PER_MIN) return false
-  prefetchStarts.push(now)
-  return true
-}
+/* Play-only rule (Krishna, 2026-12-27): this API is called ONLY when
+ * a song plays or downloads. Browsing/search/discovery/lyrics use the
+ * free services (iTunes/Deezer/Audius/MusicBrainz/LRCLIB). Prefetch
+ * origin is cache-only below — it can never spend API quota. */
 
 /** True for user/navigation aborts — these must never surface as errors. */
 export const isAbortError = (e: unknown): boolean =>
@@ -284,19 +278,15 @@ export async function getStreamUrl(
   // Download/offline pass false: a 30s preview must never be saved
   // as if it were the full song when no Saavn match exists.
   allowPreview = true,
-  // Prefetch/warm-up callers pass 'prefetch': budgeted per minute so
-  // hovering rows can never burn the free daily API quota. Playback,
-  // download and offline calls are never budgeted.
+  // Prefetch/warm-up callers pass 'prefetch': cache-only, zero network
+  // (play-only rule). Playback/download/offline resolve for real.
   origin: 'playback' | 'prefetch' = 'playback',
 ): Promise<string> {
   if (!id || typeof id !== 'string' || id.length > 512 || /[\s/\\]/.test(id)) throw new Error('Stream unavailable for this track')
-  const cachedHit = !force ? streamCache.get(id) : undefined
-  if (
-    origin === 'prefetch' && !force &&
-    !(cachedHit && Date.now() - cachedHit.at < STREAM_TTL) &&
-    !takePrefetchBudget()
-  ) {
-    throw new Error('Prefetch budget reached')
+  if (origin === 'prefetch') {
+    const hit = !force ? streamCache.get(id) : undefined
+    if (hit && Date.now() - hit.at < STREAM_TTL) return applyQuality(hit.url, kbps)
+    throw new Error('Prefetch disabled: API is play-only')
   }
   if (isExtId(id)) return resolveExternalStream(id, force, kbps, tries, timeoutMs, allowPreview)
   if (!force) {
