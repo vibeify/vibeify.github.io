@@ -35,6 +35,16 @@ const firebaseConfig = {
     env.VITE_FIREBASE_APP_ID || '1:133971192757:web:872f1ad19c37984f7107fc',
 }
 
+/**
+ * OAuth Web client ID for Google Identity Services (mobile sign-in).
+ * Public client configuration, like the apiKey above. Get it from
+ * Firebase Console → Authentication → Sign-in method → Google →
+ * Web SDK configuration → Web client ID, and set it here or via
+ * VITE_GOOGLE_OAUTH_CLIENT_ID. Empty = GIS disabled, popup fallback.
+ */
+export const GOOGLE_OAUTH_CLIENT_ID: string =
+  env.VITE_GOOGLE_OAUTH_CLIENT_ID || ''
+
 /** RTDB base URL — used for the public-read `config` REST fetch. */
 export const DATABASE_URL = firebaseConfig.databaseURL
 

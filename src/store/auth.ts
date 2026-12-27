@@ -1,6 +1,6 @@
 import type { User } from 'firebase/auth'
 import { create } from 'zustand'
-import { loadFirebase } from '../services/firebase'
+import { GOOGLE_OAUTH_CLIENT_ID, loadFirebase } from '../services/firebase'
 import { deleteCloudLibrary, pullAndMerge, setSyncErrorHandler, startSync, stopSync } from '../services/sync'
 import { recordUserProfile, setPresenceIdentity } from '../services/admin'
 import { useUi } from './ui'
@@ -47,6 +47,8 @@ interface AuthState {
   init: () => void
   /** Start auth right now (auth modal, /admin, maintenance, actions). */
   initNow: () => void
+  /** Preload Google Identity Services (login modal open, mobile). */
+  prepareGoogleSignIn: () => void
   signInWithGoogle: () => Promise<'popup' | 'redirect'>
   signIn: (email: string, password: string) => Promise<void>
   register: (name: string, email: string, password: string) => Promise<void>
@@ -205,6 +207,7 @@ export const useAuth = create<AuthState>((set, get) => {
               .toast('Welcome to VIBEIFY \u2014 your library now syncs to the cloud')
           }
         } catch (err) {
+          console.error('[auth] getRedirectResult failed:', authErrorCode(err), err)
           useUi.getState().toast(friendlyAuthError(err))
         }
         onAuthStateChanged(auth, (fbUser) => {
@@ -281,12 +284,18 @@ export const useAuth = create<AuthState>((set, get) => {
 
   /**
    * Google login AND sign-up in one: first time creates the account.
-   * Mobile / installed PWA: redirect flow (popups are blocked or
-   * storage-partitioned there). Desktop: popup, with redirect fallback
-   * for browser-blocked popup failures. Returns which flow ran so the
-   * modal does not toast/close while a redirect is navigating away;
-   * getRedirectResult in init completes the redirect on return.
+   * Mobile: Google Identity Services credential on this origin
+   * (redirect's cross-domain storage is partitioned on phone Chrome
+   * and fails with auth/internal-error). Desktop: popup. Redirect is
+   * only the last fallback when the browser blocks the popup.
    */
+  prepareGoogleSignIn: () => {
+    if (!GOOGLE_OAUTH_CLIENT_ID) return
+    void import('../services/googleIdentity')
+      .then((m) => m.loadGoogleIdentity())
+      .catch(() => {})
+  },
+
   signInWithGoogle: async () => {
     get().initNow()
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -296,12 +305,6 @@ export const useAuth = create<AuthState>((set, get) => {
     }
     set({ googleBusy: true })
     try {
-      const [
-        { auth },
-        { GoogleAuthProvider, signInWithPopup, signInWithRedirect },
-      ] = await Promise.all([loadFirebase(), import('firebase/auth')])
-      const provider = new GoogleAuthProvider()
-      provider.setCustomParameters({ prompt: 'select_account' })
       const strategy = googleSignInStrategy({
         userAgent: navigator.userAgent,
         width: window.innerWidth,
@@ -309,15 +312,45 @@ export const useAuth = create<AuthState>((set, get) => {
         standalone:
           window.matchMedia('(display-mode: standalone)').matches ||
           (navigator as { standalone?: boolean }).standalone === true,
+        hasGisClientId: Boolean(GOOGLE_OAUTH_CLIENT_ID),
       })
-      if (strategy === 'redirect') {
-        await signInWithRedirect(auth, provider)
-        return 'redirect' as const
+
+      // Mobile: Google Identity Services on this origin, exchanged
+      // via signInWithCredential. No cross-domain auth storage, so
+      // phone Chrome storage partitioning cannot break it.
+      if (strategy === 'gis') {
+        try {
+          const [{ requestGoogleIdToken }, { auth }, fb] = await Promise.all([
+            import('../services/googleIdentity'),
+            loadFirebase(),
+            import('firebase/auth'),
+          ])
+          const idToken = await requestGoogleIdToken(GOOGLE_OAUTH_CLIENT_ID)
+          await fb.signInWithCredential(
+            auth,
+            fb.GoogleAuthProvider.credential(idToken),
+          )
+          return 'popup' as const
+        } catch (err) {
+          const code = authErrorCode(err)
+          console.error('[auth] GIS sign-in failed:', code, err)
+          // User dismissed the prompt: respect the choice.
+          if (code === 'auth/popup-closed-by-user') throw err
+          // Prompt suppressed/unavailable: fall through to popup.
+        }
       }
+
+      const [
+        { auth },
+        { GoogleAuthProvider, signInWithPopup, signInWithRedirect },
+      ] = await Promise.all([loadFirebase(), import('firebase/auth')])
+      const provider = new GoogleAuthProvider()
+      provider.setCustomParameters({ prompt: 'select_account' })
       try {
         await signInWithPopup(auth, provider)
         return 'popup' as const
       } catch (err) {
+        console.error('[auth] Google popup failed:', authErrorCode(err), err)
         if (shouldFallbackToRedirect(authErrorCode(err))) {
           await signInWithRedirect(auth, provider)
           return 'redirect' as const
@@ -328,7 +361,6 @@ export const useAuth = create<AuthState>((set, get) => {
       set({ googleBusy: false })
     }
   },
-
   signIn: async (email, password) => {
     get().initNow()
     set({ busy: true })
