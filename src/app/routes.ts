@@ -1,5 +1,6 @@
 /** Lazy route loaders, shared by App (rendering) and Layout (hover preload). */
-export const routeLoaders = {
+import { resilientLoader } from '../utils/chunkRecovery'
+const rawLoaders = {
   Home: () => import('../pages/Home'),
   Explore: () => import('../pages/Explore'),
   SearchPage: () => import('../pages/Search'),
@@ -16,14 +17,19 @@ export const routeLoaders = {
   NotFound: () => import('../pages/NotFound'),
 }
 
+/** Render loaders: retry + guarded auto-reload on stale chunks. */
+export const routeLoaders = Object.fromEntries(
+  Object.entries(rawLoaders).map(([k, load]) => [k, resilientLoader(load)]),
+) as typeof rawLoaders
+
 const byPath: Record<string, () => Promise<unknown>> = {
-  '/': routeLoaders.Home,
-  '/explore': routeLoaders.Explore,
-  '/search': routeLoaders.SearchPage,
-  '/vibe': routeLoaders.Vibe,
-  '/library': routeLoaders.Library,
-  '/party': routeLoaders.PartyPage,
-  '/features': routeLoaders.FeaturesPage,
+  '/': rawLoaders.Home,
+  '/explore': rawLoaders.Explore,
+  '/search': rawLoaders.SearchPage,
+  '/vibe': rawLoaders.Vibe,
+  '/library': rawLoaders.Library,
+  '/party': rawLoaders.PartyPage,
+  '/features': rawLoaders.FeaturesPage,
 }
 
 /** Preload a route chunk on nav hover/focus so the click feels instant. */

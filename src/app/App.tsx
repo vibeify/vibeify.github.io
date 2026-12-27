@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from '../components/layout/Layout'
-import { routeLoaders } from './routes'
+import { preloadRoute, routeLoaders } from './routes'
 
 const loaders = routeLoaders
 const Home = lazy(loaders.Home)
@@ -57,17 +57,20 @@ export default function App() {
     // Only the most likely next pages: warming every chunk (Party,
     // Admin-adjacent pages, Track…) competed with artwork/API traffic
     // on phone connections. Hover/focus preload covers the rest.
+    // Only the two most likely next pages, well after first paint:
+    // warming four route chunks competed with artwork + catalog
+    // traffic on phone connections and read as general lag.
+    // Hover/focus preload covers Library/Features on intent.
     const warm = () =>
-      [loaders.SearchPage, loaders.Explore, loaders.Library, loaders.FeaturesPage]
-        .forEach((load, i) =>
-          setTimeout(() => void load().catch(() => {}), i * 700),
-        )
+      ['/search', '/explore'].forEach((path, i) =>
+        setTimeout(() => preloadRoute(path), i * 1500),
+      )
     const idle = window.requestIdleCallback?.bind(window)
     if (idle) {
-      const id = idle(warm, { timeout: 4000 })
+      const id = idle(warm, { timeout: 6000 })
       return () => window.cancelIdleCallback?.(id)
     }
-    const t = setTimeout(warm, 2500)
+    const t = setTimeout(warm, 4000)
     return () => clearTimeout(t)
   }, [])
   return (
