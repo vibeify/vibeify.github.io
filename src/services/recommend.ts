@@ -1,5 +1,5 @@
 import type { Album, Playlist, Track } from '../types'
-import { cleanTitle, dedupe, isPreviewOnlyTrack, leadArtist, mergeTrackCopies, normTitle, sameSong, songKey } from '../utils/format.ts'
+import { cleanTitle, dedupe, isPreviewOnlyTrack, isUnresolvableTrack, leadArtist, mergeTrackCopies, normTitle, sameSong, songKey } from '../utils/format.ts'
 import { searchTracks } from './api/saavn.ts'
 import { listenBrainzSimilarArtists } from './api/freeServices.ts'
 
@@ -1157,7 +1157,7 @@ function filterBundle(bundle: RecoBundle, profile: TasteProfile): RecoBundle {
     const key = normTitle(r.track.title)
     // Cached bundles from before the preview ban may still carry
     // preview-only tracks; they must not be visible anywhere.
-    return !isPreviewOnlyTrack(r.track) &&
+    return !isPreviewOnlyTrack(r.track) && !isUnresolvableTrack(r.track) &&
       !profile.notInterestedIds.has(r.track.id) && !profile.notInterestedTitles.has(key)
   }
   const mix = (m: RecoMix | null): RecoMix | null => {
