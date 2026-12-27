@@ -72,7 +72,15 @@ interface HostState {
   lastLatencyMs: number | null
   lastErrorAt: number | null
   lastOkAt: number | null
+  /** After a 429 the host rests until this time; non-essential calls
+   *  fail fast / serve cache instead of hammering a limited API. */
+  cooldownUntil: number
+  quotaMode: QuotaMode
+  quotaModeUntil: number
+  quotaUsedPct: number | null
 }
+
+export type QuotaMode = 'normal' | 'warning' | 'strict' | 'emergency'
 
 const HOST_LIMITS: Record<string, { concurrency: number; spacingMs: number }> = {
   'vibeify-backup-api.rishabh951932.workers.dev': { concurrency: 4, spacingMs: 60 },
@@ -87,7 +95,7 @@ const hosts = new Map<string, HostState>()
 const hostState = (host: string): HostState => {
   let s = hosts.get(host)
   if (!s) {
-    s = { active: 0, lastStart: 0, queue: [], ok: 0, fail: 0, lastLatencyMs: null, lastErrorAt: null, lastOkAt: null }
+    s = { active: 0, lastStart: 0, queue: [], ok: 0, fail: 0, lastLatencyMs: null, lastErrorAt: null, lastOkAt: null, cooldownUntil: 0, quotaMode: 'normal', quotaModeUntil: 0, quotaUsedPct: null }
     hosts.set(host, s)
   }
   return s
@@ -182,6 +190,83 @@ export const getApiHealth = (): HostHealth[] =>
     lastOkAt: s.lastOkAt,
     lastErrorAt: s.lastErrorAt,
   }))
+
+/* ---------------- gateway session + quota awareness ---------------- */
+
+/** Krishna's own API — the only host that receives the session header. */
+export const OWN_API_HOST = 'vibeify-backup-api.rishabh951932.workers.dev'
+const SESSION_KEY = 'vibeify-session-v1'
+let sessionId: string | null = null
+
+/**
+ * Stable anonymous session id for gateway quotas. Random only — no
+ * personal data, never an identity credential (the gateway must not
+ * trust it as authentication). Persisted so one listener counts once.
+ */
+export function getSessionId(): string {
+  if (sessionId) return sessionId
+  try {
+    const saved = localStorage.getItem(SESSION_KEY)
+    if (saved && /^[A-Za-z0-9-]{16,64}$/.test(saved)) return (sessionId = saved)
+  } catch { /* private mode — in-memory id below */ }
+  const id =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`
+  sessionId = id
+  try { localStorage.setItem(SESSION_KEY, id) } catch { /* ignore */ }
+  return id
+}
+
+export interface QuotaState {
+  host: string
+  mode: QuotaMode
+  usedPct: number | null
+  cooldownMsLeft: number
+}
+
+/** Last quota signal the gateway sent for a host (admin diagnostics). */
+export function getQuotaState(host: string = OWN_API_HOST): QuotaState {
+  const s = hostState(host)
+  const mode = s.quotaModeUntil > Date.now() ? s.quotaMode : 'normal'
+  return {
+    host,
+    mode,
+    usedPct: mode === 'normal' ? null : s.quotaUsedPct,
+    cooldownMsLeft: Math.max(0, s.cooldownUntil - Date.now()),
+  }
+}
+
+const modeForPct = (pct: number): QuotaMode =>
+  pct >= 90 ? 'emergency' : pct >= 80 ? 'strict' : pct >= 70 ? 'warning' : 'normal' // 90%+ blocks non-essential client-side
+
+/** Read gateway quota headers (mode and/or used %) off any response. */
+function noteQuotaHeaders(host: string, headers: Headers): void {
+  const rawMode = headers.get('x-vibeify-quota-mode')?.toLowerCase()
+  const rawPct = Number(headers.get('x-vibeify-quota-used-pct'))
+  const pct = Number.isFinite(rawPct) && rawPct >= 0 && rawPct <= 100 ? rawPct : null
+  if (!rawMode && pct === null) return
+  const s = hostState(host)
+  const mode: QuotaMode =
+    rawMode === 'warning' || rawMode === 'strict' || rawMode === 'emergency' || rawMode === 'normal'
+      ? rawMode
+      : pct !== null
+        ? modeForPct(pct)
+        : 'normal'
+  s.quotaMode = mode
+  s.quotaUsedPct = pct
+  // A stale signal must not degrade the client forever.
+  s.quotaModeUntil = mode === 'normal' ? 0 : Date.now() + 5 * 60 * 1000
+}
+
+/** Retry-After in seconds or HTTP-date form -> ms, or null. */
+export function parseRetryAfterMs(value: string | null, now = Date.now()): number | null {
+  if (!value) return null
+  const secs = Number(value)
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000
+  const at = Date.parse(value)
+  return Number.isFinite(at) ? Math.max(0, at - now) : null
+}
 
 /* ---------------- memory + IndexedDB TTL cache ---------------- */
 
@@ -339,8 +424,12 @@ async function attemptOnce(url: string, host: string, opts: HttpOptions): Promis
       const res = await fetch(url, {
         signal: ctrl.signal,
         referrerPolicy: 'no-referrer',
-        headers: opts.headers,
+        headers:
+          host === OWN_API_HOST
+            ? { ...opts.headers, 'X-Vibeify-Session': getSessionId() }
+            : opts.headers,
       })
+      noteQuotaHeaders(host, res.headers)
       s.lastLatencyMs = Math.round(performance.now() - started)
       if (res.status === 404 && opts.allow404) {
         s.ok += 1
@@ -348,10 +437,15 @@ async function attemptOnce(url: string, host: string, opts: HttpOptions): Promis
         return null
       }
       if (!res.ok) {
-        const retryAfter = Number(res.headers.get('retry-after'))
         const err = new HttpError(res.status, `API ${res.status}`)
-        if (Number.isFinite(retryAfter) && retryAfter > 0) {
-          ;(err as HttpError & { retryAfterMs?: number }).retryAfterMs = Math.min(retryAfter * 1000, 5000)
+        const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'))
+        if (retryAfterMs !== null && retryAfterMs > 0) {
+          ;(err as HttpError & { retryAfterMs?: number }).retryAfterMs = retryAfterMs
+        }
+        if (res.status === 429) {
+          // Rest the host: later non-essential calls serve cache or
+          // fail fast instead of spending more of a limited quota.
+          s.cooldownUntil = Date.now() + Math.min(retryAfterMs ?? 15000, 60000)
         }
         throw err
       }
@@ -400,32 +494,61 @@ export async function httpJson<T>(url: string, opts: HttpOptions = {}): Promise<
     }
   }
 
-  const run = async (): Promise<unknown> => {
-    const retries = Math.max(0, Math.min(opts.retries ?? 1, 3))
+  // One retry loop for both paths (the deduped shared request and a
+  // direct call) so backoff/429 rules can never diverge.
+  const runWithRetries = async (runOpts: HttpOptions): Promise<unknown> => {
+    const retries = Math.max(0, Math.min(runOpts.retries ?? 1, 3))
     let lastErr: unknown
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        const data = await attemptOnce(url, host, opts)
-        if (cacheable && data !== null && (opts.shouldCache?.(data) ?? true)) {
-          writeCache(key, data, opts.cacheTtlMs as number, opts.staleTtlMs ?? 0)
+        const data = await attemptOnce(url, host, runOpts)
+        if (cacheable && data !== null && (runOpts.shouldCache?.(data) ?? true)) {
+          writeCache(key, data, runOpts.cacheTtlMs as number, runOpts.staleTtlMs ?? 0)
         }
         return data
       } catch (e) {
         lastErr = e
-        if (opts.signal?.aborted) throw e
+        if (runOpts.signal?.aborted) throw e
         const status = e instanceof HttpError ? e.status : 0
         const retryable = status === 0 || RETRYABLE.has(status)
         if (!retryable || attempt === retries) break
         const retryAfterMs = (e as { retryAfterMs?: number }).retryAfterMs
+        // Respect Retry-After: a long wait means do not retry at all
+        // (the host cooldown now guards later calls), never retry early.
+        if (retryAfterMs !== undefined && retryAfterMs > 5000) break
         const backoff = retryAfterMs ?? Math.min(400 * 2 ** attempt, 3000) + Math.random() * 250
-        await sleep(backoff, opts.signal)
+        await sleep(backoff, runOpts.signal)
       }
     }
     // Graceful degradation: expired-but-recent cache beats an error
-    // screen (offline, provider down). Caller aborts never reach here.
+    // screen (offline, provider down, quota exhausted). Caller aborts
+    // never reach here.
     if (stale) return stale.data
     recordError('api', `${host} ${lastErr instanceof Error ? lastErr.message : 'request failed'}`)
     throw lastErr
+  }
+
+  // Quota gate: during a 429 cooldown or gateway emergency mode,
+  // non-essential calls serve stale cache or fail fast with 429 —
+  // no network spend. Playback (high) is essential: it waits out a
+  // short cooldown, then tries. Strict mode prefers stale over network.
+  const gate = async (): Promise<'proceed' | 'stale'> => {
+    const hs = hostState(host)
+    const coolingMs = hs.cooldownUntil - Date.now()
+    const mode = hs.quotaModeUntil > Date.now() ? hs.quotaMode : 'normal'
+    if (opts.priority === 'high') {
+      if (coolingMs > 0) await sleep(Math.min(coolingMs, 1500), opts.signal)
+      return 'proceed'
+    }
+    if (coolingMs > 0 || mode === 'emergency') {
+      if (stale) return 'stale'
+      const err = new HttpError(429, 'API rate limited')
+      ;(err as HttpError & { retryAfterMs?: number }).retryAfterMs =
+        coolingMs > 0 ? coolingMs : 60000
+      throw err
+    }
+    if (mode === 'strict' && stale) return 'stale'
+    return 'proceed'
   }
 
   // De-dupe identical in-flight GETs, including signal-bearing calls
@@ -433,36 +556,15 @@ export async function httpJson<T>(url: string, opts: HttpOptions = {}): Promise<
   // signal exclusion fired the same catalog URL twice). The shared
   // request runs without any one caller's signal; a caller that aborts
   // only rejects its own wait, never the shared fetch others need.
+  // Joining an in-flight request is free, so it bypasses the gate.
   if (opts.dedupe ?? true) {
     const dedupeKey = hashKey(url)
     let existing = inflight.get(dedupeKey)
     if (!existing) {
-      const sharedOpts = { ...opts, signal: undefined }
-      const runShared = async (): Promise<unknown> => {
-        const retries = Math.max(0, Math.min(sharedOpts.retries ?? 1, 3))
-        let lastErr: unknown
-        for (let attempt = 0; attempt <= retries; attempt++) {
-          try {
-            const data = await attemptOnce(url, host, sharedOpts)
-            if (cacheable && data !== null && (sharedOpts.shouldCache?.(data) ?? true)) {
-              writeCache(key, data, sharedOpts.cacheTtlMs as number, sharedOpts.staleTtlMs ?? 0)
-            }
-            return data
-          } catch (e) {
-            lastErr = e
-            const status = e instanceof HttpError ? e.status : 0
-            const retryable = status === 0 || RETRYABLE.has(status)
-            if (!retryable || attempt === retries) break
-            const retryAfterMs = (e as { retryAfterMs?: number }).retryAfterMs
-            const backoff = retryAfterMs ?? Math.min(400 * 2 ** attempt, 3000) + Math.random() * 250
-            await sleep(backoff)
-          }
-        }
-        if (stale) return stale.data
-        recordError('api', `${host} ${lastErr instanceof Error ? lastErr.message : 'request failed'}`)
-        throw lastErr
-      }
-      existing = runShared().finally(() => inflight.delete(dedupeKey))
+      if ((await gate()) === 'stale') return stale!.data as T
+      existing = runWithRetries({ ...opts, signal: undefined }).finally(() =>
+        inflight.delete(dedupeKey),
+      )
       inflight.set(dedupeKey, existing)
     }
     if (!opts.signal) return existing as Promise<T>
@@ -477,5 +579,6 @@ export async function httpJson<T>(url: string, opts: HttpOptions = {}): Promise<
       )
     })
   }
-  return run() as Promise<T>
+  if ((await gate()) === 'stale') return stale!.data as T
+  return runWithRetries(opts) as Promise<T>
 }
