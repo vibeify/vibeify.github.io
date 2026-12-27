@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { BadgeCheck, Cloud, Download, Eye, EyeOff, Loader2, LogOut, MailWarning, Pencil, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { friendlyAuthError, useAuth } from '../../store/auth'
 import { useLibrary } from '../../store/library'
 import { useSettings } from '../../store/settings'
@@ -32,7 +32,7 @@ export function AuthModal() {
   const setOpen = useUi((s) => s.setAuthOpen)
   const toast = useUi((s) => s.toast)
   const {
-    user, busy, googleBusy, signIn, signInWithGoogle, register, logout,
+    user, busy, googleBusy, signIn, signInWithGoogle, prepareGoogleSignIn, register, logout,
     resetPassword, resendVerification, refreshUser, updateDisplayName, deleteAccount,
   } = useAuth()
   const [mode, setMode] = useState<'login' | 'register'>('login')
@@ -89,6 +89,12 @@ export function AuthModal() {
     })
     toast('Your data exported as JSON')
   }
+
+  // Preload GIS while the modal is open so the Google click stays
+  // inside the user-gesture window (no first-load lag for guests).
+  useEffect(() => {
+    if (open && !user) prepareGoogleSignIn()
+  }, [open, user, prepareGoogleSignIn])
 
   const panelRef = useModalFocus<HTMLDivElement>(open, close)
   const reduceMotion =
