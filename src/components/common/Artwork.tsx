@@ -1,5 +1,5 @@
 import { Music2 } from 'lucide-react'
-import { memo, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { useSettings } from '../../store/settings'
 import { artworkSrcSet, hiResArtwork } from '../../utils/format'
 
@@ -74,11 +74,13 @@ export const Artwork = memo(function Artwork({
     )
   }
   // Decode before fading in: a big cover decoding mid-fade is the
-  // classic first-frame jank on phones.
+  // classic first-frame jank on phones. Small lazy tiles skip the
+  // decode() promise chain — with 100+ cards on Home the promise +
+  // extra state update per image cost more than the fade saves.
   const onImgLoad = (el: HTMLImageElement) => {
     const forSrc = src
     const currentSrc = el.currentSrc || el.src
-    if (typeof el.decode === 'function') {
+    if (eager && typeof el.decode === 'function') {
       el.decode().then(
         () => markLoaded(forSrc, currentSrc),
         () => markLoaded(forSrc, currentSrc),
@@ -104,6 +106,27 @@ export const Artwork = memo(function Artwork({
   const sizesAttr = srcSet
     ? (sizes ?? (eager ? '(max-width: 640px) 84vw, 440px' : '(max-width: 640px) 42vw, 190px'))
     : undefined
+
+  // Stable ref: an inline ref re-fires on every render of every card.
+  // Already-cached images fade in on this frame instead of waiting
+  // for a load event that may have fired before handlers attached.
+  const imgRef = useCallback(
+    (el: HTMLImageElement | null) => {
+      if (el?.complete && el.naturalWidth > 0) {
+        setLastLoaded((prev) =>
+          prev && prev.canonical === src && prev.currentSrc === (el.currentSrc || el.src)
+            ? prev
+            : { canonical: src, currentSrc: el.currentSrc || el.src },
+        )
+        setState((prev) =>
+          prev.src === src && prev.loaded
+            ? prev
+            : { src, loaded: true, failed: prev.src === src ? prev.failed : 0 },
+        )
+      }
+    },
+    [src],
+  )
 
   return (
     <span className={`artwork-wrap ${className}`} aria-hidden={alt ? undefined : true}>
@@ -133,12 +156,7 @@ export const Artwork = memo(function Artwork({
           referrerPolicy="no-referrer"
           draggable={false}
           fetchPriority={eager ? 'high' : 'low'}
-          ref={(el) => {
-            // Already in cache (e.g. preloaded next-track art): fade
-            // in on this frame instead of waiting for a load event
-            // that may have fired before React attached handlers.
-            if (el?.complete && el.naturalWidth > 0 && !loaded) markLoaded(src, el.currentSrc || el.src)
-          }}
+          ref={imgRef}
           onLoad={(e) => onImgLoad(e.currentTarget)}
           onError={() => {
             setState((prev) => ({

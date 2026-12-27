@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { Disc3, Home, RotateCcw } from 'lucide-react'
 import { recordError } from '../../services/observability'
+import { recoverFromChunkError } from '../../utils/chunkRecovery'
 
 interface State {
   failed: boolean
@@ -22,6 +23,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     // Sanitized, on-device only (admin Diagnostics); the raw error is
     // never surfaced — it can embed user data or internal paths.
     recordError('render', error)
+    // Stale hashed chunk after a deploy (e.g. expanding the player
+    // in a tab opened before the deploy): reload once, guarded, so
+    // the user never sits on this screen for a self-healing error.
+    recoverFromChunkError(error)
   }
 
   render() {

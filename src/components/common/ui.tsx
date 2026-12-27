@@ -220,16 +220,34 @@ export function Deferred({
   )
   useEffect(() => {
     if (show || !ref.current) return
+    let idleId = 0
+    let timer = 0
     const io = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect() }
+        if (!entries.some((e) => e.isIntersecting)) return
+        io.disconnect()
+        // Mount on idle (120ms cap): fast scrolling used to mount
+        // several sections in the same frame — React tree + dozens
+        // of artwork decodes at once read as scroll lag. Spreading
+        // the mounts keeps each frame cheap; the placeholder holds
+        // the height meanwhile.
+        const mount = () => setShow(true)
+        if (window.requestIdleCallback) {
+          idleId = window.requestIdleCallback(mount, { timeout: 120 })
+        } else {
+          timer = window.setTimeout(mount, 16)
+        }
       },
-      // Start mounting ~0.7 screens ahead so fast scrolling never
+      // Start mounting ~0.35 screens ahead so fast scrolling never
       // catches an empty placeholder, without mounting the whole page.
-      { rootMargin: '450px 0px' },
+      { rootMargin: '220px 0px' },
     )
     io.observe(ref.current)
-    return () => io.disconnect()
+    return () => {
+      io.disconnect()
+      if (idleId) window.cancelIdleCallback?.(idleId)
+      if (timer) window.clearTimeout(timer)
+    }
   }, [show])
   if (show) return <>{children}</>
   return <div ref={ref} aria-hidden="true" style={{ minHeight }} />
