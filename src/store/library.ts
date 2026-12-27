@@ -258,7 +258,20 @@ export const useLibrary = create<LibraryState>()(
     }),
     {
       name: 'vibeify-library',
-      storage: safeJSONStorage(),
+      // Throttled: a like used to JSON.stringify the WHOLE library
+      // (liked + every playlist + saved albums) and write localStorage
+      // synchronously inside the click. Writes now coalesce for
+      // 800ms and flush on pagehide/tab-hidden, so nothing is lost.
+      storage: safeJSONStorage({ throttleMs: 800 }),
+      partialize: (s) => ({
+        liked: s.liked,
+        savedAlbums: s.savedAlbums,
+        followedArtists: s.followedArtists,
+        playlists: s.playlists,
+        recent: s.recent,
+        searchHistory: s.searchHistory,
+        meta: s.meta,
+      }) as LibraryState,
       // Shape-validate persisted data: wrong types fall back to empty
       // collections instead of crashing renders.
       merge: (persisted, current) => {

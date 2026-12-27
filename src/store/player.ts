@@ -7,8 +7,13 @@ import { useLibrary } from './library'
 import { QUALITY_KBPS, useSettings } from './settings'
 import { useStats } from './stats'
 import { useUi } from './ui'
-import { radioFromArtist, radioFromTrack, similarTracks } from '../services/radio'
-import { buildAiDjMix, type DjMoodId } from '../services/dj'
+import type { DjMoodId } from '../services/dj'
+// Radio/DJ pull in the whole recommendation engine (1544 lines).
+// Static imports put it in the ENTRY chunk, parsed on every website
+// open before first paint; these actions are async already, so the
+// engine now loads on first radio/DJ/autoplay use instead.
+const loadRadio = () => import('../services/radio')
+const loadDj = () => import('../services/dj')
 import { recordGlobalPlay } from '../services/admin'
 import { maybeAdBreak } from '../services/adGate'
 import { useSiteConfig } from './siteConfig'
@@ -38,9 +43,6 @@ interface PlayerState {
   expanded: boolean
   lyricsOpen: boolean
   queueOpen: boolean
-  sleepEndsAt: number | null
-  sleepStartedAt: number | null
-  sleepAtTrackEnd: boolean
   /** What is driving the queue right now (AI DJ / Radio), for UI labels. */
   sessionLabel: string | null
   history: Track[]
@@ -62,8 +64,6 @@ interface PlayerState {
   setExpanded: (v: boolean) => void
   setLyricsOpen: (v: boolean) => void
   setQueueOpen: (v: boolean) => void
-  setSleepTimer: (minutes: number | null) => void
-  setSleepAtTrackEnd: (v: boolean) => void
   setSpeed: (rate: number) => void
   startRadio: (seed: Track) => Promise<void>
   startArtistRadio: (name: string) => Promise<void>
@@ -77,7 +77,6 @@ let loadSeq = 0
 // replace the queue; a slower earlier fetch must not overwrite a
 // newer radio/DJ (or a track the user started meanwhile).
 let sessionSeq = 0
-let sleepTimer: ReturnType<typeof setTimeout> | null = null
 let autoplayFetching = false
 
 let failureStreak = 0
@@ -549,9 +548,6 @@ export const usePlayer = create<PlayerState>()(
       expanded: false,
       lyricsOpen: false,
       queueOpen: false,
-      sleepEndsAt: null,
-      sleepStartedAt: null,
-      sleepAtTrackEnd: false,
       sessionLabel: null,
       history: [],
 
@@ -691,7 +687,7 @@ export const usePlayer = create<PlayerState>()(
             set({ buffering: true })
             try {
               const heard = [...queue, ...history]
-              const fetched = await similarTracks(current, queue, 15)
+              const fetched = await (await loadRadio()).similarTracks(current, queue, 15)
               if (seq !== sessionSeq) return // superseded while fetching
               const more = dedupe(fetched)
                 .filter((t) => !heard.some((h) => sameSong(h, t)))
@@ -882,7 +878,7 @@ export const usePlayer = create<PlayerState>()(
         const seq = ++sessionSeq
         useUi.getState().toast(`Starting ${leadArtist(seed)} radio…`)
         try {
-          const queue = dedupe(await radioFromTrack(seed))
+          const queue = dedupe(await (await loadRadio()).radioFromTrack(seed))
           if (seq !== sessionSeq) return // superseded while fetching
           if (queue.length < 2) throw new Error('empty')
           set({ queue, index: 0, history: [], sessionLabel: `Radio · ${cleanTitle(seed.title)}` })
@@ -896,7 +892,7 @@ export const usePlayer = create<PlayerState>()(
         const seq = ++sessionSeq
         useUi.getState().toast(`Starting ${name} radio…`)
         try {
-          const queue = dedupe(await radioFromArtist(name))
+          const queue = dedupe(await (await loadRadio()).radioFromArtist(name))
           if (seq !== sessionSeq) return // superseded while fetching
           if (!queue.length) throw new Error('empty')
           set({ queue, index: 0, history: [], sessionLabel: `Radio · ${name}` })
@@ -910,7 +906,7 @@ export const usePlayer = create<PlayerState>()(
         const seq = ++sessionSeq
         useUi.getState().toast('AI DJ is building your set…')
         try {
-          const mix = await buildAiDjMix(mood)
+          const mix = await (await loadDj()).buildAiDjMix(mood)
           if (seq !== sessionSeq) return // superseded while building
           set({ queue: dedupe(mix.tracks), index: 0, history: [], sessionLabel: `AI DJ · ${mix.mood.label}` })
           await loadAndPlay(dedupe(mix.tracks)[0])
@@ -940,57 +936,12 @@ export const usePlayer = create<PlayerState>()(
       setExpanded: (v) => set(v ? { expanded: true } : { expanded: false, lyricsOpen: false }),
       setLyricsOpen: (v) => set({ lyricsOpen: v }),
       setQueueOpen: (v) => set({ queueOpen: v }),
-      setSleepAtTrackEnd: (v) => {
-        if (sleepTimer) clearTimeout(sleepTimer)
-        engine.setVolume(get().volume)
-        set({ sleepAtTrackEnd: v, sleepEndsAt: null, sleepStartedAt: null })
-        useUi.getState().toast(v ? 'Sleep timer: end of track' : 'Sleep timer off')
-      },
-      setSleepTimer: (minutes) => {
-        if (sleepTimer) clearTimeout(sleepTimer)
-        engine.setVolume(get().volume)
-        if (!minutes || !Number.isFinite(minutes) || minutes <= 0) {
-          set({ sleepEndsAt: null, sleepStartedAt: null, sleepAtTrackEnd: false })
-          useUi.getState().toast('Sleep timer off')
-          return
-        }
-        const started = Date.now()
-        const ends = started + minutes * 60 * 1000
-        set({ sleepEndsAt: ends, sleepStartedAt: started, sleepAtTrackEnd: false })
-        useUi.getState().toast(`Sleep timer: ${minutes} min`)
-        // Sleep in one timeout until the fade window instead of
-        // ticking 4x/s for the whole timer; 250ms ticks only drive
-        // the final 8s fade. (Background-tab timer throttling can
-        // delay the wake, but remaining is recomputed from the wall
-        // clock, so the fade/end still land on time.)
-        const tick = () => {
-          const remaining = ends - Date.now()
-          if (remaining > 8500) {
-            sleepTimer = setTimeout(tick, remaining - 8500)
-            return
-          }
-          if (remaining <= 8000 && remaining > 0 && usePlayer.getState().playing) {
-            // Gentle fade-out over the final seconds, never a hard cut.
-            engine.setVolume(usePlayer.getState().volume * Math.max(0, remaining / 8000))
-          }
-          if (remaining <= 0) {
-            sleepTimer = null
-            cancelFade()
-            transitioning = false
-            engine.pauseAll()
-            engine.setVolume(usePlayer.getState().volume)
-            usePlayer.setState({ playing: false, sleepEndsAt: null, sleepStartedAt: null })
-            useUi.getState().toast('Sleep timer ended')
-            return
-          }
-          sleepTimer = setTimeout(tick, 250)
-        }
-        tick()
-      },
     }),
     {
       name: 'vibeify-player',
-      storage: safeJSONStorage(),
+      // Throttled like the library: play/pause/queue edits coalesce
+      // instead of serialising the queue inside the click handler.
+      storage: safeJSONStorage({ throttleMs: 1000 }),
       partialize: (s) => ({
         volume: s.volume,
         shuffle: s.shuffle,
@@ -1099,8 +1050,8 @@ onActiveDeck('timeupdate', () => {
   const dur = engine.audio.duration
   if (playing && Number.isFinite(dur) && dur - t < 30) preloadNext()
   // Crossfade starts before the song ends so the two overlap;
-  // gapless swaps in the final moments. Sleep-at-track-end and ad
-  // breaks keep the plain 'ended' path.
+  // gapless swaps in the final moments. Ad breaks keep the
+  // plain 'ended' path.
   if (playing && current && !transitioning && !loadInFlight && Number.isFinite(dur) && dur > 0) {
     const { crossfadeSec, gapless } = useSettings.getState()
     const lead = crossfadeSec > 0 ? crossfadeSec : gapless ? 0.18 : 0
@@ -1108,7 +1059,7 @@ onActiveDeck('timeupdate', () => {
     const st = usePlayer.getState()
     if (
       lead > 0 && remaining <= lead && remaining > 0.02 &&
-      !st.sleepAtTrackEnd && st.repeat !== 'one' && !adBreakPending()
+      st.repeat !== 'one' && !adBreakPending()
     ) {
       const ni = plannedNextIndex()
       const nt = ni >= 0 ? st.queue[ni] : undefined
@@ -1168,7 +1119,7 @@ usePlayer.subscribe((s, prev) => {
   smartTopUpFor = stamp
   autoplayFetching = true
   const seed = s.current
-  void similarTracks(seed, s.queue, 10)
+  void loadRadio().then((m) => m.similarTracks(seed, s.queue, 10))
     .then((fetched) => {
       const now = usePlayer.getState()
       // Queue was replaced meanwhile — do not graft songs onto it.
@@ -1343,11 +1294,6 @@ window.addEventListener('beforeunload', savePosition)
 onActiveDeck('ended', () => {
   clearStallTimer()
   const s = usePlayer.getState()
-  if (s.sleepAtTrackEnd) {
-    usePlayer.setState({ playing: false, buffering: false, sleepAtTrackEnd: false, progress: 0, resumeAt: 0 })
-    useUi.getState().toast('Sleep timer ended')
-    return
-  }
   void s.next(true)
 })
 onActiveDeck('error', () => {

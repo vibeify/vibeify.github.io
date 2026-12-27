@@ -53,12 +53,17 @@ export const useRecommendation = create<RecommendationState>()(
         }))
         return !exists
       },
-      removeNotInterested: (t) =>
+      removeNotInterested: (t) => {
+        // No-op when absent (the common like path): an unconditional
+        // set replaced the array, rewrote localStorage and rebuilt
+        // the recommendation profile on every single like.
+        if (!get().isNotInterested(t)) return
         set((s) => ({
           notInterested: s.notInterested.filter(
             (e) => !(e.track.id === t.id || sameSong(e.track, t)),
           ),
-        })),
+        }))
+      },
       setPersonalized: (v) => set({ personalized: v === true }),
       setTasteArtists: (names) =>
         set({
@@ -71,7 +76,13 @@ export const useRecommendation = create<RecommendationState>()(
     }),
     {
       name: 'vibeify-recommendation',
-      storage: safeJSONStorage(),
+      storage: safeJSONStorage({ throttleMs: 800 }),
+      partialize: (s) => ({
+        personalized: s.personalized,
+        notInterested: s.notInterested,
+        tasteArtists: s.tasteArtists,
+        tastePickerDismissed: s.tastePickerDismissed,
+      }) as RecommendationState,
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<RecommendationState>
         const entries = Array.isArray(p.notInterested) ? p.notInterested : []
