@@ -247,7 +247,7 @@ export function FullPlayer() {
             </div>
             </div>
             </div>
-            <p className="mt-4 hidden text-center text-[11px] tracking-[0.3em] text-fog [@media(min-height:681px)]:block">
+            <p className="mt-4 hidden text-center text-[11px] tracking-[0.3em] text-fog [@media(min-width:768px)_and_(min-height:681px)]:block">
               VIBEIFY · {audioQuality === 'high' ? 'HD' : AUDIO_QUALITIES.find((q) => q.id === audioQuality)?.label}{offlineSaved ? ' · OFFLINE' : ''}
             </p>
             {!lyricsOpen && <AdSlot placement="player" className="mt-5 text-left" />}
@@ -364,7 +364,7 @@ export function QueueDrawer() {
     >
       {!isCurrent && (
         <span
-          className="flex-none cursor-grab text-fog/60 active:cursor-grabbing"
+          className="hidden flex-none cursor-grab text-fog/60 active:cursor-grabbing md:block"
           aria-hidden="true"
           title="Drag to reorder"
         >
