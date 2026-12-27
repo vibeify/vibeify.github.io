@@ -51,7 +51,7 @@ test('stored library/sync lists are not deleted by an availability verdict', () 
 
 test('verdict expires after 30 days and a successful play heals it early', () => {
   clearUnresolvable()
-  const dead = rahat('Dekhte Dekhte')
+  const dead = rahat('Sanu Ek Pal Chain')
   const t0 = Date.now()
   markUnresolvable(dead, t0 - UNRESOLVABLE_TTL_MS - 1000)
   assert.equal(isUnresolvableTrack(dead, t0), false)
@@ -65,8 +65,36 @@ test('playable tracks are unaffected and clear-cache resets the registry', () =>
   clearUnresolvable()
   const a = rahat('Tere Bin')
   const b = rahat('Afreen Afreen')
-  markUnresolvable(rahat('Habibi'))
+  markUnresolvable(rahat('Sanu Ek Pal Chain'))
   assert.deepEqual(hideUnplayable([a, b]).map((t) => t.title), ['Tere Bin', 'Afreen Afreen'])
   clearUnresolvable()
-  assert.equal(isUnresolvableTrack(rahat('Habibi')), false)
+  assert.equal(isUnresolvableTrack(rahat('Sanu Ek Pal Chain')), false)
+})
+
+test('verified-absent recordings are hidden for a brand-new visitor, no click needed', () => {
+  clearUnresolvable()
+  const verifiedAt = Date.UTC(2026, 11, 27)
+  for (const title of [
+    'Mann Ki Lagan', 'Tere Mast Mast Do Nain', 'Sanson Ki Mala',
+    'Habibi', 'Dil To Bachcha Hai', 'Zaroori Tha', 'Dekhte Dekhte',
+  ]) {
+    assert.equal(isUnresolvableTrack(rahat(title), verifiedAt + 1000), true, title)
+    // Seed expires 30 days after verification so a returning
+    // recording heals back on its own.
+    assert.equal(
+      isUnresolvableTrack(rahat(title), verifiedAt + UNRESOLVABLE_TTL_MS + 1000),
+      false, title,
+    )
+  }
+  // Same title by another artist and playable Rahat songs stay.
+  assert.equal(isUnresolvableTrack(
+    track({ title: 'Habibi', artist: 'Someone Else' }), verifiedAt + 1000,
+  ), false)
+  assert.equal(isUnresolvableTrack(rahat('Tere Bin'), verifiedAt + 1000), false)
+  // Clear-cache does not resurrect seeded songs...
+  clearUnresolvable()
+  assert.equal(isUnresolvableTrack(rahat('Habibi'), verifiedAt + 1000), true)
+  // ...but a successful play heals the seed on this device.
+  clearUnresolvableTrack(rahat('Habibi'))
+  assert.equal(isUnresolvableTrack(rahat('Habibi'), verifiedAt + 1000), false)
 })
