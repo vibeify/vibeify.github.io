@@ -1,10 +1,14 @@
 import {
-  Activity, CalendarClock, Download, Lock, Megaphone, Music2, Play, Power, Search, Timer,
-  ShieldCheck, Trophy, UserPlus, Users,
+  Activity, Ban, CalendarClock, Download, Lock, Megaphone, Music2, Play, Power, RefreshCw,
+  Search, Timer, ShieldCheck, Trophy, UserPlus, Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { PageShell, Section } from '../components/common/ui'
 import { getApiHealth } from '../services/api/http'
+import {
+  AdminApiError, loadAntispamConfig, loadBans, loadStats, setAntispamEnabled, unblockBan,
+  type AntispamConfig, type ApiBan, type ApiProtectionStats,
+} from '../services/api/adminProtection'
 import { loadFirebase } from '../services/firebase'
 import { clearErrorLog, getErrorLog, getVitals } from '../services/observability'
 import {
@@ -296,6 +300,211 @@ function SiteControls() {
         </p>
       </div>
     </div>
+  )
+}
+
+const ADMIN_TOKEN_KEY = 'vibeify-admin-token'
+
+const remainingLabel = (sec: number) => {
+  if (sec <= 0) return 'expiring now'
+  if (sec < 60) return `${sec}s left`
+  if (sec < 3600) return `${Math.ceil(sec / 60)}m left`
+  return `${(sec / 3600).toFixed(1)}h left`
+}
+
+/**
+ * API Protection: view and remove anti-spam bans on Krishna's own API,
+ * plus gateway stats and the anti-spam toggle. The admin password is
+ * kept in sessionStorage only (cleared with the tab or the Clear
+ * button) and sent only to the own API host as a header.
+ */
+function ApiProtection() {
+  const toast = useUi((s) => s.toast)
+  const [token, setToken] = useState(() => {
+    try { return sessionStorage.getItem(ADMIN_TOKEN_KEY) ?? '' } catch { return '' }
+  })
+  const [bans, setBans] = useState<ApiBan[] | null>(null)
+  const [stats, setStats] = useState<ApiProtectionStats | null>(null)
+  const [config, setConfig] = useState<AntispamConfig | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const fail = (e: unknown) =>
+    setError(e instanceof AdminApiError ? e.message : 'Something went wrong. Try again.')
+
+  const load = async () => {
+    const t = token.trim()
+    if (!t) { setError('Enter the admin password first.'); return }
+    setBusy(true)
+    setError('')
+    try {
+      const [b, s, c] = await Promise.all([
+        loadBans(t), loadStats(t), loadAntispamConfig(t),
+      ])
+      try { sessionStorage.setItem(ADMIN_TOKEN_KEY, t) } catch { /* memory only */ }
+      setBans(b)
+      setStats(s)
+      setConfig(c)
+    } catch (e) {
+      setBans(null)
+      setStats(null)
+      setConfig(null)
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const clearToken = () => {
+    try { sessionStorage.removeItem(ADMIN_TOKEN_KEY) } catch { /* ignore */ }
+    setToken('')
+    setBans(null)
+    setStats(null)
+    setConfig(null)
+    setError('')
+  }
+
+  const unblock = async (ban: ApiBan) => {
+    if (!window.confirm(
+      `Remove this ban (${ban.identityHash.slice(0, 8)}…)? The user will be able to use the API again immediately.`,
+    )) return
+    setBusy(true)
+    setError('')
+    try {
+      await unblockBan(token.trim(), ban.identityHash)
+      toast('Ban removed.')
+      await load()
+    } catch (e) {
+      fail(e)
+      setBusy(false)
+    }
+  }
+
+  const flipAntispam = async (on: boolean) => {
+    if (!on && !window.confirm(
+      'Turn anti-spam OFF? Spam traffic will no longer be blocked automatically.',
+    )) return
+    setBusy(true)
+    setError('')
+    try {
+      setConfig(await setAntispamEnabled(token.trim(), on))
+      toast(on ? 'Anti-spam is ON.' : 'Anti-spam is OFF.')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inputCls =
+    'min-h-[44px] w-full min-w-0 rounded-full border border-line bg-ink px-4 text-[16px] text-cream outline-none placeholder:text-fog sm:text-[14px]'
+
+  return (
+    <Section eyebrow="Security" title="API Protection">
+      <div className="space-y-4 px-5 md:px-8">
+        <div className="rounded-3xl border border-line bg-panel p-4 sm:p-5">
+          <p className="text-[13px] leading-relaxed text-fog">
+            See who is banned by the anti-spam system and remove a ban if needed.
+            Enter the API admin password — it stays in this tab only and is never saved permanently.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+              <Lock size={16} className="flex-none text-fog" />
+              <input
+                type="password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void load() }}
+                maxLength={200}
+                autoComplete="off"
+                placeholder="Admin password…"
+                aria-label="API admin password"
+                className={inputCls}
+              />
+            </label>
+            <button
+              onClick={() => void load()}
+              disabled={busy}
+              className="btn-glass flex min-h-[44px] flex-none items-center gap-2 rounded-full px-4 text-[13px] font-semibold text-cream disabled:opacity-50"
+            >
+              <RefreshCw size={15} /> {busy ? 'Loading…' : 'Load bans'}
+            </button>
+            {token && (
+              <button
+                onClick={clearToken}
+                disabled={busy}
+                className="btn-glass flex min-h-[44px] flex-none items-center rounded-full px-4 text-[13px] font-semibold text-cream disabled:opacity-50"
+              >
+                Clear password
+              </button>
+            )}
+          </div>
+          {error && <p className="mt-3 text-[13px] font-semibold text-red-300">{error}</p>}
+
+          {stats && (
+            <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatCard icon={Activity} label="API requests" value={stats.totalRequests}
+                sub={`Quota mode: ${stats.quotaMode}${stats.quotaUsedPct != null ? ` · ~${stats.quotaUsedPct}% used` : ''}`} />
+              <StatCard icon={Ban} label="Active bans" value={bans?.length ?? stats.activeBans}
+                sub={`${stats.blockedRequests} blocked requests`} />
+              <StatCard icon={ShieldCheck} label="Cache hit ratio"
+                value={stats.cacheHitRatio != null ? `${Math.round(stats.cacheHitRatio * 100)}%` : '—'}
+                sub="Served from cache, quota saved" />
+              <StatCard icon={Timer} label="Rate-limit hits" value={stats.rateLimitViolations}
+                sub={stats.quotaRemaining != null ? `~${stats.quotaRemaining} requests left today` : undefined} />
+            </div>
+          )}
+
+          {config && (
+            <div className="mt-4 divide-y divide-line rounded-3xl border border-line">
+              <Toggle
+                icon={ShieldCheck}
+                title="Anti-spam protection"
+                desc={`Warning at ${config.warnPoints} points, restriction at ${config.restrictPoints}, ${config.banMinutes}-minute ban at ${config.banPoints}. Normal listening never reaches these.`}
+                on={config.enabled}
+                busy={busy}
+                onChange={(v) => void flipAntispam(v)}
+              />
+            </div>
+          )}
+
+          {bans !== null && (
+            bans.length === 0 ? (
+              <p className="mt-4 text-[14px] text-fog">No active bans right now. All good.</p>
+            ) : (
+              <ul className="mt-4 divide-y divide-line rounded-3xl border border-line">
+                {bans.map((b) => (
+                  <li key={b.identityHash} className="flex items-center gap-3 px-4 py-3">
+                    <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-red-500/[0.16] text-red-300 ring-1 ring-red-400/40">
+                      <Ban size={18} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-semibold text-cream">
+                        {b.identityHash.slice(0, 8)}…
+                        <span className="ml-2 text-[12px] font-normal text-fog">
+                          {b.strikes} strike{b.strikes === 1 ? '' : 's'}
+                        </span>
+                      </span>
+                      <span className="block truncate text-[12px] text-fog">
+                        Banned until {fmtDate(Date.parse(b.expiresAt))} · {remainingLabel(b.retryAfterSec)}
+                        {b.reason ? ` · ${b.reason}` : ''}
+                      </span>
+                    </span>
+                    <button
+                      onClick={() => void unblock(b)}
+                      disabled={busy}
+                      className="btn-glass flex min-h-[44px] flex-none items-center rounded-full px-4 text-[13px] font-semibold text-cream disabled:opacity-50"
+                    >
+                      Unblock
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+        </div>
+      </div>
+    </Section>
   )
 }
 
@@ -777,6 +986,8 @@ export default function Admin() {
           )}
         </div>
       </Section>
+
+      <ApiProtection />
 
       <Diagnostics />
     </PageShell>
