@@ -1013,7 +1013,7 @@ article.group:active .card-art, a.group:active .card-art {
   .play-fab { translate: 0 0; }
 }
 
-/* Menus/popovers (track menu, sleep timer, playback speed): pop from
+/* Menus/popovers (track menu, playback speed): pop from
    their anchor instead of appearing. Transform combines with the
    Tailwind translate property those menus use for positioning. */
 @keyframes menu-pop {
@@ -1230,7 +1230,7 @@ html[data-reduce-motion="true"] .hero-in { animation: none; }
 .stagger > *:nth-child(n+9) { animation: none; }
 
 /* Sidebar at ordinary laptop heights (<=1080px): compact nav + bottom
-   block so Liked Songs is never clipped under Download App. The
+   block so Liked Songs is never clipped under Install App. The
    playlists list is the only flexible/scrolling part. */
 @media (max-height: 1080px) {
   .sidebar-shell { padding-top: 18px; padding-bottom: 16px; }
@@ -1275,4 +1275,27 @@ input[type="range"] {
 .feature-highlight {
   box-shadow: 0 0 0 2px rgba(143, 176, 232, 0.9), 0 24px 60px rgba(0, 0, 0, 0.45);
   transition: box-shadow 0.4s ease;
+}
+
+/* Phone smoothness budget (<=820px, Krishna priority): design stays
+   identical, paint gets flat. Entrance cascades and row/page/hero
+   animations are compositor work multiplied by 150+ cards on Home;
+   on phones content simply appears. Heavy card shadows over the
+   scrolling surface and artwork zoom transitions go too; press
+   feedback (transform/opacity) stays. */
+@media (max-width: 820px) {
+  .page-enter, .hero-in, main div.group.rounded-xl,
+  .bottom-nav, .sidebar-nav, .app-header { animation: none !important; }
+  main .group, main article, main section { box-shadow: none !important; }
+  .artwork-fade { transition: opacity 0.25s ease !important; transform: none !important; }
+  .card-art { transition: transform 0.15s ease !important; }
+  .lyrics-btn-icon { animation: none !important; }
+}
+
+/* Desktop smoothness budget: hover lift stays, but shadow/background
+   never transition (paint per frame on big cards); they snap while
+   transform/opacity glide on the compositor. */
+@media (min-width: 821px) {
+  main .group { transition-property: transform, translate, scale, opacity !important; }
+  article.group:hover .card-art, a.group:hover .card-art { will-change: transform; }
 }
