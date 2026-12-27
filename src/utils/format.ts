@@ -344,6 +344,125 @@ export const isPreviewOnlyTrack = (t: Track): boolean =>
 export const hidePreviewOnly = (tracks: Track[]): Track[] =>
   tracks.filter((t) => !isPreviewOnlyTrack(t))
 
+/**
+ * Unresolvable registry: catalog songs (iTunes/Deezer artist pools)
+ * whose FULL recording does not exist upstream — e.g. Rahat Fateh
+ * Ali Khan profile hits (Mann Ki Lagan, Tere Mast Mast Do Nain,
+ * Zaroori Tha) that Saavn search simply does not carry. Browsing
+ * must stay zero own-API (Krishna quota rule), so availability
+ * cannot be probed per listing; instead the first play that proves
+ * "Full song unavailable" (every query variant searched, no
+ * confident match, no search error) remembers the song here and it
+ * disappears from Home/search/artist/album/mixes/queue from then
+ * on — preview-only/unplayable songs must not be visible at all.
+ * Identity is title + any credited artist (variants of the same
+ * song hide together; a same-title song by another artist stays),
+ * stored hashed in localStorage, expiring after 30 days so a song
+ * the catalog later gains heals back. A successful play clears it.
+ * Transient failures (429/network/search error) are NEVER recorded.
+ */
+export const UNRESOLVABLE_TTL_MS = 30 * 24 * 60 * 60 * 1000
+export const UNRESOLVABLE_EVENT = 'vibeify:unresolvable'
+const UNRESOLVABLE_KEY = 'vibeify-unresolvable-v1'
+const UNRESOLVABLE_CAP = 500
+const unresolvable = new Map<string, number>()
+let unresolvableLoaded = false
+const hashIdentity = (input: string): string => {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193)
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b)
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}-${input.length}`
+}
+const identityKeys = (t: { id?: string; title: string; artist: string }): string[] => {
+  const keys: string[] = []
+  const title = normTitle(t.title)
+  if (title) {
+    for (const artist of splitArtists(t.artist)) {
+      const a = artist.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+      if (a) keys.push(hashIdentity(`${title}|${a}`))
+    }
+  }
+  if (t.id) keys.push(hashIdentity(`id|${t.id}`))
+  return keys
+}
+function loadUnresolvable(now: number): void {
+  if (unresolvableLoaded) return
+  unresolvableLoaded = true
+  try {
+    const raw = localStorage.getItem(UNRESOLVABLE_KEY)
+    if (!raw || raw.length > 256 * 1024) return
+    const obj = JSON.parse(raw) as Record<string, unknown>
+    for (const [k, v] of Object.entries(obj)) {
+      const at = Number(v)
+      if (Number.isFinite(at) && now - at < UNRESOLVABLE_TTL_MS) unresolvable.set(k, at)
+    }
+  } catch { /* private mode / corrupt — memory map still works */ }
+}
+function saveUnresolvable(): void {
+  try {
+    localStorage.setItem(UNRESOLVABLE_KEY, JSON.stringify(Object.fromEntries(unresolvable)))
+  } catch { /* quota — ignore */ }
+}
+const notifyUnresolvable = () => {
+  try { window.dispatchEvent(new Event(UNRESOLVABLE_EVENT)) } catch { /* non-browser */ }
+}
+export function markUnresolvable(
+  t: { id?: string; title: string; artist: string },
+  now = Date.now(),
+): void {
+  loadUnresolvable(now)
+  for (const k of identityKeys(t)) unresolvable.set(k, now)
+  // Bound: oldest entries fall off first.
+  while (unresolvable.size > UNRESOLVABLE_CAP) {
+    const oldest = [...unresolvable.entries()].sort((a, b) => a[1] - b[1])[0]
+    if (!oldest) break
+    unresolvable.delete(oldest[0])
+  }
+  saveUnresolvable()
+  notifyUnresolvable()
+}
+export function clearUnresolvableTrack(
+  t: { id?: string; title: string; artist: string },
+): void {
+  loadUnresolvable(Date.now())
+  let changed = false
+  for (const k of identityKeys(t)) changed = unresolvable.delete(k) || changed
+  if (changed) { saveUnresolvable(); notifyUnresolvable() }
+}
+export function clearUnresolvable(): void {
+  unresolvable.clear()
+  unresolvableLoaded = true
+  try { localStorage.removeItem(UNRESOLVABLE_KEY) } catch { /* ignore */ }
+  notifyUnresolvable()
+}
+export function isUnresolvableTrack(
+  t: { id?: string; title: string; artist: string },
+  now = Date.now(),
+): boolean {
+  loadUnresolvable(now)
+  let hit = false
+  let pruned = false
+  for (const k of identityKeys(t)) {
+    const at = unresolvable.get(k)
+    if (at === undefined) continue
+    if (now - at < UNRESOLVABLE_TTL_MS) hit = true
+    else { unresolvable.delete(k); pruned = true }
+  }
+  if (pruned) saveUnresolvable()
+  return hit
+}
+/** Listings hide preview-only AND known-unresolvable songs. Stored
+ *  library/sync lists keep using hidePreviewOnly via sanitizeTracks,
+ *  so a liked song is never deleted from the user's library/sync by
+ *  a 30-day availability verdict — it only leaves discovery rows. */
+export const hideUnplayable = (tracks: Track[]): Track[] =>
+  tracks.filter((t) => !isPreviewOnlyTrack(t) && !isUnresolvableTrack(t))
+
 const SUFFIXES = [
   'trending version', 'slowed reverb', 'slowed+reverb', 'slowed and reverb', 'sped up', 'bass boosted',
   'lofi', 'lo-fi', 'remix', 'reprise', 'version', 'cover', 'unplugged', '8d', '8d audio',
